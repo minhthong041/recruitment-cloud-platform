@@ -1,0 +1,45 @@
+# Đóng gói và cập nhật code cho các Lambda của Notification Service.
+# Variables cần có: AWS_REGION, AWS_DEPLOY_ROLE_ARN,
+#   LAMBDA_NOTIFICATION_CONSUMER (tên function xử lý SQS), LAMBDA_NOTIFICATION_API (tên function API)
+name: Deploy - Lambda (Notification)
+
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
+  #   paths: ["services/notification-service/**"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: aws
+    defaults:
+      run:
+        working-directory: services/notification-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Đóng gói
+        run: |
+          mkdir -p build
+          pip install -r requirements.txt -t build
+          cp src/*.py build/
+          cd build && zip -qr ../function.zip .
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Cập nhật code Lambda
+        run: |
+          for fn in "${{ vars.LAMBDA_NOTIFICATION_CONSUMER }}" "${{ vars.LAMBDA_NOTIFICATION_API }}"; do
+            aws lambda update-function-code --function-name "$fn" --zip-file fileb://function.zip
+          done

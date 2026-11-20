@@ -1,0 +1,47 @@
+# Điểm vào của hạ tầng. Mỗi nhóm tài nguyên sẽ là một module trong ./modules (làm trong Đợt 1).
+#
+#   modules/network      VPC 2 AZ, subnet public/private, Security Group
+#   modules/database     RDS PostgreSQL (Single-AZ khi dev), DynamoDB tables
+#   modules/storage      S3 (frontend, CV/logo), CloudFront
+#   modules/auth         Cognito User Pool + nhóm candidate/employer
+#   modules/compute      ECR, ECS Cluster, Fargate services, ALB, Auto Scaling
+#   modules/api          API Gateway HTTP API, VPC Link, Cognito JWT Authorizer
+#   modules/messaging    SQS + DLQ, SES, Lambda Notification
+#   modules/monitoring   CloudWatch Log Groups, Dashboard, Alarms
+
+# Tạo đầu tiên: cảnh báo chi phí để tránh phát sinh ngoài ý muốn.
+resource "aws_budgets_budget" "monthly" {
+  name         = "${var.project_name}-monthly"
+  budget_type  = "COST"
+  limit_amount = tostring(var.budget_limit_usd)
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 80
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [var.budget_alert_email]
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "FORECASTED"
+    subscriber_email_addresses = [var.budget_alert_email]
+  }
+}
+
+resource "aws_ecr_repository" "service" {
+  for_each = toset(var.services)
+
+  name                 = each.key
+  image_tag_mutability = "MUTABLE"
+  force_delete         = true # cho phép `terraform destroy` xóa cả image sau khi bảo vệ
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}

@@ -1,0 +1,136 @@
+# Recruitment Cloud Platform
+
+Nền tảng kết nối người tìm việc và nhà tuyển dụng, xây dựng theo kiến trúc **Polyglot Microservices** và triển khai trên **AWS**. Đây là đồ án môn Điện toán đám mây của nhóm 3 thành viên.
+
+- Tổng quan kiến trúc: [docs/project_overview.md](docs/project_overview.md)
+- Kế hoạch 8 tuần: [docs/KeHoach_DoAn_CloudComputing.docx](docs/KeHoach_DoAn_CloudComputing.docx)
+- Quy trình làm việc nhóm: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## Kiến trúc tóm tắt
+
+| Service                | Công nghệ             | Lưu trữ                         | Chạy trên            | Tiền tố API            |
+| ---------------------- | --------------------- | ------------------------------- | -------------------- | ---------------------- |
+| User Service           | Django REST Framework | RDS PostgreSQL `user_db`        | ECS Fargate          | `/api/users`           |
+| Job Service            | Django REST Framework | RDS PostgreSQL `job_db`         | ECS Fargate          | `/api/jobs`            |
+| Application Service    | FastAPI               | RDS PostgreSQL `application_db` | ECS Fargate          | `/api/applications`    |
+| Recommendation Service | FastAPI               | DynamoDB                        | ECS Fargate          | `/api/recommendations` |
+| Notification Service   | AWS Lambda (Python)   | DynamoDB + SES                  | Lambda (SQS trigger) | `/api/notifications`   |
+
+Luồng request: **CloudFront (React)** → **API Gateway** (Cognito JWT Authorizer) → **VPC Link / ALB** → **ECS Fargate**. Sự kiện nộp hồ sơ: **Application Service** → **SQS** → **Lambda Notification** → **SES**.
+
+## Cấu trúc thư mục
+
+```
+.
+├── services/
+│   ├── user-service/            # Django  (thành viên A)
+│   ├── job-service/             # Django  (thành viên A)
+│   ├── application-service/     # FastAPI (thành viên B)
+│   ├── recommendation-service/  # FastAPI (thành viên B)
+│   └── notification-service/    # Lambda  (thành viên B)
+├── frontend/                    # React + Vite (cả nhóm, C dựng khung)
+├── infra/terraform/             # Hạ tầng AWS dạng code (thành viên C)
+├── scripts/                     # Script hỗ trợ (khởi tạo DB local, ...)
+├── docs/                        # ERD, OpenAPI, sơ đồ kiến trúc, kế hoạch
+├── .github/workflows/           # CI (lint/test) và deploy lên AWS
+└── docker-compose.yml           # Môi trường phát triển local
+```
+
+## Chạy local
+
+Yêu cầu: Docker Desktop, Node.js 22, Python 3.12.
+
+```bash
+# 1. Backend + PostgreSQL + DynamoDB Local
+docker compose up --build
+
+# 2. Frontend (terminal khác)
+cd frontend
+npm install
+npm run dev
+```
+
+Mở http://localhost:5173: trang chủ hiển thị trạng thái của 4 service.
+
+| Thành phần             | URL local                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| Frontend               | http://localhost:5173                                                                        |
+| User Service           | http://localhost:8001/api/users/health                                                       |
+| Job Service            | http://localhost:8002/api/jobs/health                                                        |
+| Application Service    | http://localhost:8003/api/applications/health (Swagger: `/api/applications/docs`)            |
+| Recommendation Service | http://localhost:8004/api/recommendations/health (Swagger: `/api/recommendations/docs`)      |
+| PostgreSQL             | `localhost:5433` (postgres / postgres), cổng 5433 để không trùng PostgreSQL cài sẵn trên máy |
+| DynamoDB Local         | http://localhost:8000                                                                        |
+
+## Môi trường ảo Python (venv)
+
+Chạy bằng `docker compose` thì **không cần** venv. Khi muốn chạy test, lint, `manage.py` trực tiếp trên máy hoặc để IDE gợi ý code, mỗi service dùng **một `.venv` riêng** đặt trong thư mục của service đó (đã có trong `.gitignore`).
+
+Tạo venv cho cả 5 service bằng một lệnh (chạy lại khi `requirements*.txt` thay đổi):
+
+```powershell
+# Windows (PowerShell)
+.\scripts\setup-venvs.ps1
+```
+
+```bash
+# macOS / Linux / Git Bash
+bash scripts/setup-venvs.sh
+```
+
+Hoặc tạo thủ công cho một service:
+
+```powershell
+cd services\user-service
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1        # macOS/Linux: source .venv/bin/activate
+pip install -r requirements-dev.txt
+```
+
+Nếu PowerShell báo lỗi không chạy được script, chạy một lần: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
+VS Code: `Ctrl+Shift+P` → **Python: Select Interpreter** → chọn `services/<service>/.venv`.
+
+## Biến môi trường (.env)
+
+Mỗi service và frontend có file **`.env.example`** (được commit) mô tả các biến cần có. Khi chạy trực tiếp trên máy, sao chép thành **`.env`** (không commit) rồi chỉnh nếu cần. Script `setup-venvs` tự tạo `.env` từ `.env.example` nếu chưa có.
+
+| Vị trí                                          | Biến chính                                                                     |
+| ----------------------------------------------- | ------------------------------------------------------------------------------ |
+| `services/user-service`, `services/job-service` | `DJANGO_SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` |
+| `services/application-service`                  | `DATABASE_URL`, `SQS_QUEUE_URL`, `CV_BUCKET_NAME`, `JOB_SERVICE_URL`           |
+| `services/recommendation-service`               | `DYNAMODB_ENDPOINT_URL`, `EVENTS_TABLE_NAME`, `*_SERVICE_URL`                  |
+| `services/notification-service`                 | `NOTIFICATIONS_TABLE`, `SES_SENDER_EMAIL` (trên AWS do Terraform khai báo)     |
+| `frontend`                                      | `VITE_API_BASE_URL`, `VITE_COGNITO_*`                                          |
+
+Thứ tự ưu tiên: biến môi trường thật (docker compose, ECS) > file `.env` > giá trị mặc định trong code. Vì vậy `docker compose` không bị ảnh hưởng bởi `.env` local.
+
+## Chạy service và test trực tiếp trên máy
+
+```powershell
+docker compose up -d postgres dynamodb   # chỉ bật database
+
+cd services\user-service
+.\.venv\Scripts\Activate.ps1
+python manage.py migrate
+python manage.py runserver 8001          # http://localhost:8001/api/users/health
+python manage.py test
+
+cd ..\application-service
+.\.venv\Scripts\Activate.ps1
+uvicorn app.main:app --reload --port 8003
+pytest
+```
+
+## CI/CD
+
+- `ci.yml`: chạy lint (ruff), test, build frontend và build Docker image cho mọi Pull Request.
+- `deploy-ecs.yml`, `deploy-lambda.yml`, `deploy-frontend.yml`: deploy lên AWS qua GitHub OIDC. Hiện chỉ chạy thủ công; bật tự động khi hạ tầng Đợt 1 hoàn tất. Cần khai báo các biến ghi ở đầu mỗi file.
+
+## Thành viên
+
+| Vai trò            | Thành viên                            | Phụ trách                                                    |
+| ------------------ | ------------------------------------- | ------------------------------------------------------------ |
+| A – Core Business  | Đỗ Thị Thanh Thủy (Github: milanevn)  | User, Job Service; màn hình nhà tuyển dụng                   |
+| B – Async & Event  | Hồ A Nhật Lưu (Github: YzLow5)        | Application, Recommendation, Notification; màn hình ứng viên |
+| C – Cloud & DevOps | Cao Minh Thông (Github: minhthong041) | Hạ tầng AWS, CI/CD, giám sát; khung frontend & đăng nhập     |

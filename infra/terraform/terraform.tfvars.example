@@ -1,0 +1,5 @@
+# Sao chép thành terraform.tfvars (đã được .gitignore) rồi điền giá trị thật.
+aws_region         = "us-east-1"
+project_name       = "recruitment"
+budget_limit_usd   = 20
+budget_alert_email = "ban@example.com"

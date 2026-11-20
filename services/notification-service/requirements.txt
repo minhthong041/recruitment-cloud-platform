@@ -1,0 +1,1 @@
+# boto3 có sẵn trong Lambda runtime Python; chỉ thêm thư viện ngoài vào đây.

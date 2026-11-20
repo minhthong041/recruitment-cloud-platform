@@ -1,0 +1,64 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+db.sqlite3
+staticfiles/
+
+# Node / frontend
+node_modules/
+dist/
+
+# Biến môi trường & bí mật — KHÔNG commit
+.env
+.env.*
+!.env.example
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Lambda build
+*.zip
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Office temp files
+~$*
+
+# AI coding agents — cấu hình, skill và bộ nhớ cá nhân (KHÔNG đưa lên repo).
+# Hướng dẫn dùng chung cho cả nhóm nằm ở AGENTS.md và CLAUDE.md (vẫn được commit).
+.agents/
+skills-lock.json
+.claude/
+CLAUDE.local.md
+.mcp.json
+.codex/
+.gemini/
+.cursor/
+.cursorignore
+.cursorindexingignore
+.windsurf/
+.windsurfrules
+.continue/
+.aider*
+.cline/
+.clinerules
+.roo/
+.kiro/
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
+.specstory/

@@ -1,0 +1,78 @@
+# Đồ án: Nền Tảng Tuyển Dụng Dựa Trên Đám Mây (Recruitment Cloud Platform)
+
+## 1. Thông Tin Chung
+
+* **Môn học:** Điện toán đám mây (Cloud Computing)
+* **Nhóm:** 3 thành viên — thời gian thực hiện 8 tuần (xem `KeHoach_DoAn_CloudComputing.docx`)
+* **Mục tiêu dự án:** Xây dựng một nền tảng kết nối người tìm việc và nhà tuyển dụng áp dụng kiến trúc Vi dịch vụ (Microservices), triển khai hoàn toàn trên hạ tầng đám mây AWS. Hệ thống đặc biệt chú trọng vào tính tách rời giữa các thành phần (Decoupling) và tối ưu hóa tài nguyên thông qua kiến trúc Đa công nghệ (Polyglot Architecture).
+* **Công nghệ cốt lõi:**
+  * **Frontend:** ReactJS (Vite)
+  * **Backend:** Python (Django REST Framework, FastAPI, AWS Lambda)
+  * **Database:** PostgreSQL (Amazon RDS), Amazon DynamoDB
+  * **Cloud Provider:** Amazon Web Services (AWS)
+  * **IaC & CI/CD:** Terraform hoặc AWS CDK, GitHub Actions
+
+## 2. Các Chức Năng Chính (Core Features)
+
+* **Dành cho Ứng viên (Candidates):** Đăng ký/Đăng nhập (Cognito), Tạo và quản lý hồ sơ, Tìm kiếm việc làm (Full-text Search), Upload CV và nộp hồ sơ ứng tuyển, Theo dõi trạng thái hồ sơ, Nhận gợi ý việc làm cá nhân hóa.
+* **Dành cho Nhà tuyển dụng (Employers):** Quản lý thông tin công ty, Đăng tin tuyển dụng, Quản lý hồ sơ ứng viên (Approve/Reject).
+* **Hệ thống (System):** Thông báo In-app (polling) và Email, Ghi nhận hành vi người dùng (view/click/apply) phục vụ gợi ý việc làm.
+
+## 3. Kiến Trúc Microservices & Phân Bổ Công Nghệ
+
+Hệ thống tuân thủ nguyên tắc **Database-per-service** và **Polyglot Programming** (sử dụng framework phù hợp nhất cho từng đặc thù nghiệp vụ), bao gồm 5 services độc lập:
+
+1. **User Service (Nghiệp vụ cốt lõi):** Quản lý định danh, hồ sơ ứng viên và nhà tuyển dụng. Người dùng mới đăng ký trên Cognito được đồng bộ vào `user_db` qua Cognito Post-Confirmation trigger.
+   * *Công nghệ:* **Django REST Framework + PostgreSQL (`user_db`)**
+2. **Job Service (Nghiệp vụ cốt lõi):** Quản lý vòng đời của tin tuyển dụng và các danh mục kỹ năng, vị trí; tìm kiếm bằng Full-text Search của PostgreSQL (tsvector + GIN index).
+   * *Công nghệ:* **Django REST Framework + PostgreSQL (`job_db`)**
+3. **Application Service (I/O Bound):** Xử lý luồng nộp hồ sơ: ghi nhận nhanh rồi phát sự kiện sang SQS để xử lý bất đồng bộ.
+   * *Công nghệ:* **FastAPI + PostgreSQL (`application_db`)**
+4. **Recommendation Service (Data Processing):** Ghi nhận sự kiện hành vi người dùng và trả về gợi ý việc làm theo hướng content-based (độ trùng kỹ năng giữa ứng viên và job, cộng trọng số hành vi).
+   * *Công nghệ:* **FastAPI + Amazon DynamoDB**
+5. **Notification Service (Event-Driven):** Được kích hoạt bởi sự kiện từ SQS để lưu thông báo In-app và gửi Email.
+   * *Công nghệ:* **AWS Lambda (Python) + Amazon DynamoDB + Amazon SES**
+   * *Lý do dùng DynamoDB:* Lambda không cần đặt trong VPC và không bị cạn kết nối như khi dùng RDS.
+
+## 4. Kiến Trúc Đám Mây AWS (AWS Cloud Architecture)
+
+Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến trúc Cloud Native:
+
+### A. Tầng Client & Edge (Giao tiếp & Định tuyến)
+* **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN.
+* **Amazon API Gateway (HTTP API):** Cửa ngõ duy nhất (Single Entry Point) cho mọi request. Định tuyến theo URL tới các service trên Fargate (qua VPC Link + Application Load Balancer) hoặc tới Lambda.
+* **Amazon Cognito:** Quản lý Authentication và cấp JWT Token, với 2 nhóm người dùng `candidate` / `employer`. API Gateway dùng Cognito JWT Authorizer để chặn request không hợp lệ ngay tại cửa ngõ.
+
+### B. Tầng Compute (Xử Lý Logic)
+* **Amazon ECR (Elastic Container Registry):** Lưu trữ Docker Images của 4 microservices (User, Job, Application, Recommendation).
+* **Amazon ECS với AWS Fargate:** Chạy các container Django và FastAPI mà không cần quản lý máy chủ, có ECS Service Auto Scaling (target tracking theo CPU).
+* **ECS Service Connect (Cloud Map):** Cho các service gọi nhau nội bộ (ví dụ Application Service kiểm tra tin tuyển dụng ở Job Service).
+* **AWS Lambda:** Thực thi Notification Service và Cognito Post-Confirmation trigger, chỉ tính tiền theo thời gian chạy thực tế.
+
+### C. Tầng Lưu Trữ (Storage & Databases)
+* **Amazon RDS (PostgreSQL):** Chứa các database có cấu trúc (`user_db`, `job_db`, `application_db`). Chạy Single-AZ khi phát triển để tiết kiệm chi phí; có thể bật Multi-AZ khi demo tính sẵn sàng cao (High Availability).
+* **Amazon DynamoDB:** NoSQL serverless cho dữ liệu hành vi (Recommendation) và thông báo (Notification).
+* **Amazon S3 (File Storage):** Lưu trữ CV ứng viên, logo công ty. Dùng **Pre-signed URL** để client upload trực tiếp, giảm tải cho backend.
+
+### D. Tầng Giao Tiếp Bất Đồng Bộ (Integration & Decoupling)
+* **Amazon SQS (Simple Queue Service):** Khi ứng viên nộp hồ sơ hoặc nhà tuyển dụng đổi trạng thái hồ sơ, Application Service gửi sự kiện vào SQS; sự kiện này tự động kích hoạt Lambda (Notification Service). Có **Dead-Letter Queue** để giữ lại message xử lý lỗi.
+* **Amazon SES (Simple Email Service):** Gửi email thông báo tự động (lưu ý chế độ sandbox chỉ gửi tới email đã xác minh).
+
+### E. Tầng Mạng & Bảo Mật (Networking & Security)
+* **Amazon VPC:** 2 Availability Zone, subnet public/private, Security Group theo nguyên tắc quyền tối thiểu.
+* **AWS Secrets Manager / SSM Parameter Store:** Lưu thông tin bí mật (mật khẩu DB), không commit vào mã nguồn.
+* **IAM:** Mỗi service có Task Role / Execution Role riêng với quyền tối thiểu.
+
+### F. Tầng Giám Sát & Vận Hành (Observability & Operations)
+* **Amazon CloudWatch:** Gom log tập trung từ Fargate, Lambda, RDS và API Gateway; Dashboard và Alarm (lỗi 5xx, độ trễ, DLQ có message, CPU ECS).
+* **AWS Budgets:** Cảnh báo khi chi phí vượt ngưỡng.
+* **IaC + GitHub Actions:** Dựng/gỡ toàn bộ hạ tầng bằng một lệnh; tự động build image → push ECR → deploy ECS khi merge vào `main`.
+
+## 5. Điểm Sáng Kỹ Thuật (Technical Highlights)
+
+1. **Polyglot Microservices:** Django cho các service nặng về dữ liệu quan hệ, FastAPI cho các service I/O bất đồng bộ, AWS Lambda cho các tác vụ hướng sự kiện (Event-driven).
+2. **Event-Driven Decoupling:** Nộp hồ sơ phản hồi ngay mà không chờ gửi email; luồng thông báo xử lý qua SQS → Lambda, có DLQ và Alarm khi lỗi.
+3. **Serverless NoSQL cho dữ liệu hành vi:** Tách luồng ghi lịch sử tương tác sang DynamoDB thay vì dùng chung PostgreSQL, tránh nghẽn cơ sở dữ liệu chính.
+4. **Lazy Registration (UX-Driven):** Ứng viên có thể đăng ký nhanh và xem việc làm ngay; hồ sơ chi tiết chỉ bắt buộc khi nộp đơn, được kiểm tra chéo qua giao tiếp giữa các microservices.
+5. **Auto Scaling có số liệu chứng minh:** Load test (k6/Locust) vào API nộp hồ sơ và tìm kiếm, ghi nhận số task Fargate tăng/giảm và độ trễ p95 trên CloudWatch.
+6. **Infrastructure as Code & CI/CD:** Hạ tầng tái tạo được, deploy tự động, kiểm soát chi phí bằng Budget alarm.

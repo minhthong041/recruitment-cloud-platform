@@ -1,0 +1,10 @@
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations/**"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[lint.isort]
+# Khai báo package nội bộ để thứ tự import giống nhau dù chạy ruff từ gốc repo hay trong từng service.
+known-first-party = ["app", "config", "users", "jobs", "api", "sqs_consumer"]

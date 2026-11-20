@@ -1,0 +1,89 @@
+# Môi trường phát triển local — mô phỏng AWS: RDS -> postgres, DynamoDB -> dynamodb-local.
+# Chạy: docker compose up --build
+name: recruitment
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432" # 5433 trên máy để không trùng PostgreSQL cài sẵn trên Windows
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: "-jar DynamoDBLocal.jar -sharedDb -inMemory"
+    ports:
+      - "8000:8000"
+
+  user-service:
+    build: ./services/user-service
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    environment: &django-env
+      DB_HOST: postgres
+      DB_NAME: user_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DJANGO_DEBUG: "true"
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./services/user-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  job-service:
+    build: ./services/job-service
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    environment:
+      <<: *django-env
+      DB_NAME: job_db
+    ports:
+      - "8002:8000"
+    volumes:
+      - ./services/job-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  application-service:
+    build: ./services/application-service
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/application_db
+      JOB_SERVICE_URL: http://job-service:8000
+    ports:
+      - "8003:8000"
+    volumes:
+      - ./services/application-service:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  recommendation-service:
+    build: ./services/recommendation-service
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    environment:
+      DYNAMODB_ENDPOINT_URL: http://dynamodb:8000
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_REGION: us-east-1
+    ports:
+      - "8004:8000"
+    volumes:
+      - ./services/recommendation-service:/app
+    depends_on:
+      - dynamodb
+
+volumes:
+  pgdata:

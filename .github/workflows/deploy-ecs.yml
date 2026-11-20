@@ -1,0 +1,70 @@
+# Build image -> push ECR -> cập nhật ECS service.
+# Hiện chỉ chạy thủ công (workflow_dispatch). Khi hạ tầng đã dựng xong (Đợt 1),
+# bỏ comment phần `push` để tự động deploy khi merge vào main.
+#
+# Cần cấu hình trong GitHub -> Settings -> Secrets and variables -> Actions -> Variables:
+#   AWS_REGION, AWS_DEPLOY_ROLE_ARN (IAM role cho GitHub OIDC), ECS_CLUSTER
+# Tên ECR repository và ECS service quy ước trùng tên thư mục service.
+name: Deploy - ECS Fargate
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Service cần deploy
+        type: choice
+        options: [all, user-service, job-service, application-service, recommendation-service]
+        default: all
+  # push:
+  #   branches: [main]
+  #   paths: ["services/*-service/**", "!services/notification-service/**"]
+
+permissions:
+  contents: read
+  id-token: write # cho GitHub OIDC -> AWS (không lưu access key trong repo)
+
+jobs:
+  deploy:
+    name: deploy ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    environment: aws
+    strategy:
+      matrix:
+        service: [user-service, job-service, application-service, recommendation-service]
+    steps:
+      - name: Bỏ qua service không được chọn
+        id: skip
+        run: |
+          if [ "${{ inputs.service }}" != "" ] && [ "${{ inputs.service }}" != "all" ] && [ "${{ inputs.service }}" != "${{ matrix.service }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.skip.outputs.skip != 'true'
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.skip.outputs.skip != 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        if: steps.skip.outputs.skip != 'true'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & push image
+        if: steps.skip.outputs.skip != 'true'
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ matrix.service }}
+        run: |
+          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" services/${{ matrix.service }}
+          docker push --all-tags "$IMAGE"
+
+      - name: Cập nhật ECS service
+        if: steps.skip.outputs.skip != 'true'
+        run: |
+          aws ecs update-service \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --service "${{ matrix.service }}" \
+            --force-new-deployment
+          aws ecs wait services-stable --cluster "${{ vars.ECS_CLUSTER }}" --services "${{ matrix.service }}"
