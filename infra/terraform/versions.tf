@@ -10,7 +10,7 @@ terraform {
   }
 
   # State lưu trên S3 để cả nhóm dùng chung. Bucket được tạo bởi infra/bootstrap.
-  # Cấu hình đọc từ backend.hcl (không commit): terraform init -backend-config=backend.hcl
+  # Cấu hình đọc từ backend.hcl (không commit): terraform init "-backend-config=backend.hcl"
   backend "s3" {}
 }
 

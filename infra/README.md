@@ -39,7 +39,7 @@ nếu mất, bucket vẫn còn và có thể `terraform import` lại.
 ```powershell
 cd infra/terraform
 Copy-Item terraform.tfvars.example terraform.tfvars   # điền email nhận cảnh báo chi phí
-terraform init -backend-config=backend.hcl              # lần đầu, hoặc khi đổi provider
+terraform init "-backend-config=backend.hcl"            # lần đầu, hoặc khi đổi provider (PowerShell cần dấu nháy)
 terraform plan
 terraform apply                                         # chỉ sau khi đã xem plan
 ```
