@@ -1,20 +1,17 @@
 terraform {
-  required_version = ">= 1.6"
+  # >= 1.10 để dùng khóa state bằng S3 (use_lockfile), không cần bảng DynamoDB.
+  required_version = ">= 1.10"
 
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 5.0"
+      version = "~> 6.0"
     }
   }
 
-  # Khi làm nhóm nên lưu state trên S3 để mọi người dùng chung (tạo bucket thủ công 1 lần):
-  # backend "s3" {
-  #   bucket       = "<ten-bucket-tfstate>"
-  #   key          = "recruitment/terraform.tfstate"
-  #   region       = "us-east-1"
-  #   use_lockfile = true
-  # }
+  # State lưu trên S3 để cả nhóm dùng chung. Bucket được tạo bởi infra/bootstrap.
+  # Cấu hình đọc từ backend.hcl (không commit): terraform init -backend-config=backend.hcl
+  backend "s3" {}
 }
 
 provider "aws" {
