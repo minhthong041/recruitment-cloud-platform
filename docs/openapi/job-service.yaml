@@ -1,0 +1,444 @@
+openapi: 3.1.0
+info:
+  title: Job Service API
+  version: 0.1.0
+  description: |
+    Quản lý tin tuyển dụng và danh mục (kỹ năng, tỉnh, tiền tệ, hình thức làm việc).
+    Thiết kế database: docs/db/job-db.md
+
+    Quy ước chung:
+    - Danh sách có phân trang theo định dạng mặc định của DRF: `{ count, next, previous, results }`, tham số `page`, `page_size`.
+    - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
+    - Tiền là chuỗi số thập phân (ví dụ `"15000000.00"`) để không mất độ chính xác.
+    - Người dùng xác định bằng claim `sub` của JWT; vai trò lấy từ `cognito:groups` (`candidate` / `employer`).
+    - Full-text Search (`q`) làm ở Đợt 3, chưa có trong bản này.
+servers:
+  - url: http://localhost:8002
+    description: Local (docker compose)
+
+# JWT do Cognito cấp, API Gateway kiểm tra trước khi tới service.
+security:
+  - bearerAuth: []
+
+tags:
+  - name: jobs
+    description: Tin tuyển dụng
+  - name: catalog
+    description: Danh mục dùng chung (công khai)
+  - name: system
+
+paths:
+  /api/jobs/health:
+    get:
+      tags: [system]
+      summary: Health check
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: Service đang chạy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service: { type: string, example: job-service }
+                  status: { type: string, example: ok }
+
+  /api/jobs:
+    get:
+      tags: [jobs]
+      summary: Danh sách tin đang tuyển (công khai)
+      operationId: listJobs
+      description: |
+        Chỉ trả tin có `status = Open`. Sắp xếp mới nhất trước (`created_at` giảm dần).
+        Các bộ lọc kết hợp với nhau bằng AND.
+      security: []
+      parameters:
+        - name: province_code
+          in: query
+          schema: { type: string, example: "01" }
+        - name: skills
+          in: query
+          description: Slug kỹ năng, phân tách bằng dấu phẩy. Job có ít nhất một kỹ năng trong danh sách là khớp.
+          schema: { type: string, example: "python,django" }
+        - name: work_model
+          in: query
+          schema: { type: string, example: hybrid }
+        - name: employment_type
+          in: query
+          schema: { $ref: "#/components/schemas/EmploymentType" }
+        - name: salary_min
+          in: query
+          description: Mức lương mong muốn tối thiểu; trả job có `salary_max >= salary_min` (job không ghi lương vẫn được trả).
+          schema: { type: number, example: 15000000 }
+        - name: employer_id
+          in: query
+          description: Các tin đang tuyển của một nhà tuyển dụng (trang công ty)
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobPage" }
+
+    post:
+      tags: [jobs]
+      summary: Đăng tin tuyển dụng
+      operationId: createJob
+      description: |
+        Chỉ group `employer`. `employer_id` lấy từ claim `sub`.
+        `company_name`, `company_logo_key` được Job Service sao chép từ User Service
+        (`GET /api/users/{id}/company-profile`); nhà tuyển dụng chưa có hồ sơ công ty thì trả 400.
+        `status` khi tạo chỉ được là `Draft` (mặc định) hoặc `Open`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JobCreate" }
+      responses:
+        "201":
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/jobs/mine:
+    get:
+      tags: [jobs]
+      summary: Tin của tôi (nhà tuyển dụng)
+      operationId: listMyJobs
+      description: Chỉ group `employer`. Trả mọi trạng thái, kể cả `Draft` và `Closed`.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/JobStatus" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/jobs/{id}:
+    get:
+      tags: [jobs]
+      summary: Chi tiết một tin tuyển dụng
+      operationId: getJob
+      description: |
+        Application Service gọi nội bộ để lấy `title`, `employer_id`, `status`
+        (chỉ nhận hồ sơ khi `status = Open`).
+        Tin `Draft` chỉ chủ tin xem được; người khác (kể cả lời gọi nội bộ không có JWT) nhận 404.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+    patch:
+      tags: [jobs]
+      summary: Sửa hoặc đổi trạng thái tin
+      operationId: updateJob
+      description: |
+        Chỉ chủ tin (`employer_id = sub`). Gửi trường nào sửa trường đó.
+        Đổi trạng thái hợp lệ: `Draft → Open`, `Draft → Closed`, `Open → Closed`.
+        Tin `Closed` không sửa được nữa (400). `company_name`, `company_logo_key` được lấy lại từ User Service mỗi lần sửa.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JobUpdate" }
+      responses:
+        "200":
+          description: Đã cập nhật
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/jobs/skills:
+    get:
+      tags: [catalog]
+      summary: Danh mục kỹ năng
+      operationId: listSkills
+      description: |
+        User Service gọi với `ids` để hiện tên kỹ năng của ứng viên.
+        Không truyền `ids` thì trả toàn bộ danh mục. Id không tồn tại thì bỏ qua.
+      security: []
+      parameters:
+        - name: ids
+          in: query
+          required: false
+          description: Danh sách id, phân tách bằng dấu phẩy
+          schema: { type: string, example: "1,2,3" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Skill" }
+
+  /api/jobs/provinces:
+    get:
+      tags: [catalog]
+      summary: Danh mục tỉnh/thành
+      operationId: listProvinces
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Province" }
+
+  /api/jobs/currencies:
+    get:
+      tags: [catalog]
+      summary: Danh mục tiền tệ
+      operationId: listCurrencies
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Currency" }
+
+  /api/jobs/work-models:
+    get:
+      tags: [catalog]
+      summary: Danh mục hình thức làm việc
+      operationId: listWorkModels
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/WorkModel" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token Cognito. Service đọc `sub` và `cognito:groups` từ claims.
+
+  parameters:
+    JobId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+
+  responses:
+    NotFound:
+      description: Không tìm thấy
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Thiếu hoặc sai JWT (API Gateway trả về trước khi tới service)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string, example: Unauthorized }
+    Forbidden:
+      description: Không đúng vai trò hoặc không phải chủ tin
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationError:
+      description: Dữ liệu không hợp lệ
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ValidationError" }
+
+  schemas:
+    Error:
+      type: object
+      description: Định dạng lỗi mặc định của Django REST Framework
+      properties:
+        detail: { type: string, example: Không tìm thấy. }
+
+    ValidationError:
+      type: object
+      description: Mỗi khóa là tên trường (hoặc `non_field_errors`), giá trị là danh sách thông báo lỗi.
+      additionalProperties:
+        type: array
+        items: { type: string }
+      example:
+        salary_max: ["Lương tối đa phải lớn hơn hoặc bằng lương tối thiểu."]
+
+    JobStatus:
+      type: string
+      enum: [Draft, Open, Closed]
+
+    EmploymentType:
+      type: string
+      enum: [FullTime, PartTime, Internship]
+
+    Money:
+      type: [string, "null"]
+      format: decimal
+      pattern: '^\d{1,13}(\.\d{1,2})?$'
+      description: Số tiền dạng chuỗi, tối đa 13 chữ số phần nguyên và 2 chữ số thập phân (decimal(15,2))
+      example: "15000000.00"
+
+    Skill:
+      type: object
+      required: [id, name, slug]
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Python }
+        slug: { type: string, example: python }
+
+    Province:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, example: "01" }
+        name: { type: string, example: Hà Nội }
+
+    Currency:
+      type: object
+      required: [id, code, name]
+      properties:
+        id: { type: integer, example: 1 }
+        code: { type: string, example: VND }
+        name: { type: string, example: Việt Nam đồng }
+
+    WorkModel:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, enum: [onsite, remote, hybrid], example: hybrid }
+
+    JobSummary:
+      type: object
+      description: Dạng rút gọn dùng trong danh sách (không có `description`, `requirements`).
+      required: [id, employer_id, title, work_model, employment_type, status,
+                 province, company_name, skills, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        employer_id: { type: string, format: uuid, description: Cognito sub của nhà tuyển dụng }
+        title: { type: string, maxLength: 255, example: Backend Developer }
+        salary_min: { $ref: "#/components/schemas/Money" }
+        salary_max:
+          $ref: "#/components/schemas/Money"
+          example: "25000000.00"
+        currency: { type: [string, "null"], description: Mã tiền tệ, example: VND }
+        work_model: { type: string, example: hybrid }
+        employment_type: { $ref: "#/components/schemas/EmploymentType" }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        province: { $ref: "#/components/schemas/Province" }
+        deadline: { type: [string, "null"], format: date }
+        company_name: { type: string, description: Bản sao từ User Service }
+        company_logo_key: { type: [string, "null"], description: Key S3 của logo, bản sao từ User Service }
+        skills:
+          type: array
+          items: { $ref: "#/components/schemas/Skill" }
+        created_at: { type: string, format: date-time }
+
+    Job:
+      description: Chi tiết đầy đủ của một tin tuyển dụng.
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          required: [description, requirements]
+          properties:
+            description: { type: string }
+            requirements: { type: string }
+            updated_at: { type: [string, "null"], format: date-time }
+
+    JobPage:
+      type: object
+      required: [count, results]
+      properties:
+        count: { type: integer, example: 42 }
+        next: { type: [string, "null"], format: uri, example: "http://localhost:8002/api/jobs?page=3" }
+        previous: { type: [string, "null"], format: uri, example: "http://localhost:8002/api/jobs?page=1" }
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/JobSummary" }
+
+    JobWritable:
+      type: object
+      description: |
+        Các trường nhà tuyển dụng được gửi lên. Ràng buộc (kiểm tra cả ở database):
+        `salary_min <= salary_max` khi có cả hai; có lương thì bắt buộc có `currency`.
+      properties:
+        title: { type: string, minLength: 1, maxLength: 255 }
+        description: { type: string, minLength: 1 }
+        requirements: { type: string, minLength: 1 }
+        salary_min: { $ref: "#/components/schemas/Money" }
+        salary_max: { $ref: "#/components/schemas/Money" }
+        currency: { type: [string, "null"], description: Mã trong danh mục tiền tệ, example: VND }
+        work_model: { type: string, description: Tên trong danh mục hình thức làm việc, example: hybrid }
+        employment_type: { $ref: "#/components/schemas/EmploymentType" }
+        province_code: { type: string, example: "01" }
+        deadline: { type: [string, "null"], format: date, description: Không được ở quá khứ }
+        skill_ids:
+          type: array
+          items: { type: integer }
+          uniqueItems: true
+          maxItems: 20
+          example: [1, 2]
+
+    JobCreate:
+      allOf:
+        - $ref: "#/components/schemas/JobWritable"
+        - type: object
+          required: [title, description, requirements, work_model, employment_type, province_code]
+          properties:
+            status:
+              type: string
+              enum: [Draft, Open]
+              default: Draft
+
+    JobUpdate:
+      allOf:
+        - $ref: "#/components/schemas/JobWritable"
+        - type: object
+          properties:
+            status: { $ref: "#/components/schemas/JobStatus" }
