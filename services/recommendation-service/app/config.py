@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     service_name: str = "recommendation-service"
-    aws_region: str = "us-east-1"
+    aws_region: str = "ap-southeast-1"
     dynamodb_endpoint_url: str | None = None  # http://localhost:8000 khi chạy DynamoDB Local
     # Chỉ dùng cho DynamoDB Local. Trên AWS để trống: boto3 tự dùng IAM Task Role.
     aws_access_key_id: str | None = None
