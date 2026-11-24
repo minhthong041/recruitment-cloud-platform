@@ -1,4 +1,5 @@
 -r requirements.txt
 boto3>=1.35
+jsonschema>=4.23  # kiểm tra docs/events/*.schema.json trong test
 pytest>=8
 ruff>=0.8

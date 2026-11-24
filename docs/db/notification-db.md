@@ -61,6 +61,8 @@ SQS giao tin **ít nhất một lần**, nên một sự kiện có thể tới 
 
 ## Định dạng sự kiện SQS (Application → Notification)
 
+JSON Schema đầy đủ của từng sự kiện: [docs/events/](../events/README.md). Ví dụ `ApplicationStatusChanged`:
+
 ```json
 {
   "event_id": "3f1c2d4e-...-uuid",
@@ -75,6 +77,7 @@ SQS giao tin **ít nhất một lần**, nên một sự kiện có thể tới 
     "employer_id": "uuid",
     "old_status": "Reviewed",
     "new_status": "Approved",
+    "note": "Mời bạn phỏng vấn lúc 9h sáng thứ Hai.",
     "recipient_id": "uuid",
     "recipient_email": "ung.vien@example.com"
   }
@@ -83,11 +86,12 @@ SQS giao tin **ít nhất một lần**, nên một sự kiện có thể tới 
 
 | `event_type` | Người nhận (`recipient_id`) | Ghi chú |
 |---|---|---|
-| `ApplicationSubmitted` | `employer_id` | `old_status`, `new_status` để trống / `Pending` |
-| `ApplicationStatusChanged` | `candidate_id` | Có `old_status`, `new_status` |
+| `ApplicationSubmitted` | `employer_id` | `old_status = null`, `new_status = Pending`; có thêm `candidate_name` để ghi nội dung thông báo |
+| `ApplicationStatusChanged` | `candidate_id` | Có `old_status`, `new_status`; `note` (lời nhắn của nhà tuyển dụng) không bắt buộc |
 
 `recipient_email` do Application Service điền sẵn, vì Lambda chạy ngoài VPC nên không gọi được User Service qua Service Connect.
-Gợi ý: lưu thêm `candidate_email` (lấy từ claim `email` lúc nộp hồ sơ) vào bảng `applications`, còn email nhà tuyển dụng lấy từ User Service lúc nộp.
+Email ứng viên (`candidate_email`) và email nhà tuyển dụng đều lấy từ User Service (`GET /api/users/internal/{id}`) lúc nộp hồ sơ;
+không lấy từ claim JWT vì access token Cognito không có claim `email`.
 
 ## Terraform
 

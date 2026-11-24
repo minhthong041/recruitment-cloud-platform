@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://recruitment-cloud-platform/events/application-status-changed.schema.json",
+  "title": "ApplicationStatusChanged",
+  "description": "Application Service gửi khi nhà tuyển dụng đổi trạng thái hồ sơ. Người nhận thông báo là ứng viên (recipient_id = candidate_id).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "version", "occurred_at", "data"],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID sinh mới cho mỗi sự kiện; Lambda dùng làm notification_id và để xử lý idempotent"
+    },
+    "event_type": { "const": "ApplicationStatusChanged" },
+    "version": { "const": 1 },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Thời điểm đổi trạng thái (= application_status_histories.changed_at), ISO 8601 UTC"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "application_id",
+        "job_id",
+        "job_title",
+        "candidate_id",
+        "employer_id",
+        "old_status",
+        "new_status",
+        "recipient_id",
+        "recipient_email"
+      ],
+      "properties": {
+        "application_id": { "type": "string", "format": "uuid" },
+        "job_id": { "type": "string", "format": "uuid" },
+        "job_title": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "candidate_id": { "type": "string", "format": "uuid" },
+        "employer_id": { "type": "string", "format": "uuid" },
+        "old_status": { "enum": ["Pending", "Reviewed", "Interviewing"] },
+        "new_status": { "enum": ["Reviewed", "Interviewing", "Approved", "Rejected"] },
+        "note": {
+          "type": ["string", "null"],
+          "maxLength": 1000,
+          "description": "Lời nhắn của nhà tuyển dụng (nếu có), đưa vào nội dung email"
+        },
+        "recipient_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Luôn bằng candidate_id"
+        },
+        "recipient_email": {
+          "type": ["string", "null"],
+          "format": "email",
+          "description": "applications.candidate_email; null thì Lambda chỉ lưu thông báo in-app (email_status = SKIPPED)"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "8d7c6b5a-4444-4f3e-9d2c-1b0a9f8e7d6c",
+      "event_type": "ApplicationStatusChanged",
+      "version": 1,
+      "occurred_at": "2026-11-20T02:15:00Z",
+      "data": {
+        "application_id": "6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d",
+        "job_id": "9a8b7c6d-2222-4e5f-8a9b-1c2d3e4f5a6b",
+        "job_title": "Backend Developer",
+        "candidate_id": "2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f",
+        "employer_id": "7e6d5c4b-3333-4a1b-8c2d-3e4f5a6b7c8d",
+        "old_status": "Reviewed",
+        "new_status": "Approved",
+        "note": "Mời bạn phỏng vấn lúc 9h sáng thứ Hai.",
+        "recipient_id": "2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f",
+        "recipient_email": "ung.vien@example.com"
+      }
+    }
+  ]
+}

@@ -1,0 +1,211 @@
+openapi: 3.1.0
+info:
+  title: Notification Service API
+  version: 0.1.0
+  description: |
+    API đọc thông báo in-app, chạy trên Lambda `api` phía sau API Gateway (không qua ALB).
+    Thông báo được Lambda `sqs_consumer` tạo từ sự kiện SQS (định dạng: docs/events/).
+    Thiết kế bảng DynamoDB: docs/db/notification-db.md
+
+    Quy ước chung:
+    - Lỗi: `{ "detail": "..." }` (giống các service FastAPI).
+    - Người dùng là claim `sub` lấy từ `requestContext.authorizer.jwt.claims` do API Gateway truyền vào Lambda.
+      Mọi API chỉ đọc / sửa thông báo của chính người gọi; không nhận `user_id` từ client.
+    - Phân trang bằng con trỏ (`cursor`) vì DynamoDB không đếm được tổng số dòng rẻ như SQL.
+servers:
+  - url: https://<api-id>.execute-api.ap-southeast-1.amazonaws.com
+    description: API Gateway (Lambda không chạy trong docker compose)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: notifications
+  - name: system
+
+paths:
+  /api/notifications/health:
+    get:
+      tags: [system]
+      summary: Health check
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: Lambda đang chạy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service: { type: string, example: notification-service }
+                  status: { type: string, example: ok }
+
+  /api/notifications:
+    get:
+      tags: [notifications]
+      summary: Thông báo của tôi, mới nhất trước
+      operationId: listNotifications
+      description: |
+        `Query` theo `user_id = sub`, `ScanIndexForward = false`.
+        `unread_only = true` thì truy vấn trên GSI `unread-index`.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          description: Giá trị `next_cursor` của trang trước. Không truyền để lấy trang đầu.
+          schema: { type: string }
+        - name: unread_only
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPage" }
+        "400":
+          description: "`cursor` không hợp lệ (bị sửa hoặc thuộc người dùng khác)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/notifications/unread-count:
+    get:
+      tags: [notifications]
+      summary: Số thông báo chưa đọc (badge chuông)
+      operationId: getUnreadCount
+      description: "`Query` trên `unread-index` với `Select = COUNT`."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [count]
+                properties:
+                  count: { type: integer, minimum: 0, example: 3 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/notifications/{id}/read:
+    patch:
+      tags: [notifications]
+      summary: Đánh dấu một thông báo đã đọc
+      operationId: markRead
+      description: |
+        `UpdateItem` key (`user_id = sub`, `sk` giải mã từ `id`) với điều kiện item tồn tại:
+        `SET is_read = true, read_at = :now REMOVE unread_user_id`.
+        Gọi lại trên thông báo đã đọc vẫn trả 200 (idempotent, `read_at` giữ nguyên lần đầu).
+        `id` không tồn tại hoặc thuộc người khác → 404.
+      parameters:
+        - $ref: "#/components/parameters/NotificationId"
+      responses:
+        "200":
+          description: Đã đánh dấu
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notification" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/notifications/read-all:
+    post:
+      tags: [notifications]
+      summary: Đánh dấu tất cả đã đọc
+      operationId: markAllRead
+      description: Truy vấn `unread-index` rồi `UpdateItem` từng item.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated]
+                properties:
+                  updated: { type: integer, minimum: 0, description: Số thông báo vừa được đánh dấu, example: 3 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token Cognito do API Gateway (JWT Authorizer) kiểm tra. Lambda chỉ đọc claim `sub`.
+
+  parameters:
+    NotificationId:
+      name: id
+      in: path
+      required: true
+      description: Giá trị `id` của thông báo (chuỗi mờ, client không tự tạo)
+      schema: { type: string }
+
+  responses:
+    NotFound:
+      description: Không tìm thấy
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Thiếu hoặc sai JWT (API Gateway trả về trước khi tới Lambda)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string, example: Unauthorized }
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+
+    Notification:
+      type: object
+      required: [id, type, title, content, is_read, created_at]
+      properties:
+        id:
+          type: string
+          description: |
+            Định danh mờ = base64url của sort key `sk` (`<occurred_at>#<event_id>`).
+            Dùng nguyên giá trị này trong đường dẫn `/{id}/read`.
+          example: MjAyNi0xMS0xOVQwODozMDowMFojM2YxYzJkNGU
+        type: { type: string, enum: [APPLICATION_SUBMITTED, APPLICATION_STATUS_CHANGED] }
+        title: { type: string, example: Hồ sơ của bạn đã được duyệt }
+        content: { type: string, example: "Hồ sơ ứng tuyển vị trí Backend Developer đã chuyển sang trạng thái Approved." }
+        link:
+          type: [string, "null"]
+          description: Đường dẫn trên frontend
+          example: /candidate/applications/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d
+        data:
+          type: object
+          description: Dữ liệu để frontend hiển thị (lấy từ `data` của sự kiện, bỏ email)
+          properties:
+            application_id: { type: string, format: uuid }
+            job_id: { type: string, format: uuid }
+            job_title: { type: string }
+            candidate_name: { type: string }
+            old_status: { type: [string, "null"] }
+            new_status: { type: string }
+        is_read: { type: boolean }
+        read_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+
+    NotificationPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Notification" }
+        next_cursor:
+          type: [string, "null"]
+          description: Mã hóa `LastEvaluatedKey`; `null` khi hết dữ liệu

@@ -1,0 +1,235 @@
+openapi: 3.1.0
+info:
+  title: Recommendation Service API
+  version: 0.1.0
+  description: |
+    Ghi hành vi của ứng viên với tin tuyển dụng (xem, bấm, nộp) và gợi ý việc làm dựa trên hành vi đó.
+    Thiết kế bảng DynamoDB và thuật toán: docs/db/recommendation-db.md
+
+    Quy ước chung:
+    - Lỗi: `{ "detail": "..." }` (mặc định của FastAPI); lỗi kiểm tra dữ liệu trả **422** theo định dạng FastAPI.
+    - Người dùng xác định bằng claim `sub` của JWT; vai trò lấy từ `cognito:groups`. Cả hai API chỉ dành cho group `candidate`.
+    - Dữ liệu job lấy từ Job Service qua ECS Service Connect (`GET /api/jobs/{id}`, `GET /api/jobs`),
+      kỹ năng trong hồ sơ ứng viên lấy từ User Service (dùng cho cold start).
+servers:
+  - url: http://localhost:8004
+    description: Local (docker compose)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: events
+    description: Ghi hành vi
+  - name: recommendations
+    description: Gợi ý việc làm
+  - name: system
+
+paths:
+  /api/recommendations/health:
+    get:
+      tags: [system]
+      summary: Health check
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: Service đang chạy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service: { type: string, example: recommendation-service }
+                  status: { type: string, example: ok }
+
+  /api/recommendations/events:
+    post:
+      tags: [events]
+      summary: Ghi một hành vi của ứng viên
+      operationId: recordEvent
+      description: |
+        Chỉ group `candidate`. Frontend gọi kiểu "fire-and-forget": không chờ kết quả, lỗi không báo cho người dùng.
+
+        Service tự gọi Job Service `GET /api/jobs/{job_id}` để lấy bản sao `skills`, `province_code`, `work_model`
+        (không nhận các trường này từ client). Job không tồn tại → 404.
+
+        `VIEW` cùng `job_id` đã ghi trong 5 phút gần nhất thì bỏ qua: vẫn trả 202 nhưng `recorded = false`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventCreate" }
+      responses:
+        "202":
+          description: Đã nhận
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventAccepted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+
+  /api/recommendations:
+    get:
+      tags: [recommendations]
+      summary: Danh sách việc làm gợi ý cho tôi
+      operationId: listRecommendations
+      description: |
+        Chỉ group `candidate`. Chỉ gợi ý job `Open`, bỏ các job ứng viên đã `APPLY`.
+        `strategy` cho biết nguồn gợi ý:
+        - `history`: tính từ tối đa 50 hành vi gần nhất (điểm `APPLY` = 3, `CLICK` = 2, `VIEW` = 1, giảm dần theo thời gian);
+        - `profile`: chưa có hành vi, dùng kỹ năng trong hồ sơ ứng viên;
+        - `latest`: chưa có cả hai, trả các job `Open` mới nhất.
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecommendationList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token Cognito do API Gateway (JWT Authorizer) kiểm tra. Service đọc `sub` và `cognito:groups`.
+
+  responses:
+    NotFound:
+      description: Không tìm thấy job
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Thiếu hoặc sai JWT (API Gateway trả về trước khi tới service)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string, example: Unauthorized }
+    Forbidden:
+      description: Không phải group `candidate`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationError:
+      description: Dữ liệu sai kiểu hoặc thiếu trường (định dạng mặc định của FastAPI)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              detail:
+                type: array
+                items: { type: object }
+    DependencyUnavailable:
+      description: Job Service hoặc User Service tạm thời không trả lời
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+
+    EventType:
+      type: string
+      enum: [VIEW, CLICK, APPLY]
+      description: |
+        `VIEW`: mở trang chi tiết job; `CLICK`: bấm vào job từ danh sách gợi ý / kết quả tìm kiếm;
+        `APPLY`: nộp hồ sơ thành công.
+
+    EventCreate:
+      type: object
+      required: [job_id, event_type]
+      properties:
+        job_id: { type: string, format: uuid }
+        event_type: { $ref: "#/components/schemas/EventType" }
+        source:
+          type: [string, "null"]
+          enum: [search, recommendation, job_detail, null]
+          description: Nơi phát sinh hành vi
+
+    EventAccepted:
+      type: object
+      required: [recorded, event_id]
+      properties:
+        recorded:
+          type: boolean
+          description: "`false` khi `VIEW` bị bỏ qua vì đã ghi trong 5 phút gần nhất"
+        event_id: { type: [string, "null"], format: uuid }
+
+    Province:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, example: "79" }
+        name: { type: string, example: Hồ Chí Minh }
+
+    Skill:
+      type: object
+      required: [id, name, slug]
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Python }
+        slug: { type: string, example: python }
+
+    RecommendedJob:
+      type: object
+      description: Các trường lấy nguyên từ `JobSummary` của Job Service, đủ để hiển thị thẻ job.
+      required: [id, title, company_name, province, work_model, employment_type, skills]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, example: Backend Developer }
+        company_name: { type: string, example: Công ty TNHH ABC }
+        company_logo_key: { type: [string, "null"] }
+        province: { $ref: "#/components/schemas/Province" }
+        work_model: { type: string, example: hybrid }
+        employment_type: { type: string, enum: [FullTime, PartTime, Internship] }
+        salary_min: { type: [string, "null"], example: "15000000.00" }
+        salary_max: { type: [string, "null"], example: "25000000.00" }
+        currency: { type: [string, "null"], example: VND }
+        deadline: { type: [string, "null"], format: date }
+        skills:
+          type: array
+          items: { $ref: "#/components/schemas/Skill" }
+
+    Recommendation:
+      type: object
+      required: [job, score, reasons]
+      properties:
+        job: { $ref: "#/components/schemas/RecommendedJob" }
+        score:
+          type: number
+          minimum: 0
+          description: Điểm khớp, chỉ dùng để sắp xếp (không so sánh giữa hai lần gọi)
+          example: 7.5
+        reasons:
+          type: array
+          description: Lý do ngắn để hiển thị dưới thẻ job
+          items: { type: string }
+          example: ["Khớp kỹ năng: Python, Django", "Cùng tỉnh: Hồ Chí Minh"]
+
+    RecommendationList:
+      type: object
+      required: [strategy, items]
+      properties:
+        strategy: { type: string, enum: [history, profile, latest] }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Recommendation" }
