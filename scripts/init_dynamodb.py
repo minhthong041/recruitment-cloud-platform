@@ -22,9 +22,29 @@ import argparse
 import os
 import sys
 import time
+from urllib.parse import urlparse
 
 import boto3
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import (
+    ClientError,
+    ConnectionClosedError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    ReadTimeoutError,
+)
+
+# Lỗi mạng tạm thời khi DynamoDB Local chưa sẵn sàng (cổng mở nhưng đóng kết nối, phản hồi chậm...).
+CONNECTION_ERRORS = (
+    EndpointConnectionError,
+    ConnectionClosedError,
+    ConnectTimeoutError,
+    ReadTimeoutError,
+)
+
+# Chỉ chạy với DynamoDB Local: máy mình hoặc container `dynamodb` trong docker compose.
+# Dùng danh sách cho phép thay vì chặn tên miền AWS, vì AWS có nhiều dạng endpoint
+# (amazonaws.com, api.aws, ...) mà --recreate thì xóa bảng.
+ALLOWED_HOSTS = {"localhost", "127.0.0.1", "dynamodb"}
 
 KEY_ATTRIBUTES = [
     {"AttributeName": "user_id", "AttributeType": "S"},
@@ -87,7 +107,7 @@ def wait_for_endpoint(client, timeout_seconds: float = 30) -> None:
         try:
             client.list_tables(Limit=1)
             return
-        except EndpointConnectionError:
+        except CONNECTION_ERRORS:
             if time.monotonic() >= deadline:
                 raise
             time.sleep(1)
@@ -127,22 +147,28 @@ def enable_ttl(client, table_name: str) -> None:
             raise
 
 
+def is_local_endpoint(endpoint: str) -> bool:
+    return urlparse(endpoint).hostname in ALLOWED_HOSTS
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Tạo bảng DynamoDB cho môi trường local.")
     parser.add_argument("--recreate", action="store_true", help="Xóa và tạo lại bảng (mất dữ liệu)")
     args = parser.parse_args(argv)
 
     endpoint = os.environ.get("DYNAMODB_ENDPOINT_URL") or "http://localhost:8000"
-    if "amazonaws.com" in endpoint:
+    if not is_local_endpoint(endpoint):
         print(
-            "Script chỉ dành cho DynamoDB Local; bảng trên AWS do Terraform tạo.", file=sys.stderr
+            f"Từ chối chạy với {endpoint}: script chỉ dành cho DynamoDB Local "
+            f"(host {', '.join(sorted(ALLOWED_HOSTS))}); bảng trên AWS do Terraform tạo.",
+            file=sys.stderr,
         )
         return 2
 
     client = make_client(endpoint, os.environ.get("AWS_REGION", "ap-southeast-1"))
     try:
         wait_for_endpoint(client)
-    except EndpointConnectionError:
+    except CONNECTION_ERRORS:
         print(
             f"Không kết nối được {endpoint}. Đã chạy `docker compose up -d dynamodb` chưa?",
             file=sys.stderr,

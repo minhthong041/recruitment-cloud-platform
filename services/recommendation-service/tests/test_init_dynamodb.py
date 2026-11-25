@@ -1,10 +1,18 @@
 """Test scripts/init_dynamodb.py bằng moto (DynamoDB giả lập trong bộ nhớ, không cần Docker)."""
 
 import importlib.util
+import socket
+import threading
 from pathlib import Path
 
 import boto3
 import pytest
+from botocore.exceptions import (
+    ConnectionClosedError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    ReadTimeoutError,
+)
 from moto import mock_aws
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "init_dynamodb.py"
@@ -74,6 +82,83 @@ def test_recreate_drops_existing_data(client):
     assert client.scan(TableName="notifications")["Count"] == 0
 
 
-def test_refuses_real_aws_endpoint(monkeypatch):
-    monkeypatch.setenv("DYNAMODB_ENDPOINT_URL", "https://dynamodb.ap-southeast-1.amazonaws.com")
-    assert init_dynamodb.main([]) == 2
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://dynamodb.ap-southeast-1.amazonaws.com",
+        "https://dynamodb.ap-southeast-1.api.aws",
+        "http://localhost.evil.example:8000",
+        "http://10.0.0.5:8000",
+    ],
+)
+def test_refuses_non_local_endpoint(monkeypatch, endpoint):
+    monkeypatch.setenv("DYNAMODB_ENDPOINT_URL", endpoint)
+    assert init_dynamodb.main(["--recreate"]) == 2
+
+
+@pytest.mark.parametrize(
+    "endpoint", ["http://localhost:8000", "http://127.0.0.1:8000", "http://dynamodb:8000"]
+)
+def test_accepts_local_endpoint(endpoint):
+    assert init_dynamodb.is_local_endpoint(endpoint)
+
+
+class _FlakyClient:
+    """list_tables lỗi mạng vài lần đầu rồi mới thành công, như DynamoDB Local đang khởi động."""
+
+    def __init__(self, errors):
+        self.errors = list(errors)
+        self.calls = 0
+
+    def list_tables(self, **kwargs):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return {"TableNames": []}
+
+
+def test_wait_retries_on_transient_connection_errors(monkeypatch):
+    monkeypatch.setattr(init_dynamodb.time, "sleep", lambda _: None)
+    client = _FlakyClient(
+        [
+            ConnectionClosedError(endpoint_url="http://localhost:8000"),
+            ConnectTimeoutError(endpoint_url="http://localhost:8000"),
+            ReadTimeoutError(endpoint_url="http://localhost:8000"),
+            EndpointConnectionError(endpoint_url="http://localhost:8000"),
+        ]
+    )
+
+    init_dynamodb.wait_for_endpoint(client)
+
+    assert client.calls == 5
+
+
+def test_main_reports_connection_closed_instead_of_crashing(monkeypatch):
+    """Kịch bản của review: cổng mở nhưng đóng kết nối ngay → báo lỗi rõ ràng, mã thoát 1."""
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        port = server.getsockname()[1]
+        stop = threading.Event()
+
+        def accept_and_close():
+            server.settimeout(0.2)
+            while not stop.is_set():
+                try:
+                    conn, _ = server.accept()
+                    conn.close()
+                except TimeoutError:
+                    continue
+
+        thread = threading.Thread(target=accept_and_close, daemon=True)
+        thread.start()
+        monkeypatch.setenv("DYNAMODB_ENDPOINT_URL", f"http://127.0.0.1:{port}")
+        real_wait = init_dynamodb.wait_for_endpoint
+        monkeypatch.setattr(
+            init_dynamodb, "wait_for_endpoint", lambda c: real_wait(c, timeout_seconds=1)
+        )
+        try:
+            assert init_dynamodb.main([]) == 1
+        finally:
+            stop.set()
+            thread.join()
