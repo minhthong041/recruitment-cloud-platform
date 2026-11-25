@@ -51,6 +51,8 @@ class SeedDataTests(TestCase):
         self.assertEqual(Province.objects.count(), 34)
         self.assertEqual(Province.objects.get(code="01").name, "Thành phố Hà Nội")
         self.assertEqual(Province.objects.get(code="79").name, "Thành phố Hồ Chí Minh")
+        # Lên thành phố trực thuộc trung ương năm 2026 (danhmuchanhchinh.nso.gov.vn).
+        self.assertEqual(Province.objects.get(code="22").name, "Thành phố Quảng Ninh")
 
     def test_catalogs_seeded(self):
         self.assertEqual(set(Currency.objects.values_list("code", flat=True)), {"VND", "USD"})
