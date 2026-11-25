@@ -9,8 +9,10 @@ info:
     Quy ước chung:
     - Lỗi: `{ "detail": "..." }` (mặc định của FastAPI); lỗi kiểm tra dữ liệu trả **422** theo định dạng FastAPI.
     - Người dùng xác định bằng claim `sub` của JWT; vai trò lấy từ `cognito:groups`. Cả hai API chỉ dành cho group `candidate`.
-    - Dữ liệu job lấy từ Job Service qua ECS Service Connect (`GET /api/jobs/{id}`, `GET /api/jobs`),
-      kỹ năng trong hồ sơ ứng viên lấy từ User Service (dùng cho cold start).
+    - Dữ liệu job lấy từ Job Service qua ECS Service Connect (`GET /api/jobs/{id}`, `GET /api/jobs`).
+    - Kỹ năng trong hồ sơ ứng viên (dùng cho cold start) lấy từ User Service
+      `GET /api/users/internal/{id}/skills`, kèm header `X-Internal-Token`.
+      Endpoint này đang được đề xuất ở PR #2 (user-service), cần A xác nhận và thêm vào spec user-service.
 servers:
   - url: http://localhost:8004
     description: Local (docker compose)
@@ -81,8 +83,11 @@ paths:
         Chỉ group `candidate`. Chỉ gợi ý job `Open`, bỏ các job ứng viên đã `APPLY`.
         `strategy` cho biết nguồn gợi ý:
         - `history`: tính từ tối đa 50 hành vi gần nhất (điểm `APPLY` = 3, `CLICK` = 2, `VIEW` = 1, giảm dần theo thời gian);
-        - `profile`: chưa có hành vi, dùng kỹ năng trong hồ sơ ứng viên;
-        - `latest`: chưa có cả hai, trả các job `Open` mới nhất.
+        - `profile`: chưa có hành vi, dùng kỹ năng trong hồ sơ ứng viên
+          (User Service `GET /api/users/internal/{id}/skills`, trả danh sách `skill_id`, `name`, `slug`);
+        - `latest`: chưa có cả hai (hoặc User Service không trả lời), trả các job `Open` mới nhất.
+
+        Chỉ trả 503 khi Job Service không trả lời (không có nguồn job nào để gợi ý).
       parameters:
         - name: limit
           in: query

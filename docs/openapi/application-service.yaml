@@ -13,6 +13,8 @@ info:
     - Người dùng xác định bằng claim `sub` của JWT; vai trò lấy từ `cognito:groups` (`candidate` / `employer`).
     - Dữ liệu của service khác lấy qua API nội bộ (ECS Service Connect), không đọc database của service khác:
       Job Service `GET /api/jobs/{id}`, User Service `GET /api/users/internal/{id}`.
+      Lời gọi tới `/api/users/internal/*` gửi kèm header `X-Internal-Token` (biến môi trường `INTERNAL_API_TOKEN`)
+      theo đề xuất ở PR #2, sẽ chốt cùng spec user-service.
 servers:
   - url: http://localhost:8003
     description: Local (docker compose)
@@ -96,7 +98,9 @@ paths:
            (lưu vào `candidate_email`, `candidate_name`) và `GET /api/users/internal/{employer_id}` lấy email nhà tuyển dụng.
            Ứng viên chưa có hồ sơ (`display_name = null`) → 400.
         4. Ghi `applications` (status `Pending`) và một dòng `application_status_histories` (`old_status = null`) trong cùng transaction.
-        5. Gửi sự kiện `ApplicationSubmitted` lên SQS (người nhận: nhà tuyển dụng).
+        5. Sau khi commit, gửi sự kiện `ApplicationSubmitted` lên SQS (người nhận: nhà tuyển dụng).
+           Gửi SQS lỗi thì vẫn giữ hồ sơ đã lưu, ghi log lỗi và vẫn trả **201** (giống đổi trạng thái;
+           thông báo bị mất chấp nhận được ở phạm vi đồ án, có thể bổ sung Outbox sau).
 
         Đã nộp vào tin này rồi (kể cả đã bị `Rejected`) → 409.
         Job Service hoặc User Service không trả lời → 503, không ghi gì vào database.
