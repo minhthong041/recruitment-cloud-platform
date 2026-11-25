@@ -90,8 +90,8 @@ JSON Schema đầy đủ của từng sự kiện: [docs/events/](../events/READ
 | `ApplicationStatusChanged` | `candidate_id` | Có `old_status`, `new_status`; `note` (lời nhắn của nhà tuyển dụng) không bắt buộc |
 
 `recipient_email` do Application Service điền sẵn, vì Lambda chạy ngoài VPC nên không gọi được User Service qua Service Connect.
-Email ứng viên (`candidate_email`) và email nhà tuyển dụng đều lấy từ User Service (`GET /api/users/internal/{id}`) lúc nộp hồ sơ;
-không lấy từ claim JWT vì access token Cognito không có claim `email`.
+Email ứng viên (`candidate_email`) và email nhà tuyển dụng đều lấy từ User Service (`GET /api/users/internal/{id}`) lúc nộp hồ sơ,
+để mọi service dùng chung một nguồn là `users.email` (được User Service cập nhật từ claim `email` của ID token).
 
 ## Terraform
 

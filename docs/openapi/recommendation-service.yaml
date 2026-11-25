@@ -7,12 +7,13 @@ info:
     Thiết kế bảng DynamoDB và thuật toán: docs/db/recommendation-db.md
 
     Quy ước chung:
-    - Lỗi: `{ "detail": "..." }` (mặc định của FastAPI); lỗi kiểm tra dữ liệu trả **422** theo định dạng FastAPI.
-    - Người dùng xác định bằng claim `sub` của JWT; vai trò lấy từ `cognito:groups`. Cả hai API chỉ dành cho group `candidate`.
+    - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu trả **400** dạng `{ "<tên trường>": ["..."] }`, giống
+      User/Job Service (exception handler trong `app/errors.py` thay cho 422 mặc định của FastAPI).
+    - Frontend gửi **ID token** Cognito. Người dùng xác định bằng claim `sub`; vai trò lấy từ `cognito:groups`.
+      Cả hai API chỉ dành cho group `candidate`.
     - Dữ liệu job lấy từ Job Service qua ECS Service Connect (`GET /api/jobs/{id}`, `GET /api/jobs`).
     - Kỹ năng trong hồ sơ ứng viên (dùng cho cold start) lấy từ User Service
-      `GET /api/users/internal/{id}/skills`, kèm header `X-Internal-Token`.
-      Endpoint này đang được đề xuất ở PR #2 (user-service), cần A xác nhận và thêm vào spec user-service.
+      `GET /api/users/internal/{id}/skills`, kèm header `X-Internal-Token` (biến môi trường `INTERNAL_API_TOKEN`).
 servers:
   - url: http://localhost:8004
     description: Local (docker compose)
@@ -68,10 +69,10 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/EventAccepted" }
+        "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "422": { $ref: "#/components/responses/ValidationError" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
   /api/recommendations:
@@ -98,6 +99,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RecommendationList" }
+        "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
@@ -108,7 +110,9 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Token Cognito do API Gateway (JWT Authorizer) kiểm tra. Service đọc `sub` và `cognito:groups`.
+      description: |
+        ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
+        Service đọc `sub` và `cognito:groups` từ claims đã được API Gateway xác thực.
 
   responses:
     NotFound:
@@ -130,15 +134,17 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     ValidationError:
-      description: Dữ liệu sai kiểu hoặc thiếu trường (định dạng mặc định của FastAPI)
+      description: Dữ liệu sai kiểu hoặc thiếu trường (cùng định dạng với User/Job Service)
       content:
         application/json:
           schema:
             type: object
-            properties:
-              detail:
-                type: array
-                items: { type: object }
+            description: Mỗi khóa là tên trường hoặc `non_field_errors`, giá trị là danh sách thông báo lỗi.
+            additionalProperties:
+              type: array
+              items: { type: string }
+          example:
+            event_type: ["Input should be 'VIEW', 'CLICK' or 'APPLY'"]
     DependencyUnavailable:
       description: Job Service hoặc User Service tạm thời không trả lời
       content:

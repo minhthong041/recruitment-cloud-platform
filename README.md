@@ -111,8 +111,8 @@ Mỗi service và frontend có file **`.env.example`** (được commit) mô t�
 | Vị trí                                          | Biến chính                                                                     |
 | ----------------------------------------------- | ------------------------------------------------------------------------------ |
 | `services/user-service`, `services/job-service` | `DJANGO_SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` |
-| `services/application-service`                  | `DATABASE_URL`, `SQS_QUEUE_URL`, `CV_BUCKET_NAME`, `JOB_SERVICE_URL`           |
-| `services/recommendation-service`               | `DYNAMODB_ENDPOINT_URL`, `EVENTS_TABLE_NAME`, `*_SERVICE_URL`                  |
+| `services/application-service`                  | `DATABASE_URL`, `SQS_QUEUE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME`, `MEDIA_BASE_URL`, `*_SERVICE_URL`, `INTERNAL_API_TOKEN` |
+| `services/recommendation-service`               | `DYNAMODB_ENDPOINT_URL`, `EVENTS_TABLE_NAME`, `*_SERVICE_URL`, `INTERNAL_API_TOKEN` |
 | `services/notification-service`                 | `NOTIFICATIONS_TABLE`, `SES_SENDER_EMAIL` (trên AWS do Terraform khai báo)     |
 | `frontend`                                      | `VITE_API_BASE_URL`, `VITE_COGNITO_*`                                          |
 

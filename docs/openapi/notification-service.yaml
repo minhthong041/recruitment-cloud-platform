@@ -136,7 +136,9 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Token Cognito do API Gateway (JWT Authorizer) kiểm tra. Lambda chỉ đọc claim `sub`.
+      description: |
+        ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
+        Lambda chỉ đọc claim `sub`.
 
   parameters:
     NotificationId:

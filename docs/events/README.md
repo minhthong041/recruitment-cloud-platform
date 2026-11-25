@@ -14,6 +14,16 @@ Cách Lambda lưu thông báo và xử lý idempotent: [docs/db/notification-db.
 ## Quy tắc
 
 - Các trường chung: `event_id` (UUID mới cho mỗi sự kiện), `event_type`, `version`, `occurred_at` (ISO 8601 UTC, kết thúc bằng `Z`), `data`.
+- **Định dạng `occurred_at`:** Python `datetime.isoformat()` sinh đuôi `+00:00` chứ không phải `Z`, schema sẽ từ chối.
+  `occurred_at` còn là đầu sort key DynamoDB (`<occurred_at>#<event_id>`), nên lẫn `+00:00` với `Z` sẽ làm thông báo
+  sắp sai thứ tự. Bên gửi luôn định dạng như sau:
+
+  ```python
+  from datetime import UTC, datetime
+
+  occurred_at = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+  # "2026-11-19T08:30:00Z"
+  ```
 - `recipient_email` do Application Service điền sẵn vì Lambda chạy ngoài VPC, không gọi được User Service.
   Giá trị `null` nghĩa là không gửi email (`email_status = SKIPPED`).
 - Thêm trường không bắt buộc: giữ `version`, cập nhật schema và Lambda trước rồi mới cho Application Service gửi.

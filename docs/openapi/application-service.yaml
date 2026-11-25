@@ -7,14 +7,22 @@ info:
     Thiết kế database: docs/db/application-db.md. Định dạng sự kiện SQS: docs/events/.
 
     Quy ước chung:
-    - Lỗi: `{ "detail": "..." }` (mặc định của FastAPI); lỗi kiểm tra dữ liệu trả **422** theo định dạng FastAPI.
+    - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu trả **400** dạng `{ "<tên trường>": ["..."] }`, **giống User/Job
+      Service (DRF)** để frontend chỉ cần một cách đọc lỗi. Lỗi không gắn với trường nào nằm ở `non_field_errors`.
+      FastAPI mặc định trả 422 nên service cài exception handler chuyển về dạng này (`app/errors.py`).
     - Danh sách có phân trang: `{ count, next, previous, results }`, tham số `page`, `page_size`
       (cùng dạng với Job Service để frontend dùng chung một hàm).
-    - Người dùng xác định bằng claim `sub` của JWT; vai trò lấy từ `cognito:groups` (`candidate` / `employer`).
+    - Frontend gửi **ID token** Cognito (giống User/Job Service). Người dùng xác định bằng claim `sub`;
+      vai trò lấy từ `cognito:groups` (`candidate` / `employer`).
     - Dữ liệu của service khác lấy qua API nội bộ (ECS Service Connect), không đọc database của service khác:
       Job Service `GET /api/jobs/{id}`, User Service `GET /api/users/internal/{id}`.
-      Lời gọi tới `/api/users/internal/*` gửi kèm header `X-Internal-Token` (biến môi trường `INTERNAL_API_TOKEN`)
-      theo đề xuất ở PR #2, sẽ chốt cùng spec user-service.
+      Lời gọi tới `/api/users/internal/*` gửi kèm header `X-Internal-Token` (biến môi trường `INTERNAL_API_TOKEN`).
+    - Quyền riêng tư: **nộp hồ sơ là đồng ý chia sẻ email** với nhà tuyển dụng của tin đó, nên `candidate_email`
+      có trong response cho nhà tuyển dụng (khác `GET /api/users/{id}/candidate-profile` vốn ẩn email).
+      Form nộp hồ sơ trên frontend phải ghi rõ điều này. Số điện thoại không được chia sẻ.
+
+    Ghi chú triển khai: khai báo route `/mine`, `/received`, `/uploads` **trước** `/{id}`; nếu không FastAPI
+    sẽ hiểu `mine` là `{id}` và trả lỗi UUID không hợp lệ.
 servers:
   - url: http://localhost:8003
     description: Local (docker compose)
@@ -60,11 +68,17 @@ paths:
         Client gửi `multipart/form-data` tới `url`, kèm toàn bộ `fields` rồi tới trường `file` (cuối cùng).
         Dùng Pre-signed **POST** thay vì PUT để S3 tự chặn file quá dung lượng (`content-length-range`).
 
-        | `purpose` | Group được phép | `content_type` cho phép | Tối đa | Tiền tố `key` |
-        |---|---|---|---|---|
-        | `cv` | `candidate` | `application/pdf` | 5 MB | `cv/<sub>/` |
-        | `avatar` | `candidate` | `image/jpeg`, `image/png`, `image/webp` | 2 MB | `avatars/<sub>/` |
-        | `logo` | `employer` | `image/jpeg`, `image/png`, `image/webp` | 2 MB | `logos/<sub>/` |
+        | `purpose` | Group được phép | `content_type` cho phép | Tối đa | Tiền tố `key` | Bucket (biến môi trường) | Đọc file |
+        |---|---|---|---|---|---|---|
+        | `cv` | `candidate` | `application/pdf` | 5 MB | `cv/<sub>/` | private (`CV_BUCKET_NAME`) | chỉ qua `GET /api/applications/{id}/cv` (Pre-signed GET 5 phút) |
+        | `avatar` | `candidate` | `image/jpeg`, `image/png`, `image/webp` | 2 MB | `avatars/<sub>/` | ảnh công khai (`MEDIA_BUCKET_NAME`) | CloudFront: `<MEDIA_BASE_URL>/<key>` |
+        | `logo` | `employer` | `image/jpeg`, `image/png`, `image/webp` | 2 MB | `logos/<sub>/` | ảnh công khai (`MEDIA_BUCKET_NAME`) | CloudFront: `<MEDIA_BASE_URL>/<key>` |
+
+        CV và ảnh nằm ở **hai bucket khác nhau**: bucket CV chặn mọi truy cập công khai; bucket ảnh chỉ cho
+        CloudFront đọc (Origin Access Control), client không ghi trực tiếp được ngoài Pre-signed POST.
+        Frontend hiển thị avatar/logo bằng `<VITE_MEDIA_BASE_URL>/<avatar_key | logo_key | company_logo_key>`
+        (ví dụ thẻ job dùng `company_logo_key` của Job Service), không cần gọi API nào.
+        Ảnh mới luôn có key mới (uuid), nên CloudFront cache lâu được mà không bị ảnh cũ.
 
         `key` = `<tiền tố><uuid>.<đuôi>`, do server sinh (không dùng tên file của người dùng).
         Sau khi upload xong, client gửi `key` vào API nộp hồ sơ (`cv_key`) hoặc API hồ sơ của User Service
@@ -81,8 +95,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/UploadTicket" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "400": { $ref: "#/components/responses/ValidationError" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/ValidationError" }
 
   /api/applications:
     post:
@@ -120,7 +134,6 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
-        "422": { $ref: "#/components/responses/ValidationError" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
   /api/applications/mine:
@@ -228,11 +241,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApplicationDetail" }
+        "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
-        "422": { $ref: "#/components/responses/ValidationError" }
 
   /api/applications/{id}/cv:
     parameters:
@@ -260,8 +273,9 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Token Cognito do API Gateway (JWT Authorizer) kiểm tra. Service chỉ đọc `sub` và `cognito:groups`;
-        email người dùng lấy từ User Service, không lấy từ claim (access token Cognito không có `email`).
+        ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
+        Service chỉ đọc `sub` và `cognito:groups`; email lưu vào hồ sơ ứng tuyển lấy từ User Service
+        (`users.email`) để mọi service dùng chung một nguồn.
 
   parameters:
     ApplicationId:
@@ -280,11 +294,20 @@ components:
 
   responses:
     BadRequest:
-      description: Yêu cầu không hợp lệ về nghiệp vụ (tin đã đóng, CV không hợp lệ, chưa có hồ sơ...)
+      description: |
+        Dữ liệu sai kiểu / thiếu trường (`{ "<tên trường>": [...] }`), hoặc không hợp lệ về nghiệp vụ
+        như tin đã đóng, CV không hợp lệ, chưa có hồ sơ (`{ "detail": "..." }`).
       content:
         application/json:
-          schema: { $ref: "#/components/schemas/Error" }
-          example: { detail: Tin tuyển dụng không còn nhận hồ sơ. }
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/ValidationError"
+              - $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              value: { job_id: ["Input should be a valid UUID"] }
+            business:
+              value: { detail: Tin tuyển dụng không còn nhận hồ sơ. }
     NotFound:
       description: Không tìm thấy hoặc không có quyền xem
       content:
@@ -311,7 +334,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     ValidationError:
-      description: Dữ liệu sai kiểu hoặc thiếu trường (định dạng mặc định của FastAPI)
+      description: Dữ liệu sai kiểu hoặc thiếu trường (cùng định dạng với User/Job Service)
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ValidationError" }
@@ -330,23 +353,15 @@ components:
 
     ValidationError:
       type: object
-      properties:
-        detail:
-          type: array
-          items:
-            type: object
-            required: [loc, msg, type]
-            properties:
-              loc:
-                type: array
-                items: { anyOf: [{ type: string }, { type: integer }] }
-              msg: { type: string }
-              type: { type: string }
+      description: |
+        Mỗi khóa là tên trường (trường lồng nhau nối bằng dấu chấm, ví dụ `items.0.job_id`) hoặc `non_field_errors`;
+        giá trị là danh sách thông báo lỗi. Cùng dạng với User/Job Service.
+      additionalProperties:
+        type: array
+        items: { type: string }
       example:
-        detail:
-          - loc: [body, job_id]
-            msg: Input should be a valid UUID
-            type: uuid_parsing
+        job_id: ["Input should be a valid UUID"]
+        cv_key: ["Field required"]
 
     ApplicationStatus:
       type: string
@@ -360,14 +375,25 @@ components:
         content_type:
           type: string
           enum: [application/pdf, image/jpeg, image/png, image/webp]
-          description: Phải khớp với `purpose` (xem bảng ở mô tả endpoint), sai → 422
+          description: Phải khớp với `purpose` (xem bảng ở mô tả endpoint), sai → 400
 
     UploadTicket:
       type: object
-      required: [key, url, fields, max_size_bytes, expires_in]
+      required: [key, url, fields, max_size_bytes, expires_in, public_url]
       properties:
-        key: { type: string, example: cv/2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d.pdf }
-        url: { type: string, format: uri, example: "https://recruitment-cv.s3.ap-southeast-1.amazonaws.com/" }
+        key: { type: string, example: avatars/2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d.png }
+        url:
+          type: string
+          format: uri
+          description: Endpoint S3 của bucket tương ứng với `purpose` (CV hoặc ảnh)
+          example: "https://recruitment-media.s3.ap-southeast-1.amazonaws.com/"
+        public_url:
+          type: [string, "null"]
+          format: uri
+          description: |
+            URL CloudFront để xem ảnh ngay sau khi upload (`<MEDIA_BASE_URL>/<key>`).
+            Luôn `null` với `purpose = cv` vì CV không có link công khai.
+          example: "https://d1234abcd.cloudfront.net/avatars/2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d.png"
         fields:
           type: object
           description: Các trường form phải gửi kèm (key, Content-Type, policy, chữ ký...)
