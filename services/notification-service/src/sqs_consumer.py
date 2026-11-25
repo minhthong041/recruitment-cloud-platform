@@ -27,7 +27,8 @@ def lambda_handler(event, context):
 
 
 def process_event(message: dict) -> None:
-    event_type = message.get("type")
+    # Định dạng sự kiện: docs/events/*.schema.json
+    event_type = message.get("event_type")
     if event_type not in SUPPORTED_EVENTS:
         raise ValueError(f"Loai su kien khong ho tro: {event_type}")
 
