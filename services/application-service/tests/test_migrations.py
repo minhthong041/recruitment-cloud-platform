@@ -4,7 +4,8 @@
 - Test với PostgreSQL thật chỉ chạy khi có biến TEST_DATABASE_URL,
   ví dụ sau khi `docker compose up -d postgres`:
   TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/application_test
-  Database đó phải tồn tại và trống; test nâng lên head rồi hạ về base.
+  Database đó phải tồn tại, trống và có tên kết thúc bằng `_test`; test nâng lên head rồi hạ về base
+  (xóa bảng), nên tự dừng nếu thấy tên hoặc dữ liệu không đúng để tránh trỏ nhầm vào application_db.
 """
 
 import asyncio
@@ -18,7 +19,8 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app import models  # noqa: F401
@@ -70,8 +72,39 @@ async def _schema_diff(url: str):
         await engine.dispose()
 
 
+def unsafe_database_reason(url: str, tables: list[str]) -> str | None:
+    """Lý do không được chạy migration lên/xuống trên database này, hoặc None nếu an toàn."""
+    name = make_url(url).database or ""
+    if not name.endswith("_test"):
+        return f"Tên database '{name}' không kết thúc bằng '_test'"
+    if tables:
+        return f"Database '{name}' không trống, đang có bảng: {sorted(tables)}"
+    return None
+
+
+@pytest.mark.parametrize(
+    ("url", "tables", "unsafe"),
+    [
+        ("postgresql+asyncpg://u:p@localhost:5433/application_test", [], False),
+        ("postgresql+asyncpg://u:p@localhost:5433/application_db", [], True),
+        ("postgresql+asyncpg://u:p@localhost:5433/application_test", ["applications"], True),
+        ("postgresql+asyncpg://u:p@localhost:5433/application_test", ["alembic_version"], True),
+    ],
+)
+def test_unsafe_database_guard(url, tables, unsafe):
+    assert (unsafe_database_reason(url, tables) is not None) == unsafe
+
+
 @pytest.mark.skipif(not TEST_DATABASE_URL, reason="Cần TEST_DATABASE_URL trỏ tới PostgreSQL trống")
 def test_upgrade_matches_models_and_downgrade_cleans_up():
+    # Kiểm tra TRƯỚC khi đụng vào database: downgrade base sẽ xóa bảng và dữ liệu.
+    _, existing_tables = asyncio.run(_schema_diff(TEST_DATABASE_URL))
+    reason = unsafe_database_reason(TEST_DATABASE_URL, existing_tables)
+    if reason:
+        pytest.fail(
+            f"Dừng để tránh mất dữ liệu: {reason}. Hãy trỏ TEST_DATABASE_URL vào DB _test trống."
+        )
+
     cfg = _config(TEST_DATABASE_URL)
 
     command.upgrade(cfg, "head")
@@ -81,6 +114,17 @@ def test_upgrade_matches_models_and_downgrade_cleans_up():
         assert {"applications", "application_status_histories"} <= set(tables)
     finally:
         command.downgrade(cfg, "base")
+        # downgrade giữ lại bảng alembic_version; xóa để lần chạy sau database vẫn trống.
+        asyncio.run(_drop_alembic_version(TEST_DATABASE_URL))
 
     _, tables = asyncio.run(_schema_diff(TEST_DATABASE_URL))
-    assert set(tables) <= {"alembic_version"}
+    assert tables == []
+
+
+async def _drop_alembic_version(url: str) -> None:
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    finally:
+        await engine.dispose()
