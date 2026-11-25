@@ -62,6 +62,19 @@ Mở http://localhost:5173: trang chủ hiển thị trạng thái của 4 servi
 | PostgreSQL             | `localhost:5433` (postgres / postgres), cổng 5433 để không trùng PostgreSQL cài sẵn trên máy |
 | DynamoDB Local         | http://localhost:8000                                                                        |
 
+### Bảng DynamoDB Local
+
+DynamoDB Local chạy ở chế độ `-inMemory`, khởi động lại là mất bảng. `docker compose up` tự tạo lại bảng
+`notifications` và `recommendation-events` qua service `dynamodb-init`. Khi chỉ bật database để chạy service bằng venv:
+
+```powershell
+docker compose up -d dynamodb
+services\recommendation-service\.venv\Scripts\python.exe scripts\init_dynamodb.py             # tạo bảng còn thiếu
+services\recommendation-service\.venv\Scripts\python.exe scripts\init_dynamodb.py --recreate  # xóa và tạo lại
+```
+
+Cấu hình bảng trong script phải giống Terraform; xem `docs/db/notification-db.md`, `docs/db/recommendation-db.md`.
+
 ## Môi trường ảo Python (venv)
 
 Chạy bằng `docker compose` thì **không cần** venv. Khi muốn chạy test, lint, `manage.py` trực tiếp trên máy hoặc để IDE gợi ý code, mỗi service dùng **một `.venv` riêng** đặt trong thư mục của service đó (đã có trong `.gitignore`).
@@ -118,9 +131,14 @@ python manage.py test
 
 cd ..\application-service
 .\.venv\Scripts\Activate.ps1
+alembic upgrade head                     # tạo/cập nhật bảng trong application_db
 uvicorn app.main:app --reload --port 8003
 pytest
 ```
+
+Application Service quản lý schema bằng **Alembic** (async, driver asyncpg): model ở `app/models.py`, migration ở `migrations/versions/`.
+Đổi model thì tạo migration bằng `alembic revision --autogenerate -m "<mô tả>"`, đọc lại file sinh ra rồi commit cùng thay đổi.
+`docker compose up` tự chạy `alembic upgrade head` trước khi bật service.
 
 ## CI/CD
 

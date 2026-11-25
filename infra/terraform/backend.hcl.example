@@ -1,0 +1,7 @@
+# Sao chép thành backend.hcl (đã được .gitignore). Lấy đúng nội dung từ output
+# `backend_hcl` của infra/bootstrap: cd ../bootstrap && terraform output -raw backend_hcl
+bucket       = "recruitment-tfstate-<ACCOUNT_ID>"
+key          = "recruitment/terraform.tfstate"
+region       = "ap-southeast-1"
+use_lockfile = true
+encrypt      = true

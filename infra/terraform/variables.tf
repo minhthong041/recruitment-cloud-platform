@@ -1,7 +1,7 @@
 variable "aws_region" {
-  description = "Region triển khai (AWS Academy Learner Lab thường chỉ cho us-east-1 / us-west-2)"
+  description = "Region triển khai: ap-southeast-1 (Singapore) gần Việt Nam nên độ trễ thấp; us-east-1 rẻ hơn khoảng 10–20%"
   type        = string
-  default     = "us-east-1"
+  default     = "ap-southeast-1"
 }
 
 variable "project_name" {
@@ -16,9 +16,14 @@ variable "budget_limit_usd" {
   default     = 20
 }
 
-variable "budget_alert_email" {
-  description = "Email nhận cảnh báo chi phí"
-  type        = string
+variable "budget_alert_emails" {
+  description = "Danh sách email nhận cảnh báo chi phí (nên gồm cả 3 thành viên)"
+  type        = list(string)
+
+  validation {
+    condition     = length(var.budget_alert_emails) > 0
+    error_message = "Cần ít nhất một email nhận cảnh báo chi phí."
+  }
 }
 
 variable "services" {
