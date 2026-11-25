@@ -8,11 +8,14 @@ info:
 
     Quy ước chung (giống Job Service):
     - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
-    - Người dùng xác định bằng claim `sub` của JWT (= `users.id`); vai trò lấy từ `cognito:groups`
-      (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
-    - Bản ghi `users` được tạo khi người dùng đăng ký (Cognito Post-Confirmation, cơ chế cụ thể chốt ở Đợt 2).
+    - Frontend gửi **ID token** Cognito (có claim `email`). Người dùng xác định bằng claim `sub` (= `users.id`);
+      vai trò lấy từ `cognito:groups` (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
+    - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ claims `sub`, `email`, `cognito:groups`
+      (thay cho Lambda Cognito Post-Confirmation).
+    - API `/api/users/internal/*` chỉ cho service khác gọi qua ECS Service Connect, bắt buộc header `X-Internal-Token`.
     - Tên kỹ năng lấy từ Job Service (`GET /api/jobs/skills?ids=`); User Service chỉ lưu `skill_id`.
-    - `avatar_key`, `logo_key` là key S3; upload qua Pre-signed URL của Application Service.
+    - `avatar_key`, `logo_key` là key S3 do `POST /api/applications/uploads` cấp; User Service chỉ nhận key
+      có đúng tiền tố của chính người gọi (`avatars/<sub>/`, `logos/<sub>/`), sai thì trả 400.
 servers:
   - url: http://localhost:8001
     description: Local (docker compose)
@@ -56,9 +59,14 @@ paths:
   /api/users/me:
     get:
       tags: [me]
-      summary: Thông tin tài khoản của tôi
+      summary: Thông tin tài khoản của tôi (tự tạo ở lần gọi đầu)
       operationId: getMe
-      description: Frontend gọi sau khi đăng nhập để biết vai trò và đã có hồ sơ hay chưa.
+      description: |
+        Frontend gọi ngay sau khi đăng nhập để biết vai trò và đã có hồ sơ hay chưa.
+        Chưa có bản ghi `users` cho `sub` thì tạo mới từ claims (`email`, vai trò từ `cognito:groups`);
+        gọi lại hoặc gọi đồng thời vẫn chỉ có một bản ghi (dùng `get_or_create` theo khóa chính).
+        Lần sau, `email` trong claims khác bản ghi thì cập nhật theo claims.
+        Token không có đúng một group `candidate` hoặc `employer` thì trả 403.
       responses:
         "200":
           description: OK
@@ -66,11 +74,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Me" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "404":
-          description: Chưa có bản ghi `users` cho `sub` này (đăng ký chưa được đồng bộ)
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/users/me/candidate-profile:
     get:
@@ -91,7 +95,9 @@ paths:
       tags: [candidate]
       summary: Tạo hoặc cập nhật hồ sơ ứng viên
       operationId: upsertMyCandidateProfile
-      description: Chỉ group `candidate`. Chưa có thì tạo, có rồi thì ghi đè toàn bộ.
+      description: |
+        Chỉ group `candidate`. Chưa có thì tạo, có rồi thì ghi đè toàn bộ.
+        `avatar_key` phải bắt đầu bằng `avatars/<sub>/`, sai trả 400. `phone_number` đã thuộc người khác trả 400.
       requestBody:
         required: true
         content:
@@ -128,6 +134,7 @@ paths:
       operationId: upsertMyCompanyProfile
       description: |
         Chỉ group `employer`. Chưa có thì tạo, có rồi thì ghi đè toàn bộ.
+        `logo_key` phải bắt đầu bằng `logos/<sub>/`, sai trả 400. `website` đã thuộc công ty khác trả 400.
         Tin tuyển dụng đã đăng giữ bản sao `company_name` cũ cho tới lần sửa tin tiếp theo.
       requestBody:
         required: true
@@ -166,7 +173,9 @@ paths:
       operationId: replaceMySkills
       description: |
         Chỉ group `candidate`; phải có hồ sơ ứng viên trước (400 nếu chưa có).
-        Gửi danh sách đầy đủ, danh sách cũ bị thay thế. `skill_id` không có trong danh mục của Job Service thì trả 400.
+        Gửi danh sách đầy đủ, danh sách cũ bị thay thế (xóa và ghi lại trong một transaction).
+        Trả 400 khi: `skill_id` xuất hiện hai lần trong danh sách, hoặc `skill_id` không có trong danh mục của Job Service.
+        Job Service không trả lời thì trả 503 và giữ nguyên danh sách cũ.
       requestBody:
         required: true
         content:
@@ -183,9 +192,28 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/CandidateSkill" }
-        "400": { $ref: "#/components/responses/ValidationError" }
+        "400":
+          description: |
+            Dữ liệu không hợp lệ. Body là mảng nên lỗi có hai dạng (mặc định của DRF `many=True`):
+            mảng cùng thứ tự với input, mỗi phần tử là lỗi của item đó (`{}` nếu item hợp lệ);
+            hoặc object `{ "non_field_errors": [...] }` cho lỗi của cả danh sách (trùng `skill_id`, không phải mảng, quá 30 item).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: array
+                    items: { $ref: "#/components/schemas/ValidationError" }
+                  - $ref: "#/components/schemas/ValidationError"
+              examples:
+                itemError:
+                  summary: Lỗi ở item thứ hai
+                  value: [{}, { skill_id: ["Cần nhập số nguyên hợp lệ."] }]
+                duplicate:
+                  summary: Trùng skill_id
+                  value: { non_field_errors: ["skill_id 1 bị lặp lại."] }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
   /api/users/me/experiences:
     get:
@@ -294,7 +322,9 @@ paths:
       tags: [me]
       summary: Sửa địa chỉ
       operationId: updateMyAddress
-      description: Chỉ sửa được địa chỉ của chính mình; của người khác trả 404.
+      description: |
+        Chỉ sửa được địa chỉ của chính mình; của người khác trả 404.
+        `full_address_text` được ghép lại sau mỗi lần sửa.
       requestBody:
         required: true
         content:
@@ -324,11 +354,14 @@ paths:
       summary: Thông tin liên hệ của một người dùng (chỉ gọi nội bộ)
       operationId: getUserInternal
       description: |
-        Application Service gọi qua ECS Service Connect lúc nộp hồ sơ để lấy email nhà tuyển dụng
-        (`recipient_email` của sự kiện SQS) và tên ứng viên (`candidate_name`).
-        Không yêu cầu JWT vì lời gọi nội bộ không đi qua API Gateway; đổi lại **API Gateway không được route
-        `/api/users/internal/*`** ra ngoài (thành viên C cấu hình), để người ngoài không đọc được email.
-      security: []
+        Application Service gọi qua ECS Service Connect lúc nộp hồ sơ để lấy email, tên của ứng viên
+        (`candidate_email`, `candidate_name`) và email nhà tuyển dụng (`recipient_email` của sự kiện SQS).
+        Không dùng JWT vì lời gọi nội bộ không đi qua API Gateway. Hai lớp bảo vệ:
+        1. Bắt buộc header `X-Internal-Token` khớp biến môi trường `INTERNAL_API_TOKEN` (so sánh hằng thời gian);
+           thiếu hoặc sai trả 403.
+        2. API Gateway có route chặn tường minh `ANY /api/users/internal/{proxy+}` (thành viên C cấu hình).
+      security:
+        - internalToken: []
       parameters:
         - $ref: "#/components/parameters/UserId"
       responses:
@@ -337,6 +370,32 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InternalUser" }
+        "403": { $ref: "#/components/responses/InternalForbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/internal/{id}/skills:
+    get:
+      tags: [internal]
+      summary: Kỹ năng của một ứng viên (chỉ gọi nội bộ)
+      operationId: getUserSkillsInternal
+      description: |
+        Recommendation Service gọi cho trường hợp cold start (ứng viên chưa có hành vi nào).
+        Bảo vệ giống `GET /api/users/internal/{id}`. Ứng viên chưa có hồ sơ hoặc chưa khai kỹ năng thì trả mảng rỗng;
+        `id` không phải ứng viên thì trả 404.
+        `name`, `slug` lấy từ Job Service; Job Service không trả lời thì hai trường này là `null`.
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CandidateSkill" }
+        "403": { $ref: "#/components/responses/InternalForbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /api/users/{id}/company-profile:
@@ -424,7 +483,15 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access token Cognito. Service đọc `sub`, `email` và `cognito:groups` từ claims.
+      description: |
+        ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
+        Service đọc `sub`, `email` và `cognito:groups` từ claims đã được API Gateway xác thực.
+        Access token **không** dùng được vì không có claim `email`.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Bí mật dùng chung giữa các service (biến môi trường `INTERNAL_API_TOKEN`, trên AWS lấy từ Secrets Manager).
 
   parameters:
     UserId:
@@ -463,6 +530,16 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ValidationError" }
+    InternalForbidden:
+      description: Thiếu hoặc sai header `X-Internal-Token`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    DependencyUnavailable:
+      description: Job Service tạm thời không trả lời
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
     Error:
@@ -521,7 +598,10 @@ components:
           pattern: '^\+?[0-9]{9,15}$'
           description: Duy nhất trong hệ thống
           example: "0901234567"
-        avatar_key: { type: [string, "null"], maxLength: 255 }
+        avatar_key:
+          type: [string, "null"]
+          maxLength: 255
+          description: Key do `POST /api/applications/uploads` (`purpose = avatar`) cấp, dạng `avatars/<sub>/<uuid>.<đuôi>`
         experience_years: { type: [integer, "null"], minimum: 0, maximum: 60 }
         bio: { type: [string, "null"] }
 
@@ -562,7 +642,10 @@ components:
           maxLength: 255
           description: Duy nhất trong hệ thống
           example: https://abc.vn
-        logo_key: { type: [string, "null"], maxLength: 255 }
+        logo_key:
+          type: [string, "null"]
+          maxLength: 255
+          description: Key do `POST /api/applications/uploads` (`purpose = logo`) cấp, dạng `logos/<sub>/<uuid>.<đuôi>`
 
     CompanyProfile:
       allOf:
@@ -635,7 +718,13 @@ components:
       properties:
         ward_code: { type: string, maxLength: 10 }
         address_line_text1: { type: string, minLength: 1, maxLength: 100, example: Số 12 Nguyễn Trãi }
-        address_line_text2: { type: [string, "null"], maxLength: 100, example: Tầng 3 }
+        address_line_text2:
+          type: [string, "null"]
+          maxLength: 45
+          description: |
+            Giới hạn 45 (cột cho phép 100) để `full_address_text` = line1 (100) + line2 (45) + xã (50) + tỉnh (50)
+            + 3 dấu phân cách ", " không vượt `varchar(255)`.
+          example: Tầng 3
 
     AddressCreate:
       allOf:
