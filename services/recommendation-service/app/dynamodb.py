@@ -17,5 +17,8 @@ def get_dynamodb():
 
 
 def get_events_table():
-    """Bảng lưu sự kiện hành vi (view/click/apply). TODO (Đợt 1): chốt PK/SK theo docs/db."""
+    """Bảng sự kiện hành vi (VIEW/CLICK/APPLY): PK `user_id`, SK `sk` = `<timestamp>#<event_id>`.
+
+    Thiết kế: docs/db/recommendation-db.md. Local: tạo bảng bằng scripts/init_dynamodb.py.
+    """
     return get_dynamodb().Table(settings.events_table_name)

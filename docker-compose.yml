@@ -25,6 +25,22 @@ services:
     ports:
       - "8000:8000"
 
+  # Tạo bảng notifications và recommendation-events rồi thoát.
+  # DynamoDB Local chạy -inMemory nên mỗi lần khởi động lại đều cần tạo lại bảng.
+  dynamodb-init:
+    build: ./services/recommendation-service # dùng lại image có sẵn boto3
+    command: python /scripts/init_dynamodb.py
+    environment:
+      DYNAMODB_ENDPOINT_URL: http://dynamodb:8000
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_REGION: ap-southeast-1
+    volumes:
+      - ./scripts:/scripts:ro
+    depends_on:
+      - dynamodb
+    restart: "no"
+
   user-service:
     build: ./services/user-service
     command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
@@ -58,7 +74,7 @@ services:
 
   application-service:
     build: ./services/application-service
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/application_db
       JOB_SERVICE_URL: http://job-service:8000
@@ -83,7 +99,8 @@ services:
     volumes:
       - ./services/recommendation-service:/app
     depends_on:
-      - dynamodb
+      dynamodb-init:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:
