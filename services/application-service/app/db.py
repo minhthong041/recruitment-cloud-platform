@@ -8,7 +8,7 @@ SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
 class Base(DeclarativeBase):
-    """Base cho các model SQLAlchemy. TODO (Đợt 1): thêm model theo ERD và khởi tạo Alembic."""
+    """Base cho các model SQLAlchemy (model ở app/models.py, migration ở migrations/)."""
 
 
 async def get_session() -> AsyncSession:

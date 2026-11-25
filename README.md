@@ -131,9 +131,14 @@ python manage.py test
 
 cd ..\application-service
 .\.venv\Scripts\Activate.ps1
+alembic upgrade head                     # tạo/cập nhật bảng trong application_db
 uvicorn app.main:app --reload --port 8003
 pytest
 ```
+
+Application Service quản lý schema bằng **Alembic** (async, driver asyncpg): model ở `app/models.py`, migration ở `migrations/versions/`.
+Đổi model thì tạo migration bằng `alembic revision --autogenerate -m "<mô tả>"`, đọc lại file sinh ra rồi commit cùng thay đổi.
+`docker compose up` tự chạy `alembic upgrade head` trước khi bật service.
 
 ## CI/CD
 
