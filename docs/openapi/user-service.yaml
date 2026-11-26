@@ -10,8 +10,8 @@ info:
     - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
     - Frontend gửi **ID token** Cognito (có claim `email`). Người dùng xác định bằng claim `sub` (= `users.id`);
       vai trò lấy từ `cognito:groups` (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
-    - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ claims `sub`, `email`, `cognito:groups`
-      (thay cho Lambda Cognito Post-Confirmation).
+    - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ claims `sub`, `email`, `cognito:groups`.
+      Lambda Cognito Post-Confirmation chỉ gán người dùng vào nhóm `candidate` / `employer`, không ghi vào `user_db`.
     - API `/api/users/internal/*` chỉ cho service khác gọi qua ECS Service Connect, bắt buộc header `X-Internal-Token`.
     - Tên kỹ năng lấy từ Job Service (`GET /api/jobs/skills?ids=`); User Service chỉ lưu `skill_id`.
     - `avatar_key`, `logo_key` là key S3 do `POST /api/applications/uploads` cấp; User Service chỉ nhận key
@@ -67,6 +67,9 @@ paths:
         gọi lại hoặc gọi đồng thời vẫn chỉ có một bản ghi (dùng `get_or_create` theo khóa chính).
         Lần sau, `email` trong claims khác bản ghi thì cập nhật theo claims.
         Token không có đúng một group `candidate` hoặc `employer` thì trả 403.
+        `email` trong claims đã thuộc bản ghi `users` của một `sub` khác thì trả 409, cả khi tạo mới lẫn khi cập nhật
+        (thường gặp khi xóa tài khoản Cognito rồi đăng ký lại cùng email, nên `sub` mới khác `sub` cũ).
+        Service không tự gộp hay ghi đè bản ghi cũ.
       responses:
         "200":
           description: OK
@@ -75,6 +78,7 @@ paths:
               schema: { $ref: "#/components/schemas/Me" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/EmailConflict" }
 
   /api/users/me/candidate-profile:
     get:
@@ -525,6 +529,12 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    EmailConflict:
+      description: Email đã thuộc một tài khoản khác
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: Email này đã gắn với một tài khoản khác. }
     ValidationError:
       description: Dữ liệu không hợp lệ
       content:

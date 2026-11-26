@@ -55,7 +55,7 @@ paths:
       description: |
         Chỉ trả tin có `status = Open` và chưa quá hạn (`deadline` để trống hoặc `>=` ngày hôm nay theo giờ Việt Nam).
         Tin quá hạn vẫn giữ `status = Open` trong database cho tới khi nhà tuyển dụng đóng, nhưng không hiện ở đây.
-        Sắp xếp mới nhất trước (`created_at` giảm dần). Các bộ lọc kết hợp với nhau bằng AND.
+        Sắp xếp mới nhất trước (`created_at` giảm dần, trùng thì `id` giảm dần để phân trang ổn định). Các bộ lọc kết hợp với nhau bằng AND.
       security: []
       parameters:
         - name: province_code
@@ -126,7 +126,9 @@ paths:
       tags: [jobs]
       summary: Tin của tôi (nhà tuyển dụng)
       operationId: listMyJobs
-      description: Chỉ group `employer`. Trả mọi trạng thái, kể cả `Draft` và `Closed`.
+      description: |
+        Chỉ group `employer`. Trả mọi trạng thái, kể cả `Draft` và `Closed`.
+        Sắp xếp như `GET /api/jobs` (`created_at` giảm dần, trùng thì `id` giảm dần).
       parameters:
         - name: status
           in: query
@@ -431,11 +433,14 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [description, requirements]
+          required: [description, requirements, updated_at]
           properties:
             description: { type: string }
             requirements: { type: string }
-            updated_at: { type: [string, "null"], format: date-time }
+            updated_at:
+              type: string
+              format: date-time
+              description: Lần sửa gần nhất; lúc mới tạo bằng `created_at`.
 
     JobPage:
       type: object
