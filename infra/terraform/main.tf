@@ -51,3 +51,10 @@ resource "aws_ecr_repository" "service" {
     scan_on_push = true
   }
 }
+
+module "network" {
+  source = "./modules/network"
+
+  project_name = var.project_name
+  vpc_cidr     = var.vpc_cidr
+}

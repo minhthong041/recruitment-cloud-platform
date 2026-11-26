@@ -60,6 +60,21 @@ terraform destroy
 - Bucket S3 chứa state (thư mục `bootstrap/`)
 - AWS Budget: báo khi chi phí thực tế vượt 50%, 80% và khi dự báo vượt 100% ngân sách tháng (mặc định 20 USD)
 - ECR repository cho 4 service
+- Mạng (`terraform/modules/network`): VPC `10.0.0.0/16` trên 2 AZ, không NAT Gateway, gateway endpoint S3 và DynamoDB (miễn phí)
+
+| Subnet | CIDR | Chứa | Ra Internet |
+|---|---|---|---|
+| public (2 AZ) | `10.0.0.0/24`, `10.0.1.0/24` | Fargate task (`assign_public_ip = true`) | Qua Internet Gateway |
+| private (2 AZ) | `10.0.10.0/24`, `10.0.11.0/24` | ALB internal, VPC Link, RDS | Không |
+
+| Security Group | Chiều vào | Chiều ra |
+|---|---|---|
+| `recruitment-vpc-link` | Không | ALB:80 |
+| `recruitment-alb` | 80 từ VPC Link | ECS:8000 |
+| `recruitment-ecs` | 8000 từ ALB | RDS:5432, HTTPS 443 ra Internet (gọi API của AWS) |
+| `recruitment-rds` | 5432 từ ECS | Không |
+
+Đánh đổi: Fargate nằm ở subnet public nên mỗi task có public IP và chỉ được bảo vệ bằng Security Group; đổi lại không tốn tiền NAT Gateway.
 
 ## Việc cần làm (Đợt 1 — thành viên C)
 
