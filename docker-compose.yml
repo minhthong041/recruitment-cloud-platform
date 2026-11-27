@@ -2,6 +2,17 @@
 # Chạy: docker compose up --build
 name: recruitment
 
+# Token cho API nội bộ /api/users/internal/* (header X-Internal-Token). User Service so khớp,
+# Application và Recommendation Service gửi kèm, nên cả ba phải dùng CÙNG một giá trị.
+# Chỉ dùng cho local; trên AWS token lấy từ Secrets Manager.
+x-internal-token: &internal-token local-internal-token
+
+x-django-env: &django-env
+  DB_HOST: postgres
+  DB_USER: postgres
+  DB_PASSWORD: postgres
+  DJANGO_DEBUG: "true"
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -44,12 +55,10 @@ services:
   user-service:
     build: ./services/user-service
     command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
-    environment: &django-env
-      DB_HOST: postgres
+    environment:
+      <<: *django-env
       DB_NAME: user_db
-      DB_USER: postgres
-      DB_PASSWORD: postgres
-      DJANGO_DEBUG: "true"
+      INTERNAL_API_TOKEN: *internal-token
     ports:
       - "8001:8000"
     volumes:
@@ -78,6 +87,8 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@postgres:5432/application_db
       JOB_SERVICE_URL: http://job-service:8000
+      USER_SERVICE_URL: http://user-service:8000
+      INTERNAL_API_TOKEN: *internal-token
     ports:
       - "8003:8000"
     volumes:
@@ -94,6 +105,9 @@ services:
       AWS_ACCESS_KEY_ID: local
       AWS_SECRET_ACCESS_KEY: local
       AWS_REGION: ap-southeast-1
+      JOB_SERVICE_URL: http://job-service:8000
+      USER_SERVICE_URL: http://user-service:8000
+      INTERNAL_API_TOKEN: *internal-token
     ports:
       - "8004:8000"
     volumes:

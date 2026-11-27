@@ -9,7 +9,9 @@ info:
     Quy ước chung:
     - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu trả **400** dạng `{ "<tên trường>": ["..."] }`, giống
       User/Job Service (exception handler trong `app/errors.py` thay cho 422 mặc định của FastAPI).
-    - Frontend gửi **ID token** Cognito. Người dùng xác định bằng claim `sub`; vai trò lấy từ `cognito:groups`.
+    - Frontend gửi **ID token** Cognito. API Gateway kiểm tra token rồi ghi claims vào header `x-user-sub`,
+      `x-user-groups`, `x-user-email` (chốt ở PR #7); service chỉ đọc header, **không tự giải mã JWT**.
+      Quy tắc đọc header giống Application Service (xem mục "Danh tính người dùng" trong `application-service.yaml`).
       Cả hai API chỉ dành cho group `candidate`.
     - Dữ liệu job lấy từ Job Service qua ECS Service Connect (`GET /api/jobs/{id}`, `GET /api/jobs`).
     - Kỹ năng trong hồ sơ ứng viên (dùng cho cold start) lấy từ User Service
@@ -112,7 +114,7 @@ components:
       bearerFormat: JWT
       description: |
         ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
-        Service đọc `sub` và `cognito:groups` từ claims đã được API Gateway xác thực.
+        Service không nhận token: chỉ đọc header `x-user-sub`, `x-user-groups` do API Gateway ghi vào sau khi xác thực.
 
   responses:
     NotFound:
