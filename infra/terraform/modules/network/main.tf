@@ -107,6 +107,7 @@ resource "aws_route_table_association" "private" {
 }
 
 # --- Gateway endpoint (miễn phí): Fargate gọi S3 và DynamoDB không qua Internet ---
+# Gắn cả route table private để sau này nếu có NAT, traffic S3/DynamoDB vẫn không đi qua NAT (tính phí theo GB).
 
 resource "aws_vpc_endpoint" "gateway" {
   for_each = toset(["dynamodb", "s3"])
@@ -114,7 +115,7 @@ resource "aws_vpc_endpoint" "gateway" {
   vpc_id            = aws_vpc.main.id
   service_name      = "com.amazonaws.${data.aws_region.current.region}.${each.key}"
   vpc_endpoint_type = "Gateway"
-  route_table_ids   = [aws_route_table.public.id]
+  route_table_ids   = [aws_route_table.public.id, aws_route_table.private.id]
 
   tags = {
     Name = "${var.project_name}-${each.key}"
