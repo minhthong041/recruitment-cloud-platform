@@ -22,7 +22,7 @@
 
 Hệ thống tuân thủ nguyên tắc **Database-per-service** và **Polyglot Programming** (sử dụng framework phù hợp nhất cho từng đặc thù nghiệp vụ), bao gồm 5 services độc lập:
 
-1. **User Service (Nghiệp vụ cốt lõi):** Quản lý định danh, hồ sơ ứng viên và nhà tuyển dụng. Người dùng mới đăng ký trên Cognito được đồng bộ vào `user_db` qua Cognito Post-Confirmation trigger.
+1. **User Service (Nghiệp vụ cốt lõi):** Quản lý định danh, hồ sơ ứng viên và nhà tuyển dụng. Bản ghi trong `user_db` do chính User Service tạo ở lần gọi `GET /api/users/me` đầu tiên, từ claims của ID token; không service hay Lambda nào khác ghi vào `user_db`.
    * *Công nghệ:* **Django REST Framework + PostgreSQL (`user_db`)**
 2. **Job Service (Nghiệp vụ cốt lõi):** Quản lý vòng đời của tin tuyển dụng và các danh mục kỹ năng, vị trí; tìm kiếm bằng Full-text Search của PostgreSQL (tsvector + GIN index).
    * *Công nghệ:* **Django REST Framework + PostgreSQL (`job_db`)**
@@ -39,20 +39,20 @@ Hệ thống tuân thủ nguyên tắc **Database-per-service** và **Polyglot P
 Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến trúc Cloud Native:
 
 ### A. Tầng Client & Edge (Giao tiếp & Định tuyến)
-* **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN.
+* **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN. CloudFront cũng phân phối ảnh avatar/logo từ bucket ảnh.
 * **Amazon API Gateway (HTTP API):** Cửa ngõ duy nhất (Single Entry Point) cho mọi request. Định tuyến theo URL tới các service trên Fargate (qua VPC Link + Application Load Balancer) hoặc tới Lambda.
-* **Amazon Cognito:** Quản lý Authentication và cấp JWT Token, với 2 nhóm người dùng `candidate` / `employer`. API Gateway dùng Cognito JWT Authorizer để chặn request không hợp lệ ngay tại cửa ngõ.
+* **Amazon Cognito:** Quản lý Authentication và cấp JWT Token, với 2 nhóm người dùng `candidate` / `employer`. API Gateway dùng Cognito JWT Authorizer để chặn request không hợp lệ ngay tại cửa ngõ. Frontend gửi **ID token** (có claim `email`); Lambda Post-Confirmation gán nhóm cho người dùng mới.
 
 ### B. Tầng Compute (Xử Lý Logic)
 * **Amazon ECR (Elastic Container Registry):** Lưu trữ Docker Images của 4 microservices (User, Job, Application, Recommendation).
 * **Amazon ECS với AWS Fargate:** Chạy các container Django và FastAPI mà không cần quản lý máy chủ, có ECS Service Auto Scaling (target tracking theo CPU).
 * **ECS Service Connect (Cloud Map):** Cho các service gọi nhau nội bộ (ví dụ Application Service kiểm tra tin tuyển dụng ở Job Service).
-* **AWS Lambda:** Thực thi Notification Service và Cognito Post-Confirmation trigger, chỉ tính tiền theo thời gian chạy thực tế.
+* **AWS Lambda:** Thực thi Notification Service và Cognito Post-Confirmation trigger (chỉ gán nhóm `candidate` / `employer`, không ghi database nên không cần vào VPC), chỉ tính tiền theo thời gian chạy thực tế.
 
 ### C. Tầng Lưu Trữ (Storage & Databases)
 * **Amazon RDS (PostgreSQL):** Chứa các database có cấu trúc (`user_db`, `job_db`, `application_db`). Chạy Single-AZ khi phát triển để tiết kiệm chi phí; có thể bật Multi-AZ khi demo tính sẵn sàng cao (High Availability).
 * **Amazon DynamoDB:** NoSQL serverless cho dữ liệu hành vi (Recommendation) và thông báo (Notification).
-* **Amazon S3 (File Storage):** Lưu trữ CV ứng viên, logo công ty. Dùng **Pre-signed URL** để client upload trực tiếp, giảm tải cho backend.
+* **Amazon S3 (File Storage):** Hai bucket tách biệt: bucket **CV** private, chỉ đọc qua Pre-signed URL ngắn hạn; bucket **ảnh** (avatar, logo) chỉ cho CloudFront đọc qua Origin Access Control. Client upload trực tiếp bằng **Pre-signed POST**, giảm tải cho backend.
 
 ### D. Tầng Giao Tiếp Bất Đồng Bộ (Integration & Decoupling)
 * **Amazon SQS (Simple Queue Service):** Khi ứng viên nộp hồ sơ hoặc nhà tuyển dụng đổi trạng thái hồ sơ, Application Service gửi sự kiện vào SQS; sự kiện này tự động kích hoạt Lambda (Notification Service). Có **Dead-Letter Queue** để giữ lại message xử lý lỗi.
@@ -60,7 +60,9 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 
 ### E. Tầng Mạng & Bảo Mật (Networking & Security)
 * **Amazon VPC:** 2 Availability Zone, subnet public/private, Security Group theo nguyên tắc quyền tối thiểu.
-* **AWS Secrets Manager / SSM Parameter Store:** Lưu thông tin bí mật (mật khẩu DB), không commit vào mã nguồn.
+* **Truyền danh tính người dùng:** API Gateway ghi đè claims đã xác thực vào header ở route cần đăng nhập và xóa các header này ở route công khai; ALB là internal nên không ai gọi thẳng vào service được. Tên header chốt trước Đợt 2.
+* **API nội bộ:** `/api/users/internal/*` bắt buộc header `X-Internal-Token` và bị chặn trên API Gateway.
+* **AWS Secrets Manager / SSM Parameter Store:** Lưu thông tin bí mật (mật khẩu DB, token nội bộ), không commit vào mã nguồn.
 * **IAM:** Mỗi service có Task Role / Execution Role riêng với quyền tối thiểu.
 
 ### F. Tầng Giám Sát & Vận Hành (Observability & Operations)
