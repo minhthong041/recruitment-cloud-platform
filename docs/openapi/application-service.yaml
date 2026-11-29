@@ -12,8 +12,22 @@ info:
       FastAPI mặc định trả 422 nên service cài exception handler chuyển về dạng này (`app/errors.py`).
     - Danh sách có phân trang: `{ count, next, previous, results }`, tham số `page`, `page_size`
       (cùng dạng với Job Service để frontend dùng chung một hàm).
-    - Frontend gửi **ID token** Cognito (giống User/Job Service). Người dùng xác định bằng claim `sub`;
-      vai trò lấy từ `cognito:groups` (`candidate` / `employer`).
+    - Frontend gửi **ID token** Cognito (giống User/Job Service). API Gateway kiểm tra token rồi ghi claims đã
+      xác thực vào header (xem "Danh tính người dùng" bên dưới); service **không tự giải mã JWT**.
+
+    Danh tính người dùng (chốt ở PR #7, `docs/project_overview.md` mục E):
+    | Header | Lấy từ claim | Dùng để |
+    |---|---|---|
+    | `x-user-sub` | `sub` | xác định người gọi (`candidate_id`, `employer_id`, `changed_by`) |
+    | `x-user-groups` | `cognito:groups` | phân quyền `candidate` / `employer` |
+    | `x-user-email` | `email` | chỉ để log; email lưu vào hồ sơ vẫn lấy từ User Service |
+
+    - API Gateway **ghi đè** các header này ở route cần đăng nhập và **xóa** chúng ở route công khai, ALB là internal,
+      nên client không giả được header. Thiếu `x-user-sub` ở route cần đăng nhập thì service trả 401.
+    - `x-user-groups` được đọc theo cả ba dạng `candidate`, `candidate,employer` và `[candidate employer]`
+      (dạng thực tế phụ thuộc parameter mapping của API Gateway, sẽ ghi lại sau khi C cấu hình).
+    - Chạy local (không có API Gateway): gửi tay các header này, ví dụ
+      `curl -H "x-user-sub: <uuid>" -H "x-user-groups: candidate" ...`.
     - Dữ liệu của service khác lấy qua API nội bộ (ECS Service Connect), không đọc database của service khác:
       Job Service `GET /api/jobs/{id}`, User Service `GET /api/users/internal/{id}`.
       Lời gọi tới `/api/users/internal/*` gửi kèm header `X-Internal-Token` (biến môi trường `INTERNAL_API_TOKEN`).
@@ -274,7 +288,8 @@ components:
       bearerFormat: JWT
       description: |
         ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
-        Service chỉ đọc `sub` và `cognito:groups`; email lưu vào hồ sơ ứng tuyển lấy từ User Service
+        Service không nhận token: chỉ đọc header `x-user-sub`, `x-user-groups` do API Gateway ghi vào sau khi
+        xác thực. Email lưu vào hồ sơ ứng tuyển lấy từ User Service
         (`users.email`) để mọi service dùng chung một nguồn.
 
   parameters:
