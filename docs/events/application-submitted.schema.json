@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://recruitment-cloud-platform/events/application-submitted.schema.json",
+  "title": "ApplicationSubmitted",
+  "description": "Application Service gửi khi ứng viên nộp hồ sơ. Người nhận thông báo là nhà tuyển dụng (recipient_id = employer_id).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "version", "occurred_at", "data"],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID sinh mới cho mỗi sự kiện; Lambda dùng làm notification_id và để xử lý idempotent"
+    },
+    "event_type": { "const": "ApplicationSubmitted" },
+    "version": { "const": 1 },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Thời điểm nộp, ISO 8601 UTC (kết thúc bằng Z) để sort key DynamoDB sắp đúng thứ tự"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "application_id",
+        "job_id",
+        "job_title",
+        "candidate_id",
+        "candidate_name",
+        "employer_id",
+        "old_status",
+        "new_status",
+        "recipient_id",
+        "recipient_email"
+      ],
+      "properties": {
+        "application_id": { "type": "string", "format": "uuid" },
+        "job_id": { "type": "string", "format": "uuid" },
+        "job_title": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "candidate_id": { "type": "string", "format": "uuid" },
+        "candidate_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Để nội dung thông báo ghi được 'Nguyễn Văn An đã nộp hồ sơ...'"
+        },
+        "employer_id": { "type": "string", "format": "uuid" },
+        "old_status": { "type": "null" },
+        "new_status": { "const": "Pending" },
+        "recipient_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Luôn bằng employer_id"
+        },
+        "recipient_email": {
+          "type": ["string", "null"],
+          "format": "email",
+          "description": "Email nhà tuyển dụng lấy từ User Service; null thì Lambda chỉ lưu thông báo in-app (email_status = SKIPPED)"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+      "event_type": "ApplicationSubmitted",
+      "version": 1,
+      "occurred_at": "2026-11-19T08:30:00Z",
+      "data": {
+        "application_id": "6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d",
+        "job_id": "9a8b7c6d-2222-4e5f-8a9b-1c2d3e4f5a6b",
+        "job_title": "Backend Developer",
+        "candidate_id": "2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f",
+        "candidate_name": "Nguyễn Văn An",
+        "employer_id": "7e6d5c4b-3333-4a1b-8c2d-3e4f5a6b7c8d",
+        "old_status": null,
+        "new_status": "Pending",
+        "recipient_id": "7e6d5c4b-3333-4a1b-8c2d-3e4f5a6b7c8d",
+        "recipient_email": "tuyen.dung@example.com"
+      }
+    }
+  ]
+}

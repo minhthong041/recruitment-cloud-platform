@@ -1,0 +1,504 @@
+openapi: 3.1.0
+info:
+  title: Application Service API
+  version: 0.1.0
+  description: |
+    Nộp hồ sơ ứng tuyển, nhà tuyển dụng duyệt hồ sơ, cấp Pre-signed URL cho S3 và phát sự kiện SQS.
+    Thiết kế database: docs/db/application-db.md. Định dạng sự kiện SQS: docs/events/.
+
+    Quy ước chung:
+    - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu trả **400** dạng `{ "<tên trường>": ["..."] }`, **giống User/Job
+      Service (DRF)** để frontend chỉ cần một cách đọc lỗi. Lỗi không gắn với trường nào nằm ở `non_field_errors`.
+      FastAPI mặc định trả 422 nên service cài exception handler chuyển về dạng này (`app/errors.py`).
+    - Danh sách có phân trang: `{ count, next, previous, results }`, tham số `page`, `page_size`
+      (cùng dạng với Job Service để frontend dùng chung một hàm).
+    - Frontend gửi **ID token** Cognito (giống User/Job Service). API Gateway kiểm tra token rồi ghi claims đã
+      xác thực vào header (xem "Danh tính người dùng" bên dưới); service **không tự giải mã JWT**.
+
+    Danh tính người dùng (chốt ở PR #7, `docs/project_overview.md` mục E):
+    | Header | Lấy từ claim | Dùng để |
+    |---|---|---|
+    | `x-user-sub` | `sub` | xác định người gọi (`candidate_id`, `employer_id`, `changed_by`) |
+    | `x-user-groups` | `cognito:groups` | phân quyền `candidate` / `employer` |
+    | `x-user-email` | `email` | chỉ để log; email lưu vào hồ sơ vẫn lấy từ User Service |
+
+    - API Gateway **ghi đè** các header này ở route cần đăng nhập và **xóa** chúng ở route công khai, ALB là internal,
+      nên client không giả được header. Thiếu `x-user-sub` ở route cần đăng nhập thì service trả 401.
+    - `x-user-groups` được đọc theo cả ba dạng `candidate`, `candidate,employer` và `[candidate employer]`
+      (dạng thực tế phụ thuộc parameter mapping của API Gateway, sẽ ghi lại sau khi C cấu hình).
+    - Chạy local (không có API Gateway): gửi tay các header này, ví dụ
+      `curl -H "x-user-sub: <uuid>" -H "x-user-groups: candidate" ...`.
+    - Dữ liệu của service khác lấy qua API nội bộ (ECS Service Connect), không đọc database của service khác:
+      Job Service `GET /api/jobs/{id}`, User Service `GET /api/users/internal/{id}`.
+      Lời gọi tới `/api/users/internal/*` gửi kèm header `X-Internal-Token` (biến môi trường `INTERNAL_API_TOKEN`).
+    - Quyền riêng tư: **nộp hồ sơ là đồng ý chia sẻ email** với nhà tuyển dụng của tin đó, nên `candidate_email`
+      có trong response cho nhà tuyển dụng (khác `GET /api/users/{id}/candidate-profile` vốn ẩn email).
+      Form nộp hồ sơ trên frontend phải ghi rõ điều này. Số điện thoại không được chia sẻ.
+
+    Ghi chú triển khai: khai báo route `/mine`, `/received`, `/uploads` **trước** `/{id}`; nếu không FastAPI
+    sẽ hiểu `mine` là `{id}` và trả lỗi UUID không hợp lệ.
+servers:
+  - url: http://localhost:8003
+    description: Local (docker compose)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: candidate
+    description: Ứng viên nộp và theo dõi hồ sơ (group `candidate`)
+  - name: employer
+    description: Nhà tuyển dụng xem và duyệt hồ sơ (group `employer`)
+  - name: shared
+    description: Dùng chung cho ứng viên và nhà tuyển dụng
+  - name: uploads
+    description: Pre-signed URL để client upload file thẳng lên S3
+  - name: system
+
+paths:
+  /api/applications/health:
+    get:
+      tags: [system]
+      summary: Health check
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: Service đang chạy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service: { type: string, example: application-service }
+                  status: { type: string, example: ok }
+
+  /api/applications/uploads:
+    post:
+      tags: [uploads]
+      summary: Xin Pre-signed POST để upload CV, avatar hoặc logo
+      operationId: createUpload
+      description: |
+        Client gửi `multipart/form-data` tới `url`, kèm toàn bộ `fields` rồi tới trường `file` (cuối cùng).
+        Dùng Pre-signed **POST** thay vì PUT để S3 tự chặn file quá dung lượng (`content-length-range`).
+
+        | `purpose` | Group được phép | `content_type` cho phép | Tối đa | Tiền tố `key` | Bucket (biến môi trường) | Đọc file |
+        |---|---|---|---|---|---|---|
+        | `cv` | `candidate` | `application/pdf` | 5 MB | `cv/<sub>/` | private (`CV_BUCKET_NAME`) | chỉ qua `GET /api/applications/{id}/cv` (Pre-signed GET 5 phút) |
+        | `avatar` | `candidate` | `image/jpeg`, `image/png`, `image/webp` | 2 MB | `avatars/<sub>/` | ảnh công khai (`MEDIA_BUCKET_NAME`) | CloudFront: `<MEDIA_BASE_URL>/<key>` |
+        | `logo` | `employer` | `image/jpeg`, `image/png`, `image/webp` | 2 MB | `logos/<sub>/` | ảnh công khai (`MEDIA_BUCKET_NAME`) | CloudFront: `<MEDIA_BASE_URL>/<key>` |
+
+        CV và ảnh nằm ở **hai bucket khác nhau**: bucket CV chặn mọi truy cập công khai; bucket ảnh chỉ cho
+        CloudFront đọc (Origin Access Control), client không ghi trực tiếp được ngoài Pre-signed POST.
+        Frontend hiển thị avatar/logo bằng `<VITE_MEDIA_BASE_URL>/<avatar_key | logo_key | company_logo_key>`
+        (ví dụ thẻ job dùng `company_logo_key` của Job Service), không cần gọi API nào.
+        Ảnh mới luôn có key mới (uuid), nên CloudFront cache lâu được mà không bị ảnh cũ.
+
+        `key` = `<tiền tố><uuid>.<đuôi>`, do server sinh (không dùng tên file của người dùng).
+        Sau khi upload xong, client gửi `key` vào API nộp hồ sơ (`cv_key`) hoặc API hồ sơ của User Service
+        (`avatar_key`, `logo_key`). Các API đó kiểm tra `key` có đúng tiền tố của chính người gọi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadRequest" }
+      responses:
+        "201":
+          description: Đã cấp Pre-signed POST
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadTicket" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/applications:
+    post:
+      tags: [candidate]
+      summary: Nộp hồ sơ vào một tin tuyển dụng
+      operationId: createApplication
+      description: |
+        Chỉ group `candidate`. Các bước:
+        1. Gọi Job Service `GET /api/jobs/{job_id}`: không có → 404; `status` khác `Open` hoặc đã quá `deadline` → 400.
+           Lưu bản sao `job_title`, `employer_id`.
+        2. Kiểm tra `cv_key` bắt đầu bằng `cv/<sub>/` và object tồn tại trên S3 (`HeadObject`), sai → 400.
+        3. Gọi User Service `GET /api/users/internal/{sub}` lấy `email`, `display_name` của ứng viên
+           (lưu vào `candidate_email`, `candidate_name`) và `GET /api/users/internal/{employer_id}` lấy email nhà tuyển dụng.
+           Ứng viên chưa có hồ sơ (`display_name = null`) → 400.
+        4. Ghi `applications` (status `Pending`) và một dòng `application_status_histories` (`old_status = null`) trong cùng transaction.
+        5. Sau khi commit, gửi sự kiện `ApplicationSubmitted` lên SQS (người nhận: nhà tuyển dụng).
+           Gửi SQS lỗi thì vẫn giữ hồ sơ đã lưu, ghi log lỗi và vẫn trả **201** (giống đổi trạng thái;
+           thông báo bị mất chấp nhận được ở phạm vi đồ án, có thể bổ sung Outbox sau).
+
+        Đã nộp vào tin này rồi (kể cả đã bị `Rejected`) → 409.
+        Job Service hoặc User Service không trả lời → 503, không ghi gì vào database.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplicationCreate" }
+      responses:
+        "201":
+          description: Đã nộp
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Application" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+
+  /api/applications/mine:
+    get:
+      tags: [candidate]
+      summary: Hồ sơ tôi đã nộp
+      operationId: listMyApplications
+      description: |
+        Chỉ group `candidate`. Mới nộp trước (`applied_at` giảm dần).
+        Trang chi tiết job dùng `job_id` để biết ứng viên đã nộp tin này chưa (`count` = 0 hoặc 1).
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ApplicationStatus" }
+        - name: job_id
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/applications/received:
+    get:
+      tags: [employer]
+      summary: Hồ sơ nộp vào các tin của tôi
+      operationId: listReceivedApplications
+      description: |
+        Chỉ group `employer`; chỉ trả hồ sơ có `employer_id = sub`. Mới nộp trước.
+        Lọc theo `job_id` để xem hồ sơ của một tin; dùng index `(employer_id, status)`.
+      parameters:
+        - name: job_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ApplicationStatus" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/applications/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      tags: [shared]
+      summary: Chi tiết một hồ sơ kèm lịch sử trạng thái
+      operationId: getApplication
+      description: |
+        Chỉ ứng viên đã nộp (`candidate_id = sub`) hoặc nhà tuyển dụng của tin (`employer_id = sub`).
+        Người khác nhận 404 (không tiết lộ hồ sơ có tồn tại hay không).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/applications/{id}/status:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    patch:
+      tags: [employer]
+      summary: Đổi trạng thái hồ sơ (duyệt / từ chối)
+      operationId: updateApplicationStatus
+      description: |
+        Chỉ nhà tuyển dụng của tin (`employer_id = sub`); người khác nhận 404.
+
+        Chuyển trạng thái hợp lệ (sai → 409):
+
+        | Từ | Sang |
+        |---|---|
+        | `Pending` | `Reviewed`, `Interviewing`, `Approved`, `Rejected` |
+        | `Reviewed` | `Interviewing`, `Approved`, `Rejected` |
+        | `Interviewing` | `Approved`, `Rejected` |
+        | `Approved`, `Rejected` | (kết thúc, không đổi được nữa) |
+
+        Cập nhật `applications.status`, ghi một dòng `application_status_histories` (`changed_by = sub`)
+        trong cùng transaction, rồi gửi sự kiện `ApplicationStatusChanged` lên SQS (người nhận: ứng viên,
+        email = `candidate_email`). Gửi SQS lỗi thì vẫn giữ thay đổi trong database và ghi log lỗi
+        (thông báo bị mất chấp nhận được ở phạm vi đồ án; có thể bổ sung Outbox sau).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StatusUpdate" }
+      responses:
+        "200":
+          description: Đã cập nhật
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplicationDetail" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/applications/{id}/cv:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      tags: [shared]
+      summary: Link tải CV của hồ sơ
+      operationId: getApplicationCvUrl
+      description: |
+        Chỉ ứng viên đã nộp hoặc nhà tuyển dụng của tin; người khác nhận 404.
+        Trả Pre-signed GET URL sống 5 phút. Bucket CV là private, không có link công khai.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DownloadUrl" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
+        Service không nhận token: chỉ đọc header `x-user-sub`, `x-user-groups` do API Gateway ghi vào sau khi
+        xác thực. Email lưu vào hồ sơ ứng tuyển lấy từ User Service
+        (`users.email`) để mọi service dùng chung một nguồn.
+
+  parameters:
+    ApplicationId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+
+  responses:
+    BadRequest:
+      description: |
+        Dữ liệu sai kiểu / thiếu trường (`{ "<tên trường>": [...] }`), hoặc không hợp lệ về nghiệp vụ
+        như tin đã đóng, CV không hợp lệ, chưa có hồ sơ (`{ "detail": "..." }`).
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/ValidationError"
+              - $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              value: { job_id: ["Input should be a valid UUID"] }
+            business:
+              value: { detail: Tin tuyển dụng không còn nhận hồ sơ. }
+    NotFound:
+      description: Không tìm thấy hoặc không có quyền xem
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: Không tìm thấy hồ sơ. }
+    Conflict:
+      description: Xung đột trạng thái (nộp trùng, chuyển trạng thái không hợp lệ)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: Bạn đã nộp hồ sơ vào tin này. }
+    Unauthorized:
+      description: Thiếu hoặc sai JWT (API Gateway trả về trước khi tới service)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string, example: Unauthorized }
+    Forbidden:
+      description: Không đúng vai trò
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationError:
+      description: Dữ liệu sai kiểu hoặc thiếu trường (cùng định dạng với User/Job Service)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ValidationError" }
+    DependencyUnavailable:
+      description: Job Service hoặc User Service tạm thời không trả lời
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: { type: string }
+
+    ValidationError:
+      type: object
+      description: |
+        Mỗi khóa là tên trường (trường lồng nhau nối bằng dấu chấm, ví dụ `items.0.job_id`) hoặc `non_field_errors`;
+        giá trị là danh sách thông báo lỗi. Cùng dạng với User/Job Service.
+      additionalProperties:
+        type: array
+        items: { type: string }
+      example:
+        job_id: ["Input should be a valid UUID"]
+        cv_key: ["Field required"]
+
+    ApplicationStatus:
+      type: string
+      enum: [Pending, Reviewed, Interviewing, Approved, Rejected]
+
+    UploadRequest:
+      type: object
+      required: [purpose, content_type]
+      properties:
+        purpose: { type: string, enum: [cv, avatar, logo] }
+        content_type:
+          type: string
+          enum: [application/pdf, image/jpeg, image/png, image/webp]
+          description: Phải khớp với `purpose` (xem bảng ở mô tả endpoint), sai → 400
+
+    UploadTicket:
+      type: object
+      required: [key, url, fields, max_size_bytes, expires_in, public_url]
+      properties:
+        key: { type: string, example: avatars/2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d.png }
+        url:
+          type: string
+          format: uri
+          description: Endpoint S3 của bucket tương ứng với `purpose` (CV hoặc ảnh)
+          example: "https://recruitment-media.s3.ap-southeast-1.amazonaws.com/"
+        public_url:
+          type: [string, "null"]
+          format: uri
+          description: |
+            URL CloudFront để xem ảnh ngay sau khi upload (`<MEDIA_BASE_URL>/<key>`).
+            Luôn `null` với `purpose = cv` vì CV không có link công khai.
+          example: "https://d1234abcd.cloudfront.net/avatars/2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d.png"
+        fields:
+          type: object
+          description: Các trường form phải gửi kèm (key, Content-Type, policy, chữ ký...)
+          additionalProperties: { type: string }
+        max_size_bytes: { type: integer, example: 5242880 }
+        expires_in: { type: integer, description: Số giây URL còn hiệu lực, example: 300 }
+
+    DownloadUrl:
+      type: object
+      required: [url, expires_in]
+      properties:
+        url: { type: string, format: uri }
+        expires_in: { type: integer, example: 300 }
+
+    ApplicationCreate:
+      type: object
+      required: [job_id, cv_key]
+      properties:
+        job_id: { type: string, format: uuid }
+        cv_key:
+          type: string
+          maxLength: 255
+          description: "`key` nhận được từ `POST /api/applications/uploads` với `purpose = cv`"
+        cover_letter: { type: [string, "null"], maxLength: 5000 }
+
+    Application:
+      type: object
+      required: [id, job_id, job_title, employer_id, candidate_id, candidate_name, candidate_email,
+                 cv_key, status, applied_at]
+      properties:
+        id: { type: string, format: uuid }
+        job_id: { type: string, format: uuid }
+        job_title: { type: string, description: Bản sao lúc nộp, example: Backend Developer }
+        employer_id: { type: string, format: uuid }
+        candidate_id: { type: string, format: uuid }
+        candidate_name: { type: string, description: Bản sao lúc nộp, example: Nguyễn Văn An }
+        candidate_email: { type: string, format: email, description: Bản sao lúc nộp }
+        cv_key: { type: string }
+        cover_letter: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/ApplicationStatus" }
+        applied_at: { type: string, format: date-time }
+        updated_at: { type: [string, "null"], format: date-time }
+
+    StatusHistory:
+      type: object
+      required: [id, old_status, new_status, changed_by, changed_at]
+      properties:
+        id: { type: string, format: uuid }
+        old_status:
+          oneOf:
+            - $ref: "#/components/schemas/ApplicationStatus"
+            - type: "null"
+          description: "`null` ở dòng đầu tiên (lúc nộp)"
+        new_status: { $ref: "#/components/schemas/ApplicationStatus" }
+        changed_by: { type: string, format: uuid, description: "`sub` của người đổi trạng thái" }
+        note: { type: [string, "null"] }
+        changed_at: { type: string, format: date-time }
+
+    ApplicationDetail:
+      allOf:
+        - $ref: "#/components/schemas/Application"
+        - type: object
+          required: [history]
+          properties:
+            history:
+              type: array
+              description: Sắp theo `changed_at` tăng dần
+              items: { $ref: "#/components/schemas/StatusHistory" }
+
+    ApplicationPage:
+      type: object
+      required: [count, next, previous, results]
+      properties:
+        count: { type: integer, example: 3 }
+        next: { type: [string, "null"], format: uri }
+        previous: { type: [string, "null"], format: uri }
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/Application" }
+
+    StatusUpdate:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [Reviewed, Interviewing, Approved, Rejected]
+        note:
+          type: [string, "null"]
+          maxLength: 1000
+          description: |
+            Lời nhắn cho ứng viên (ví dụ lịch phỏng vấn, lý do từ chối). Lưu vào lịch sử,
+            cả ứng viên và nhà tuyển dụng đều thấy.

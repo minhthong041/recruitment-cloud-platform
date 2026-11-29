@@ -1,0 +1,747 @@
+openapi: 3.1.0
+info:
+  title: User Service API
+  version: 0.1.0
+  description: |
+    Định danh, hồ sơ ứng viên, hồ sơ công ty, kỹ năng, kinh nghiệm, địa chỉ và danh mục tỉnh/xã.
+    Thiết kế database: docs/db/user-db.md
+
+    Quy ước chung (giống Job Service):
+    - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
+    - Frontend gửi **ID token** Cognito (có claim `email`). Người dùng xác định bằng claim `sub` (= `users.id`);
+      vai trò lấy từ `cognito:groups` (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
+    - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ claims `sub`, `email`, `cognito:groups`
+      (thay cho Lambda Cognito Post-Confirmation).
+    - API `/api/users/internal/*` chỉ cho service khác gọi qua ECS Service Connect, bắt buộc header `X-Internal-Token`.
+    - Tên kỹ năng lấy từ Job Service (`GET /api/jobs/skills?ids=`); User Service chỉ lưu `skill_id`.
+    - `avatar_key`, `logo_key` là key S3 do `POST /api/applications/uploads` cấp; User Service chỉ nhận key
+      có đúng tiền tố của chính người gọi (`avatars/<sub>/`, `logos/<sub>/`), sai thì trả 400.
+servers:
+  - url: http://localhost:8001
+    description: Local (docker compose)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: me
+    description: Dữ liệu của người dùng đang đăng nhập
+  - name: candidate
+    description: Hồ sơ ứng viên (group `candidate`)
+  - name: employer
+    description: Hồ sơ công ty (group `employer`)
+  - name: public
+    description: Xem hồ sơ của người khác
+  - name: internal
+    description: Chỉ dành cho service khác gọi qua ECS Service Connect, không mở ra API Gateway
+  - name: catalog
+    description: Danh mục tỉnh/xã (công khai)
+  - name: system
+
+paths:
+  /api/users/health:
+    get:
+      tags: [system]
+      summary: Health check
+      operationId: health
+      security: []
+      responses:
+        "200":
+          description: Service đang chạy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service: { type: string, example: user-service }
+                  status: { type: string, example: ok }
+
+  /api/users/me:
+    get:
+      tags: [me]
+      summary: Thông tin tài khoản của tôi (tự tạo ở lần gọi đầu)
+      operationId: getMe
+      description: |
+        Frontend gọi ngay sau khi đăng nhập để biết vai trò và đã có hồ sơ hay chưa.
+        Chưa có bản ghi `users` cho `sub` thì tạo mới từ claims (`email`, vai trò từ `cognito:groups`);
+        gọi lại hoặc gọi đồng thời vẫn chỉ có một bản ghi (dùng `get_or_create` theo khóa chính).
+        Lần sau, `email` trong claims khác bản ghi thì cập nhật theo claims.
+        Token không có đúng một group `candidate` hoặc `employer` thì trả 403.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/users/me/candidate-profile:
+    get:
+      tags: [candidate]
+      summary: Hồ sơ ứng viên của tôi
+      operationId: getMyCandidateProfile
+      description: Chỉ group `candidate`. Chưa tạo hồ sơ thì trả 404.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CandidateProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [candidate]
+      summary: Tạo hoặc cập nhật hồ sơ ứng viên
+      operationId: upsertMyCandidateProfile
+      description: |
+        Chỉ group `candidate`. Chưa có thì tạo, có rồi thì ghi đè toàn bộ.
+        `avatar_key` phải bắt đầu bằng `avatars/<sub>/`, sai trả 400. `phone_number` đã thuộc người khác trả 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CandidateProfileInput" }
+      responses:
+        "200":
+          description: Đã lưu
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CandidateProfile" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/users/me/company-profile:
+    get:
+      tags: [employer]
+      summary: Hồ sơ công ty của tôi
+      operationId: getMyCompanyProfile
+      description: Chỉ group `employer`. Chưa tạo hồ sơ thì trả 404.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompanyProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [employer]
+      summary: Tạo hoặc cập nhật hồ sơ công ty
+      operationId: upsertMyCompanyProfile
+      description: |
+        Chỉ group `employer`. Chưa có thì tạo, có rồi thì ghi đè toàn bộ.
+        `logo_key` phải bắt đầu bằng `logos/<sub>/`, sai trả 400. `website` đã thuộc công ty khác trả 400.
+        Tin tuyển dụng đã đăng giữ bản sao `company_name` cũ cho tới lần sửa tin tiếp theo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CompanyProfileInput" }
+      responses:
+        "200":
+          description: Đã lưu
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompanyProfile" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/users/me/skills:
+    get:
+      tags: [candidate]
+      summary: Kỹ năng của tôi
+      operationId: listMySkills
+      description: Chỉ group `candidate`. Tên kỹ năng được bổ sung từ Job Service.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CandidateSkill" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [candidate]
+      summary: Thay toàn bộ danh sách kỹ năng
+      operationId: replaceMySkills
+      description: |
+        Chỉ group `candidate`; phải có hồ sơ ứng viên trước (400 nếu chưa có).
+        Gửi danh sách đầy đủ, danh sách cũ bị thay thế (xóa và ghi lại trong một transaction).
+        Trả 400 khi: `skill_id` xuất hiện hai lần trong danh sách, hoặc `skill_id` không có trong danh mục của Job Service.
+        Job Service không trả lời thì trả 503 và giữ nguyên danh sách cũ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              maxItems: 30
+              items: { $ref: "#/components/schemas/CandidateSkillInput" }
+      responses:
+        "200":
+          description: Đã lưu
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CandidateSkill" }
+        "400":
+          description: |
+            Dữ liệu không hợp lệ. Body là mảng nên lỗi có hai dạng (mặc định của DRF `many=True`):
+            mảng cùng thứ tự với input, mỗi phần tử là lỗi của item đó (`{}` nếu item hợp lệ);
+            hoặc object `{ "non_field_errors": [...] }` cho lỗi của cả danh sách (trùng `skill_id`, không phải mảng, quá 30 item).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: array
+                    items: { $ref: "#/components/schemas/ValidationError" }
+                  - $ref: "#/components/schemas/ValidationError"
+              examples:
+                itemError:
+                  summary: Lỗi ở item thứ hai
+                  value: [{}, { skill_id: ["Cần nhập số nguyên hợp lệ."] }]
+                duplicate:
+                  summary: Trùng skill_id
+                  value: { non_field_errors: ["skill_id 1 bị lặp lại."] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
+
+  /api/users/me/experiences:
+    get:
+      tags: [candidate]
+      summary: Kinh nghiệm làm việc của tôi
+      operationId: listMyExperiences
+      description: Chỉ group `candidate`. Sắp xếp theo `start_date` giảm dần.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/WorkExperience" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [candidate]
+      summary: Thêm một kinh nghiệm
+      operationId: createMyExperience
+      description: Chỉ group `candidate`; phải có hồ sơ ứng viên trước (400 nếu chưa có).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkExperienceCreate" }
+      responses:
+        "201":
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkExperience" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/users/me/experiences/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IntId"
+    patch:
+      tags: [candidate]
+      summary: Sửa một kinh nghiệm
+      operationId: updateMyExperience
+      description: Chỉ sửa được bản ghi của chính mình; của người khác trả 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkExperienceInput" }
+      responses:
+        "200":
+          description: Đã cập nhật
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkExperience" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [candidate]
+      summary: Xóa một kinh nghiệm
+      operationId: deleteMyExperience
+      responses:
+        "204": { description: Đã xóa }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/me/addresses:
+    get:
+      tags: [me]
+      summary: Địa chỉ của tôi
+      operationId: listMyAddresses
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Address" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [me]
+      summary: Thêm địa chỉ
+      operationId: createMyAddress
+      description: "`full_address_text` do server ghép từ hai dòng địa chỉ + tên xã + tên tỉnh."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddressCreate" }
+      responses:
+        "201":
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Address" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/users/me/addresses/{id}:
+    parameters:
+      - $ref: "#/components/parameters/IntId"
+    patch:
+      tags: [me]
+      summary: Sửa địa chỉ
+      operationId: updateMyAddress
+      description: |
+        Chỉ sửa được địa chỉ của chính mình; của người khác trả 404.
+        `full_address_text` được ghép lại sau mỗi lần sửa.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddressInput" }
+      responses:
+        "200":
+          description: Đã cập nhật
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Address" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [me]
+      summary: Xóa địa chỉ
+      operationId: deleteMyAddress
+      responses:
+        "204": { description: Đã xóa }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/internal/{id}:
+    get:
+      tags: [internal]
+      summary: Thông tin liên hệ của một người dùng (chỉ gọi nội bộ)
+      operationId: getUserInternal
+      description: |
+        Application Service gọi qua ECS Service Connect lúc nộp hồ sơ để lấy email, tên của ứng viên
+        (`candidate_email`, `candidate_name`) và email nhà tuyển dụng (`recipient_email` của sự kiện SQS).
+        Không dùng JWT vì lời gọi nội bộ không đi qua API Gateway. Hai lớp bảo vệ:
+        1. Bắt buộc header `X-Internal-Token` khớp biến môi trường `INTERNAL_API_TOKEN` (so sánh hằng thời gian);
+           thiếu hoặc sai trả 403.
+        2. API Gateway có route chặn tường minh `ANY /api/users/internal/{proxy+}` (thành viên C cấu hình).
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InternalUser" }
+        "403": { $ref: "#/components/responses/InternalForbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/internal/{id}/skills:
+    get:
+      tags: [internal]
+      summary: Kỹ năng của một ứng viên (chỉ gọi nội bộ)
+      operationId: getUserSkillsInternal
+      description: |
+        Recommendation Service gọi cho trường hợp cold start (ứng viên chưa có hành vi nào).
+        Bảo vệ giống `GET /api/users/internal/{id}`. Ứng viên chưa có hồ sơ hoặc chưa khai kỹ năng thì trả mảng rỗng;
+        `id` không phải ứng viên thì trả 404.
+        `name`, `slug` lấy từ Job Service; Job Service không trả lời thì hai trường này là `null`.
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CandidateSkill" }
+        "403": { $ref: "#/components/responses/InternalForbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/{id}/company-profile:
+    get:
+      tags: [public]
+      summary: Hồ sơ công ty của một nhà tuyển dụng
+      operationId: getCompanyProfile
+      description: |
+        Công khai (trang công ty, chi tiết job). Job Service gọi nội bộ khi tạo/sửa tin
+        để sao chép `company_name`, `logo_key`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CompanyProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/{id}/candidate-profile:
+    get:
+      tags: [public]
+      summary: Hồ sơ đầy đủ của một ứng viên
+      operationId: getCandidateProfile
+      description: |
+        Group `employer` hoặc chính ứng viên đó; ứng viên khác nhận 403.
+        Gồm kỹ năng và kinh nghiệm; không có số điện thoại và email.
+        User Service không biết ai đã nộp vào tin nào (dữ liệu ở Application Service), nên Đợt 2 chưa giới hạn
+        employer chỉ xem ứng viên đã nộp vào tin của mình; nếu cần sẽ bổ sung khi làm màn hình duyệt hồ sơ.
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CandidateProfileDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/provinces:
+    get:
+      tags: [catalog]
+      summary: Danh mục tỉnh/thành
+      operationId: listProvinces
+      description: Cùng bộ dữ liệu với `GET /api/jobs/provinces`.
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Province" }
+
+  /api/users/provinces/{code}/wards:
+    get:
+      tags: [catalog]
+      summary: Danh sách xã/phường của một tỉnh
+      operationId: listWards
+      security: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Mã tỉnh
+          schema: { type: string, example: "01" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Ward" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
+        Service đọc `sub`, `email` và `cognito:groups` từ claims đã được API Gateway xác thực.
+        Access token **không** dùng được vì không có claim `email`.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Bí mật dùng chung giữa các service (biến môi trường `INTERNAL_API_TOKEN`, trên AWS lấy từ Secrets Manager).
+
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: "`users.id` (= Cognito sub)"
+      schema: { type: string, format: uuid }
+    IntId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer }
+
+  responses:
+    NotFound:
+      description: Không tìm thấy
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Thiếu hoặc sai JWT (API Gateway trả về trước khi tới service)
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: { type: string, example: Unauthorized }
+    Forbidden:
+      description: Không đúng vai trò
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationError:
+      description: Dữ liệu không hợp lệ
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ValidationError" }
+    InternalForbidden:
+      description: Thiếu hoặc sai header `X-Internal-Token`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    DependencyUnavailable:
+      description: Job Service tạm thời không trả lời
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      description: Định dạng lỗi mặc định của Django REST Framework
+      properties:
+        detail: { type: string, example: Không tìm thấy. }
+
+    ValidationError:
+      type: object
+      description: Mỗi khóa là tên trường (hoặc `non_field_errors`), giá trị là danh sách thông báo lỗi.
+      additionalProperties:
+        type: array
+        items: { type: string }
+      example:
+        end_date: ["Ngày kết thúc phải sau hoặc bằng ngày bắt đầu."]
+
+    Role:
+      type: string
+      enum: [candidate, employer]
+
+    Me:
+      type: object
+      required: [id, email, role, is_active, has_profile, created_at]
+      properties:
+        id: { type: string, format: uuid, description: Cognito sub }
+        email: { type: string, format: email, maxLength: 100 }
+        role: { $ref: "#/components/schemas/Role" }
+        is_active: { type: boolean }
+        has_profile:
+          type: boolean
+          description: Đã có hồ sơ ứng viên (candidate) hoặc hồ sơ công ty (employer) chưa
+        created_at: { type: string, format: date-time }
+
+    InternalUser:
+      type: object
+      required: [id, email, role, is_active, display_name]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/Role" }
+        is_active: { type: boolean }
+        display_name:
+          type: [string, "null"]
+          description: "`full_name` nếu là candidate, `company_name` nếu là employer; `null` nếu chưa có hồ sơ"
+          example: Nguyễn Văn An
+
+    CandidateProfileInput:
+      type: object
+      required: [full_name]
+      properties:
+        full_name: { type: string, minLength: 1, maxLength: 255, example: Nguyễn Văn An }
+        phone_number:
+          type: [string, "null"]
+          maxLength: 20
+          pattern: '^\+?[0-9]{9,15}$'
+          description: Duy nhất trong hệ thống
+          example: "0901234567"
+        avatar_key:
+          type: [string, "null"]
+          maxLength: 255
+          description: Key do `POST /api/applications/uploads` (`purpose = avatar`) cấp, dạng `avatars/<sub>/<uuid>.<đuôi>`
+        experience_years: { type: [integer, "null"], minimum: 0, maximum: 60 }
+        bio: { type: [string, "null"] }
+
+    CandidateProfile:
+      allOf:
+        - $ref: "#/components/schemas/CandidateProfileInput"
+        - type: object
+          required: [user_id]
+          properties:
+            user_id: { type: string, format: uuid }
+            updated_at: { type: [string, "null"], format: date-time }
+
+    CandidateProfileDetail:
+      type: object
+      required: [user_id, full_name, skills, experiences]
+      properties:
+        user_id: { type: string, format: uuid }
+        full_name: { type: string }
+        avatar_key: { type: [string, "null"] }
+        experience_years: { type: [integer, "null"] }
+        bio: { type: [string, "null"] }
+        skills:
+          type: array
+          items: { $ref: "#/components/schemas/CandidateSkill" }
+        experiences:
+          type: array
+          items: { $ref: "#/components/schemas/WorkExperience" }
+
+    CompanyProfileInput:
+      type: object
+      required: [company_name]
+      properties:
+        company_name: { type: string, minLength: 1, maxLength: 255, example: Công ty TNHH ABC }
+        description: { type: [string, "null"] }
+        website:
+          type: [string, "null"]
+          format: uri
+          maxLength: 255
+          description: Duy nhất trong hệ thống
+          example: https://abc.vn
+        logo_key:
+          type: [string, "null"]
+          maxLength: 255
+          description: Key do `POST /api/applications/uploads` (`purpose = logo`) cấp, dạng `logos/<sub>/<uuid>.<đuôi>`
+
+    CompanyProfile:
+      allOf:
+        - $ref: "#/components/schemas/CompanyProfileInput"
+        - type: object
+          required: [user_id]
+          properties:
+            user_id: { type: string, format: uuid }
+            updated_at: { type: [string, "null"], format: date-time }
+
+    CandidateSkillInput:
+      type: object
+      required: [skill_id]
+      properties:
+        skill_id: { type: integer, description: "`skills.id` của Job Service", example: 1 }
+        years_of_experience: { type: [integer, "null"], minimum: 0, maximum: 60, example: 2 }
+
+    CandidateSkill:
+      allOf:
+        - $ref: "#/components/schemas/CandidateSkillInput"
+        - type: object
+          properties:
+            name:
+              type: [string, "null"]
+              description: Lấy từ Job Service; `null` nếu Job Service tạm thời không trả lời
+              example: Python
+            slug: { type: [string, "null"], example: python }
+
+    WorkExperienceInput:
+      type: object
+      description: "Ràng buộc: `end_date` để trống (đang làm) hoặc `>= start_date`."
+      properties:
+        company_name: { type: string, minLength: 1, maxLength: 255 }
+        job_title: { type: string, minLength: 1, maxLength: 255 }
+        start_date: { type: string, format: date }
+        end_date: { type: [string, "null"], format: date }
+        description: { type: [string, "null"] }
+
+    WorkExperienceCreate:
+      allOf:
+        - $ref: "#/components/schemas/WorkExperienceInput"
+        - type: object
+          required: [company_name, job_title, start_date]
+
+    WorkExperience:
+      allOf:
+        - $ref: "#/components/schemas/WorkExperienceInput"
+        - type: object
+          required: [id, company_name, job_title, start_date]
+          properties:
+            id: { type: integer }
+
+    Province:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string, example: "01" }
+        name: { type: string, example: Hà Nội }
+
+    Ward:
+      type: object
+      required: [code, name, province_code]
+      properties:
+        code: { type: string, example: "00004" }
+        name: { type: string, example: Phường Ba Đình }
+        province_code: { type: string, example: "01" }
+
+    AddressInput:
+      type: object
+      properties:
+        ward_code: { type: string, maxLength: 10 }
+        address_line_text1: { type: string, minLength: 1, maxLength: 100, example: Số 12 Nguyễn Trãi }
+        address_line_text2:
+          type: [string, "null"]
+          maxLength: 45
+          description: |
+            Giới hạn 45 (cột cho phép 100) để `full_address_text` = line1 (100) + line2 (45) + xã (50) + tỉnh (50)
+            + 3 dấu phân cách ", " không vượt `varchar(255)`.
+          example: Tầng 3
+
+    AddressCreate:
+      allOf:
+        - $ref: "#/components/schemas/AddressInput"
+        - type: object
+          required: [ward_code, address_line_text1]
+
+    Address:
+      type: object
+      required: [id, ward, address_line_text1, full_address_text]
+      properties:
+        id: { type: integer }
+        ward: { $ref: "#/components/schemas/Ward" }
+        province: { $ref: "#/components/schemas/Province" }
+        address_line_text1: { type: string }
+        address_line_text2: { type: [string, "null"] }
+        full_address_text:
+          type: string
+          maxLength: 255
+          example: Số 12 Nguyễn Trãi, Tầng 3, Phường Ba Đình, Hà Nội

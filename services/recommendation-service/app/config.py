@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     events_table_name: str = "recommendation-events"
     job_service_url: str = "http://job-service:8000"
     user_service_url: str = "http://user-service:8000"
+    # Header X-Internal-Token khi gọi /api/users/internal/* (AWS: lấy từ Secrets Manager).
+    internal_api_token: str = ""
 
 
 settings = Settings()
