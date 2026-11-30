@@ -31,3 +31,9 @@ variable "services" {
   type        = list(string)
   default     = ["user-service", "job-service", "application-service", "recommendation-service"]
 }
+
+variable "vpc_cidr" {
+  description = "Dải địa chỉ IPv4 của VPC (dạng /16)"
+  type        = string
+  default     = "10.0.0.0/16"
+}
