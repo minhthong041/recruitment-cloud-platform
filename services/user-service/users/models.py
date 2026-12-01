@@ -6,6 +6,7 @@ Tên bảng đặt bằng `db_table` cho khớp thiết kế. Đây không phả
 
 from django.db import models
 from django.db.models import F, Q
+from django.db.models.functions import Lower
 
 
 class Role(models.Model):
@@ -29,7 +30,8 @@ class User(models.Model):
     # Không có default: bản ghi được tạo từ claims của Cognito ở lần gọi GET /api/users/me đầu tiên.
     id = models.UUIDField(primary_key=True, editable=False, help_text="Cognito sub")
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="users")
-    email = models.CharField(max_length=100, unique=True)
+    # Duy nhất không phân biệt hoa/thường: xem constraint uq_users_email_lower.
+    email = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
     is_active = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True, null=True)
@@ -37,6 +39,15 @@ class User(models.Model):
     class Meta:
         db_table = "users"
         ordering = ["-created_at"]
+        constraints = [
+            # Email đồng bộ từ claims Cognito và được chép sang hồ sơ ứng tuyển,
+            # nên An@x.com và an@x.com phải là một. Index này cũng dùng cho tra cứu lower(email).
+            models.UniqueConstraint(
+                Lower("email"),
+                name="uq_users_email_lower",
+                violation_error_message="Email đã được dùng cho tài khoản khác.",
+            ),
+        ]
 
     def __str__(self):
         return self.email

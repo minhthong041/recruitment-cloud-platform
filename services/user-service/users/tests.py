@@ -96,6 +96,11 @@ class UserModelTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             make_user(email="a@example.com")
 
+    def test_email_is_unique_case_insensitive(self):
+        make_user(email="An@example.com")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            make_user(email="an@EXAMPLE.com")
+
     def test_role_in_use_cannot_be_deleted(self):
         make_user()
         with self.assertRaises(ProtectedError):
@@ -216,6 +221,34 @@ class CandidateSkillTests(TestCase):
             CandidateSkill.objects.create(
                 candidate=make_candidate(), skill_id=1, years_of_experience=-2
             )
+
+    def test_drf_serializer_works_with_composite_pk(self):
+        """Thử sớm cho PUT /me/skills: ModelSerializer many=True tạo, đọc, xóa được.
+
+        Phải liệt kê fields: fields="__all__" sinh thêm trường "pk" của CompositePrimaryKey.
+        """
+
+        class SkillSerializer(serializers.ModelSerializer):
+            class Meta:
+                model = CandidateSkill
+                fields = ["skill_id", "years_of_experience"]
+
+        candidate = make_candidate()
+        data = [{"skill_id": 1, "years_of_experience": 2}, {"skill_id": 5}]
+        serializer = SkillSerializer(data=data, many=True)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        serializer.save(candidate=candidate)
+
+        self.assertTrue(CandidateSkill.objects.filter(pk=(candidate.pk, 1)).exists())
+        self.assertEqual(
+            SkillSerializer(candidate.skills.order_by("skill_id"), many=True).data,
+            [
+                {"skill_id": 1, "years_of_experience": 2},
+                {"skill_id": 5, "years_of_experience": None},
+            ],
+        )
+        candidate.skills.all().delete()
+        self.assertFalse(candidate.skills.exists())
 
 
 class AddressTests(TestCase):
