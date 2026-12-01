@@ -47,7 +47,9 @@ class CandidateProfile(models.Model):
         User, primary_key=True, on_delete=models.CASCADE, related_name="candidate_profile"
     )
     full_name = models.CharField(max_length=255)
-    phone_number = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    # Cột UNIQUE: bỏ trống phải lưu NULL (nhiều NULL không trùng nhau), không được lưu "".
+    # blank=False để serializer DRF từ chối "", CHECK chặn thêm ở database.
+    phone_number = models.CharField(max_length=20, unique=True, null=True)
     avatar_key = models.CharField(max_length=255, null=True, blank=True)
     experience_years = models.IntegerField(null=True, blank=True)
     bio = models.TextField(null=True, blank=True)
@@ -56,6 +58,11 @@ class CandidateProfile(models.Model):
     class Meta:
         db_table = "candidate_profiles"
         constraints = [
+            models.CheckConstraint(
+                condition=~Q(phone_number=""),
+                name="chk_candidate_phone_not_empty",
+                violation_error_message="Số điện thoại trống phải là null, không phải chuỗi rỗng.",
+            ),
             models.CheckConstraint(
                 condition=Q(experience_years__isnull=True) | Q(experience_years__gte=0),
                 name="chk_candidate_experience_years",
@@ -73,12 +80,20 @@ class CompanyProfile(models.Model):
     )
     company_name = models.CharField(max_length=255)
     description = models.TextField(null=True, blank=True)
-    website = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    # Cột UNIQUE: giống phone_number, bỏ trống thì lưu NULL chứ không lưu "".
+    website = models.CharField(max_length=255, unique=True, null=True)
     logo_key = models.CharField(max_length=255, null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True, null=True)
 
     class Meta:
         db_table = "company_profiles"
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(website=""),
+                name="chk_company_website_not_empty",
+                violation_error_message="Website trống phải là null, không phải chuỗi rỗng.",
+            ),
+        ]
 
     def __str__(self):
         return self.company_name

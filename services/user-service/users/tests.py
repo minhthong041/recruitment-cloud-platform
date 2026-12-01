@@ -7,6 +7,7 @@ from django.apps import apps as django_apps
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import SimpleTestCase, TestCase
+from rest_framework import serializers
 
 from users.models import (
     CandidateProfile,
@@ -130,6 +131,38 @@ class ProfileTests(TestCase):
         make_candidate(phone_number=None)
         make_candidate(phone_number=None)
         self.assertEqual(CandidateProfile.objects.filter(phone_number__isnull=True).count(), 2)
+
+    def test_empty_phone_is_rejected_by_database(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            make_candidate(phone_number="")
+
+    def test_empty_website_is_rejected_by_database(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CompanyProfile.objects.create(
+                user=make_user(Role.EMPLOYER), company_name="A", website=""
+            )
+
+    def test_serializer_rejects_empty_but_accepts_null(self):
+        """ModelSerializer sinh từ model (như API Đợt 2) không nhận "" cho cột UNIQUE."""
+
+        class CandidateSerializer(serializers.ModelSerializer):
+            class Meta:
+                model = CandidateProfile
+                fields = ["full_name", "phone_number"]
+
+        class CompanySerializer(serializers.ModelSerializer):
+            class Meta:
+                model = CompanyProfile
+                fields = ["company_name", "website"]
+
+        self.assertFalse(
+            CandidateSerializer(data={"full_name": "An", "phone_number": ""}).is_valid()
+        )
+        self.assertTrue(
+            CandidateSerializer(data={"full_name": "An", "phone_number": None}).is_valid()
+        )
+        self.assertFalse(CompanySerializer(data={"company_name": "A", "website": ""}).is_valid())
+        self.assertTrue(CompanySerializer(data={"company_name": "A", "website": None}).is_valid())
 
     def test_negative_experience_years_is_rejected(self):
         with self.assertRaises(IntegrityError), transaction.atomic():
