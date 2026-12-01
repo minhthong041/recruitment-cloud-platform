@@ -66,6 +66,8 @@ paths:
         Chưa có bản ghi `users` cho `sub` thì tạo mới từ claims (`email`, vai trò từ `cognito:groups`);
         gọi lại hoặc gọi đồng thời vẫn chỉ có một bản ghi (dùng `get_or_create` theo khóa chính).
         Lần sau, `email` trong claims khác bản ghi thì cập nhật theo claims.
+        Email lưu dạng chữ thường và so sánh không phân biệt hoa/thường (`An@x.com` và `an@x.com` là một;
+        database có unique index trên `lower(email)`).
         Token không có đúng một group `candidate` hoặc `employer` thì trả 403.
         `email` trong claims đã thuộc bản ghi `users` của một `sub` khác thì trả 409, cả khi tạo mới lẫn khi cập nhật
         (thường gặp khi xóa tài khoản Cognito rồi đăng ký lại cùng email, nên `sub` mới khác `sub` cũ).
