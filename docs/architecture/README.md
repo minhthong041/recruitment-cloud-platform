@@ -22,6 +22,8 @@ Sơ đồ bám theo [project_overview.md](../project_overview.md) và module `in
 - Trình duyệt upload CV và ảnh thẳng lên S3 bằng Pre-signed POST, không đi qua API Gateway.
 - Hai bucket tách riêng: **CV** (private, pre-signed URL) và **ảnh** avatar/logo (chỉ CloudFront đọc qua OAC). Bucket thứ ba chứa bản build frontend.
 - Lambda Post-Confirmation chỉ gán nhóm `candidate` / `employer`, nằm ngoài VPC.
+- Notification tách 2 Lambda dùng chung code: `notification-worker` (SQS → DynamoDB + SES) và `notification-api` (API Gateway → chỉ đọc/đánh dấu đã đọc), mỗi hàm một IAM role.
+- Security Group xếp chuỗi VPC Link → ALB → ECS (8000) → RDS (5432), nên task có public IP cũng không bị gọi thẳng.
 - Mười bước đánh số trong sơ đồ được giải thích ở khung bên phải.
 
 Sửa sơ đồ: mở file `.drawio`, chỉnh xong thì xuất lại PNG (File → Export as → PNG, bật *Include a copy of my diagram*), hoặc dùng CLI:
