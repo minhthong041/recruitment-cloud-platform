@@ -67,11 +67,12 @@ paths:
         gọi lại hoặc gọi đồng thời vẫn chỉ có một bản ghi (dùng `get_or_create` theo khóa chính).
         Lần sau, `email` trong claims khác bản ghi thì cập nhật theo claims.
         Email lưu dạng chữ thường và so sánh không phân biệt hoa/thường (`An@x.com` và `an@x.com` là một;
-        database có unique index trên `lower(email)`).
+        database có index trên `lower(email)`).
         Token không có đúng một group `candidate` hoặc `employer` thì trả 403.
-        `email` trong claims đã thuộc bản ghi `users` của một `sub` khác thì trả 409, cả khi tạo mới lẫn khi cập nhật
-        (thường gặp khi xóa tài khoản Cognito rồi đăng ký lại cùng email, nên `sub` mới khác `sub` cũ).
-        Service không tự gộp hay ghi đè bản ghi cũ.
+        `email` không UNIQUE trong `user_db`: Cognito đã bảo đảm email không trùng giữa các tài khoản còn hoạt động.
+        `email` trong claims trùng với bản ghi `users` của một `sub` khác (thường gặp khi xóa tài khoản Cognito
+        rồi đăng ký lại cùng email, nên `sub` mới khác `sub` cũ) thì vẫn tạo hoặc cập nhật bình thường;
+        service không gộp hay ghi đè bản ghi cũ.
       responses:
         "200":
           description: OK
@@ -80,7 +81,6 @@ paths:
               schema: { $ref: "#/components/schemas/Me" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/EmailConflict" }
 
   /api/users/me/candidate-profile:
     get:
@@ -531,12 +531,6 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
-    EmailConflict:
-      description: Email đã thuộc một tài khoản khác
-      content:
-        application/json:
-          schema: { $ref: "#/components/schemas/Error" }
-          example: { detail: Email này đã gắn với một tài khoản khác. }
     ValidationError:
       description: Dữ liệu không hợp lệ
       content:
