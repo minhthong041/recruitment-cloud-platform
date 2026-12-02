@@ -7,3 +7,8 @@ output "network" {
   description = "ID của VPC, subnet và Security Group (module network), dùng cho việc 12 và 13"
   value       = module.network
 }
+
+output "database" {
+  description = "Tên và ARN bảng DynamoDB (sau này thêm RDS)"
+  value       = module.database
+}
