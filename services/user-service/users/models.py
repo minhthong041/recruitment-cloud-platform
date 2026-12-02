@@ -41,7 +41,7 @@ class User(models.Model):
         db_table = "users"
         ordering = ["-created_at"]
         indexes = [
-            # Tra cứu không phân biệt hoa/thường; truy vấn phải dùng Lower("email") mới dùng được index.
+            # Tra cứu không phân biệt hoa/thường; phải lọc qua Lower("email") mới dùng index.
             models.Index(Lower("email"), name="idx_users_email_lower"),
         ]
 
