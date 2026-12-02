@@ -30,7 +30,8 @@ class User(models.Model):
     # Không có default: bản ghi được tạo từ claims của Cognito ở lần gọi GET /api/users/me đầu tiên.
     id = models.UUIDField(primary_key=True, editable=False, help_text="Cognito sub")
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="users")
-    # Duy nhất không phân biệt hoa/thường: xem constraint uq_users_email_lower.
+    # Không UNIQUE: Cognito đã bảo đảm email không trùng giữa các tài khoản còn hoạt động.
+    # Xóa rồi tạo lại user trên Cognito sinh sub mới cùng email, bản ghi cũ vẫn giữ.
     email = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
     is_active = models.BooleanField(default=True)
@@ -39,14 +40,9 @@ class User(models.Model):
     class Meta:
         db_table = "users"
         ordering = ["-created_at"]
-        constraints = [
-            # Email đồng bộ từ claims Cognito và được chép sang hồ sơ ứng tuyển,
-            # nên An@x.com và an@x.com phải là một. Index này cũng dùng cho tra cứu lower(email).
-            models.UniqueConstraint(
-                Lower("email"),
-                name="uq_users_email_lower",
-                violation_error_message="Email đã được dùng cho tài khoản khác.",
-            ),
+        indexes = [
+            # Tra cứu không phân biệt hoa/thường; truy vấn phải dùng Lower("email") mới dùng được index.
+            models.Index(Lower("email"), name="idx_users_email_lower"),
         ]
 
     def __str__(self):

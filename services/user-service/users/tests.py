@@ -91,15 +91,12 @@ class UserModelTests(TestCase):
         self.assertTrue(user.is_active)
         self.assertIsNotNone(user.created_at)
 
-    def test_email_is_unique(self):
-        make_user(email="a@example.com")
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            make_user(email="a@example.com")
-
-    def test_email_is_unique_case_insensitive(self):
-        make_user(email="An@example.com")
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            make_user(email="an@EXAMPLE.com")
+    def test_two_subs_can_share_email(self):
+        # Xóa rồi tạo lại user trên Cognito: sub mới, cùng email, bản ghi cũ vẫn giữ.
+        old = make_user(email="An@example.com")
+        new = make_user(email="an@example.com")
+        self.assertNotEqual(old.id, new.id)
+        self.assertEqual(User.objects.filter(email__iexact="an@example.com").count(), 2)
 
     def test_role_in_use_cannot_be_deleted(self):
         make_user()

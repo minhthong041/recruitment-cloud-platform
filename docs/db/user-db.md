@@ -6,7 +6,7 @@ Columns are NOT NULL unless marked nullable.
 ## users -- id = Cognito sub. Role gốc nằm ở Cognito group; bảng roles chỉ là bản sao để truy vấn.
 id: uuid PK
 role_id: int FK indexed
-email: varchar(100) unique
+email: varchar(100)
 created_at: timestamptz
 is_active: boolean default:true
 updated_at: timestamptz nullable
@@ -78,6 +78,7 @@ user_db: users, candidate_profiles, roles, company_profiles, provinces, wards, u
 
 ## Indexes
 candidate_skills.9f20c965-3275-4569-826b-9b35601cbcdf (primary): candidate_id, skill_id
+users.idx_users_email_lower: lower(email) -- không UNIQUE; email lưu chữ thường, so sánh không phân biệt hoa/thường
 
 ## Notes
 "candidate_skills.skill_id là tham chiếu logic tới job_db.skills.id (không có FK, Job Service sở hữu danh mục kỹ năng). provinces/wards dùng mã đơn vị hành chính chuẩn, nạp cùng bộ dữ liệu với job_db." (near: candidate_skills)
