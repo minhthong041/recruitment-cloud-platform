@@ -60,7 +60,11 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 
 ### E. Tầng Mạng & Bảo Mật (Networking & Security)
 * **Amazon VPC:** 2 Availability Zone, subnet public/private, Security Group theo nguyên tắc quyền tối thiểu.
-* **Truyền danh tính người dùng:** API Gateway ghi đè claims đã xác thực vào header ở route cần đăng nhập và xóa các header này ở route công khai; ALB là internal nên không ai gọi thẳng vào service được. Tên header chốt trước Đợt 2.
+* **Truyền danh tính người dùng:** API Gateway ghi đè claims đã xác thực vào header ở route cần đăng nhập và xóa các header này ở route công khai; ALB là internal nên không ai gọi thẳng vào service được. Tên header (chốt ở PR #7):
+  * `x-user-sub` ← claim `sub`: xác định người gọi.
+  * `x-user-groups` ← claim `cognito:groups`: phân quyền `candidate` / `employer`. Dạng giá trị thực tế (ví dụ `candidate` hay `[candidate]`) ghi lại sau khi cấu hình parameter mapping; service đọc được cả hai.
+  * `x-user-email` ← claim `email`: chỉ để log; email lưu vào dữ liệu luôn lấy từ User Service.
+  * Service đọc danh tính từ các header này, không tự giải mã JWT. Riêng Notification Service (Lambda được API Gateway gọi trực tiếp) đọc `requestContext.authorizer.jwt.claims`.
 * **API nội bộ:** `/api/users/internal/*` bắt buộc header `X-Internal-Token` và bị chặn trên API Gateway.
 * **AWS Secrets Manager / SSM Parameter Store:** Lưu thông tin bí mật (mật khẩu DB, token nội bộ), không commit vào mã nguồn.
 * **IAM:** Mỗi service có Task Role / Execution Role riêng với quyền tối thiểu.
