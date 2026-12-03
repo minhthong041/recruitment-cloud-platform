@@ -100,8 +100,46 @@ resource "aws_ecs_task_definition" "db_init" {
   }])
 }
 
+locals {
+  # Đường dẫn tuyệt đối bắt đầu bằng ổ đĩa (C:) nghĩa là đang chạy trên Windows.
+  db_init_on_windows = length(regexall("^[A-Za-z]:", abspath(path.root))) > 0
+
+  db_init_aws_args = "--region ${data.aws_region.current.region} --cluster ${var.ecs_cluster_arn}"
+  db_init_network  = "awsvpcConfiguration={subnets=[${join(",", var.db_init_subnet_ids)}],securityGroups=[${var.ecs_security_group_id}],assignPublicIp=ENABLED}"
+
+  # Chạy task, chờ task dừng rồi kiểm tra exit code; task lỗi thì apply báo lỗi.
+  # Script PowerShell không dùng dấu ngoặc kép và chữ có dấu để Windows truyền nguyên vẹn qua dòng lệnh.
+  db_init_script_sh = <<-EOT
+    set -e
+    ARN=$(aws ecs run-task ${local.db_init_aws_args} --task-definition ${aws_ecs_task_definition.db_init.arn} --launch-type FARGATE --network-configuration '${local.db_init_network}' --query 'tasks[0].taskArn' --output text)
+    echo "db-init task: $ARN"
+    aws ecs wait tasks-stopped ${local.db_init_aws_args} --tasks "$ARN"
+    CODE=$(aws ecs describe-tasks ${local.db_init_aws_args} --tasks "$ARN" --query 'tasks[0].containers[0].exitCode' --output text)
+    if [ "$CODE" != "0" ]; then
+      echo "db-init failed (exit code $CODE), see: aws logs tail ${aws_cloudwatch_log_group.db_init.name} --since 30m" >&2
+      exit 1
+    fi
+    echo "db-init done"
+  EOT
+
+  db_init_script_ps = <<-EOT
+    $ErrorActionPreference = 'Stop'
+    $arn = aws ecs run-task ${local.db_init_aws_args} --task-definition ${aws_ecs_task_definition.db_init.arn} --launch-type FARGATE --network-configuration '${local.db_init_network}' --query 'tasks[0].taskArn' --output text
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+    Write-Output ('db-init task: ' + $arn)
+    aws ecs wait tasks-stopped ${local.db_init_aws_args} --tasks $arn
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+    $code = aws ecs describe-tasks ${local.db_init_aws_args} --tasks $arn --query 'tasks[0].containers[0].exitCode' --output text
+    if ($code -ne '0') {
+      [Console]::Error.WriteLine('db-init failed (exit code ' + $code + '), see: aws logs tail ${aws_cloudwatch_log_group.db_init.name} --since 30m')
+      exit 1
+    }
+    Write-Output 'db-init done'
+  EOT
+}
+
 # Tự chạy task db-init khi apply lần đầu, khi SQL/task definition đổi hoặc khi mật khẩu đổi.
-# Lệnh chỉ khởi động task, không chờ kết quả: xem log ở CloudWatch group /ecs/<project>/db-init.
+# Apply chờ task dừng (thường 1–2 phút) và báo lỗi nếu psql thoát khác 0.
 # Cần AWS CLI v2 trên máy chạy apply; dùng chung credential với Terraform.
 resource "terraform_data" "db_init" {
   triggers_replace = [
@@ -111,19 +149,8 @@ resource "terraform_data" "db_init" {
   ]
 
   provisioner "local-exec" {
-    # Gọi thẳng AWS CLI, không qua cmd/sh: Windows và macOS/Linux xử lý dấu ngoặc kép khác nhau.
-    # Terraform nối `command` vào cuối danh sách `interpreter` thành tham số cuối cùng.
-    interpreter = [
-      "aws", "ecs", "run-task",
-      "--region", data.aws_region.current.region,
-      "--cluster", var.ecs_cluster_arn,
-      "--task-definition", aws_ecs_task_definition.db_init.arn,
-      "--launch-type", "FARGATE",
-      "--query", "tasks[0].taskArn",
-      "--output", "text",
-      "--network-configuration",
-    ]
-    command = "awsvpcConfiguration={subnets=[${join(",", var.db_init_subnet_ids)}],securityGroups=[${var.ecs_security_group_id}],assignPublicIp=ENABLED}"
+    interpreter = local.db_init_on_windows ? ["powershell", "-NoProfile", "-NonInteractive", "-Command"] : ["/bin/sh", "-c"]
+    command     = local.db_init_on_windows ? local.db_init_script_ps : local.db_init_script_sh
   }
 
   depends_on = [aws_iam_role_policy.db_init_secrets, aws_iam_role_policy_attachment.db_init_execution]

@@ -101,9 +101,11 @@ Secret có các key `username`, `password`, `host`, `port`, `dbname` (điền v�
 RDS ở subnet private nên không chạy `psql` từ máy cá nhân được. Task ECS Fargate `recruitment-db-init` (image `postgres:16-alpine`)
 chạy trong VPC, tạo user, database và đặt mật khẩu theo `terraform/modules/database/db_init.sql.tftpl`. SQL viết để chạy lại không lỗi.
 
-- `terraform apply` tự gọi `aws ecs run-task` (qua `terraform_data.db_init`) lần đầu và khi task definition hoặc mật khẩu đổi,
+- `terraform apply` tự chạy task (qua `terraform_data.db_init`) lần đầu và khi task definition hoặc mật khẩu đổi,
   nên máy chạy apply **cần AWS CLI v2** và cùng profile với Terraform (`$env:AWS_PROFILE`).
-- Lệnh chỉ khởi động task, không chờ kết quả. Kiểm tra sau 1–2 phút:
+  Script chạy bằng PowerShell trên Windows, `/bin/sh` trên macOS/Linux.
+- Apply chờ task dừng (thường 1–2 phút) rồi kiểm tra exit code: task lỗi thì apply báo lỗi kèm lệnh xem log.
+  Xem log khi cần:
   ```powershell
   aws logs tail /ecs/recruitment/db-init --since 30m
   ```

@@ -1,5 +1,5 @@
 # Một instance PostgreSQL dùng chung cho 3 service; mỗi service có database và user riêng
-# (user_db, job_db, application_db) do task db-init ở bước 5 tạo.
+# (user_db, job_db, application_db) do task db-init (db_init.tf) tạo.
 
 resource "aws_db_subnet_group" "main" {
   name       = "${var.project_name}-db"

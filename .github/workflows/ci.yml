@@ -42,8 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service:
-          [application-service, recommendation-service, notification-service]
+        service: [application-service, recommendation-service, notification-service]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}
@@ -79,13 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service:
-          [
-            user-service,
-            job-service,
-            application-service,
-            recommendation-service,
-          ]
+        service: [user-service, job-service, application-service, recommendation-service]
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t ${{ matrix.service }}:ci services/${{ matrix.service }}

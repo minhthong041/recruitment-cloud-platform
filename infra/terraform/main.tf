@@ -4,7 +4,7 @@
 #   modules/database     RDS PostgreSQL (Single-AZ khi dev), DynamoDB tables
 #   modules/storage      S3 (frontend, CV/logo), CloudFront
 #   modules/auth         Cognito User Pool + nhóm candidate/employer
-#   modules/compute      ECR, ECS Cluster, Fargate services, ALB, Auto Scaling
+#   modules/compute      ECS Cluster, Fargate services, ALB, Auto Scaling (ECR đang ở file này)
 #   modules/api          API Gateway HTTP API, VPC Link, Cognito JWT Authorizer
 #   modules/messaging    SQS + DLQ, SES, Lambda Notification
 #   modules/monitoring   CloudWatch Log Groups, Dashboard, Alarms
