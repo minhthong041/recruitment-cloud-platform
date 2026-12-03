@@ -61,6 +61,10 @@ module "network" {
 
 module "database" {
   source = "./modules/database"
+
+  project_name          = var.project_name
+  private_subnet_ids    = module.network.private_subnet_ids
+  rds_security_group_id = module.network.rds_security_group_id
 }
 
 module "storage" {

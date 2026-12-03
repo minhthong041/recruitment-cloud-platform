@@ -9,7 +9,7 @@ output "network" {
 }
 
 output "database" {
-  description = "Tên và ARN bảng DynamoDB (sau này thêm RDS)"
+  description = "Bảng DynamoDB và RDS PostgreSQL"
   value       = module.database
 }
 
