@@ -12,3 +12,8 @@ output "database" {
   description = "Tên và ARN bảng DynamoDB (sau này thêm RDS)"
   value       = module.database
 }
+
+output "storage" {
+  description = "Tên và ARN các bucket S3 (cv, frontend, media)"
+  value       = module.storage
+}
