@@ -33,3 +33,13 @@ output "rds_master_secret_arn" {
   description = "ARN secret chứa mật khẩu master (RDS tự quản lý)"
   value       = aws_db_instance.postgres.master_user_secret[0].secret_arn
 }
+
+output "db_secret_arns" {
+  description = "ARN secret của từng service (username, password, host, port, dbname, url), dùng ở việc 12"
+  value       = { for svc, s in aws_secretsmanager_secret.service : svc => s.arn }
+}
+
+output "db_init_task_definition_arn" {
+  description = "Task definition db-init, chạy lại thủ công bằng aws ecs run-task nếu cần"
+  value       = aws_ecs_task_definition.db_init.arn
+}

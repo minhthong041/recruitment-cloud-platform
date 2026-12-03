@@ -18,3 +18,18 @@ variable "db_instance_class" {
   type        = string
   default     = "db.t4g.micro"
 }
+
+variable "ecs_cluster_arn" {
+  description = "Cluster chạy task db-init"
+  type        = string
+}
+
+variable "db_init_subnet_ids" {
+  description = "Subnet public cho task db-init (cần public IP để kéo image và gọi API AWS)"
+  type        = list(string)
+}
+
+variable "ecs_security_group_id" {
+  description = "SG của ECS, đã được phép ra RDS:5432 và HTTPS"
+  type        = string
+}
