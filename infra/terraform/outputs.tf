@@ -17,3 +17,8 @@ output "storage" {
   description = "Tên và ARN các bucket S3 (cv, frontend, media)"
   value       = module.storage
 }
+
+output "auth" {
+  description = "ID của Cognito, điền vào VITE_COGNITO_* và JWT Authorizer"
+  value       = module.auth
+}

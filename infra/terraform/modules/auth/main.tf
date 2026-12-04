@@ -1,0 +1,103 @@
+data "aws_region" "current" {}
+
+# Đăng nhập bằng email + mật khẩu. Vai trò gốc nằm ở group candidate/employer;
+# Lambda Post-Confirmation (Đợt 2) đọc custom:role lúc đăng ký để gán group.
+resource "aws_cognito_user_pool" "main" {
+  name = "${var.project_name}-users"
+
+  # Lite: đủ đăng nhập email/mật khẩu, miễn phí 10.000 MAU; Essentials là mặc định nhưng đắt hơn.
+  user_pool_tier = "LITE"
+
+  username_attributes      = ["email"]
+  auto_verified_attributes = ["email"]
+
+  username_configuration {
+    case_sensitive = false
+  }
+
+  password_policy {
+    minimum_length                   = 8
+    require_lowercase                = true
+    require_uppercase                = true
+    require_numbers                  = true
+    require_symbols                  = false
+    temporary_password_validity_days = 7
+  }
+
+  account_recovery_setting {
+    recovery_mechanism {
+      name     = "verified_email"
+      priority = 1
+    }
+  }
+
+  # Email do Cognito gửi (giới hạn 50 email/ngày, đủ cho dev). Đợt 3 có thể chuyển sang SES.
+  email_configuration {
+    email_sending_account = "COGNITO_DEFAULT"
+  }
+
+  verification_message_template {
+    default_email_option = "CONFIRM_WITH_CODE"
+  }
+
+  # Vai trò người dùng chọn lúc đăng ký: "candidate" hoặc "employer".
+  # mutable = false: chỉ ghi được lúc đăng ký, người dùng không tự đổi sau đó.
+  # Lưu ý: custom attribute không sửa hay xóa được sau khi tạo (phải tạo lại cả User Pool).
+  schema {
+    name                     = "role"
+    attribute_data_type      = "String"
+    mutable                  = false
+    required                 = false
+    developer_only_attribute = false
+
+    string_attribute_constraints {
+      min_length = 1
+      max_length = 20
+    }
+  }
+
+  # Môi trường đồ án: cho phép terraform destroy.
+  deletion_protection = "INACTIVE"
+}
+
+resource "aws_cognito_user_group" "role" {
+  for_each = {
+    candidate = "Ung vien tim viec"
+    employer  = "Nha tuyen dung"
+  }
+
+  user_pool_id = aws_cognito_user_pool.main.id
+  name         = each.key
+  description  = each.value
+}
+
+# App client cho frontend (SPA chạy trên trình duyệt): public client, không có secret.
+resource "aws_cognito_user_pool_client" "frontend" {
+  name         = "${var.project_name}-frontend"
+  user_pool_id = aws_cognito_user_pool.main.id
+
+  generate_secret = false
+
+  # SRP: mật khẩu không gửi thẳng qua mạng. Không bật USER_PASSWORD_AUTH.
+  explicit_auth_flows = [
+    "ALLOW_USER_SRP_AUTH",
+    "ALLOW_REFRESH_TOKEN_AUTH",
+  ]
+
+  # Không tiết lộ email đã đăng ký hay chưa khi đăng nhập sai.
+  prevent_user_existence_errors = "ENABLED"
+  enable_token_revocation       = true
+
+  id_token_validity      = 60
+  access_token_validity  = 60
+  refresh_token_validity = 30
+
+  token_validity_units {
+    id_token      = "minutes"
+    access_token  = "minutes"
+    refresh_token = "days"
+  }
+
+  read_attributes  = ["email", "email_verified", "custom:role"]
+  write_attributes = ["email", "custom:role"]
+}
