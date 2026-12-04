@@ -7,6 +7,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 
   # State lưu trên S3 để cả nhóm dùng chung. Bucket được tạo bởi infra/bootstrap.

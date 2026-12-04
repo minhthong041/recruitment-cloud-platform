@@ -76,13 +76,50 @@ terraform destroy
 
 Đánh đổi: Fargate nằm ở subnet public nên mỗi task có public IP và chỉ được bảo vệ bằng Security Group; đổi lại không tốn tiền NAT Gateway.
 
+### Lưu trữ dữ liệu
+
+- **RDS PostgreSQL 16** (`terraform/modules/database/rds.tf`): `db.t4g.micro`, Single-AZ, gp3 20 GB mã hóa, subnet private, không public.
+  Mật khẩu master do RDS tự sinh và lưu ở Secrets Manager (`manage_master_user_password`).
+- **DynamoDB** (`dynamodb.tf`): `notifications` (GSI `unread-index`) và `recommendation-events`, on-demand, TTL `expires_at`.
+  Thiết kế bảng: `docs/db/notification-db.md`, `docs/db/recommendation-db.md`.
+- **S3** (`terraform/modules/storage`): `recruitment-{cv,frontend,media}-<account_id>`, chặn truy cập public, mã hóa SSE-S3.
+- **ECS cluster** (`terraform/modules/compute`): `recruitment-cluster`, hiện chỉ dùng cho task db-init.
+
+Mỗi service dùng một database và user riêng trên cùng instance RDS (database-per-service):
+
+| Service | Database | User | Secret (Secrets Manager) |
+|---|---|---|---|
+| user-service | `user_db` | `user_service` | `recruitment/db/user-service` |
+| job-service | `job_db` | `job_service` | `recruitment/db/job-service` |
+| application-service | `application_db` | `application_service` | `recruitment/db/application-service` |
+
+Secret có các key `username`, `password`, `host`, `port`, `dbname` (điền vào `DB_*` của Django) và `url`
+(`postgresql+asyncpg://...`, điền vào `DATABASE_URL` của application-service). ARN lấy từ output `database.db_secret_arns`.
+
+### Task db-init
+
+RDS ở subnet private nên không chạy `psql` từ máy cá nhân được. Task ECS Fargate `recruitment-db-init` (image `postgres:16-alpine`)
+chạy trong VPC, tạo user, database và đặt mật khẩu theo `terraform/modules/database/db_init.sql.tftpl`. SQL viết để chạy lại không lỗi.
+
+- `terraform apply` tự chạy task (qua `terraform_data.db_init`) lần đầu và khi task definition hoặc mật khẩu đổi,
+  nên máy chạy apply **cần AWS CLI v2** và cùng profile với Terraform (`$env:AWS_PROFILE`).
+  Script chạy bằng PowerShell trên Windows, `/bin/sh` trên macOS/Linux.
+- Apply chờ task dừng (thường 1–2 phút) rồi kiểm tra exit code: task lỗi thì apply báo lỗi kèm lệnh xem log.
+  Xem log khi cần:
+  ```powershell
+  aws logs tail /ecs/recruitment/db-init --since 30m
+  ```
+  Đúng khi có đủ 3 lượt `CREATE ROLE` → `ALTER ROLE` → `GRANT ROLE` → `CREATE DATABASE` → `REVOKE` và không có `ERROR`.
+- Chạy lại thủ công: `terraform apply "-replace=module.database.terraform_data.db_init"`.
+
 ## Việc cần làm (Đợt 1 — thành viên C)
 
 Xem danh sách module dự kiến ở đầu file `terraform/main.tf`.
 
 ## Lưu ý chi phí
 
-- RDS chạy **Single-AZ** cỡ nhỏ khi phát triển; chỉ bật Multi-AZ khi demo.
+- RDS chạy **Single-AZ** cỡ nhỏ khi phát triển; chỉ bật Multi-AZ khi demo. Ước tính khoảng 15 USD/tháng, cộng 4 secret khoảng 1,6 USD/tháng.
+- Stop RDS khi nghỉ vài ngày: AWS tự bật lại sau 7 ngày, nên nghỉ lâu hơn thì `terraform destroy`.
 - NAT Gateway tính phí theo giờ: môi trường dev đặt Fargate ở public subnet (Security Group chỉ nhận traffic từ ALB).
 - Khi không làm việc: đặt `desired_count = 0` cho ECS service và stop RDS.
 - AWS Budget chỉ **cảnh báo**, không tự tắt tài nguyên. Nhận email cảnh báo thì kiểm tra Cost Explorer ngay.

@@ -1,0 +1,13 @@
+-- Chạy bằng psql với user master. Idempotent: chạy lại nhiều lần không lỗi và cập nhật mật khẩu.
+-- \gexec chạy câu lệnh do SELECT sinh ra, chỉ khi điều kiện NOT EXISTS đúng.
+%{ for svc, db in services ~}
+
+SELECT 'CREATE ROLE ${svc}_service LOGIN'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${svc}_service')\gexec
+ALTER ROLE ${svc}_service WITH LOGIN PASSWORD :'${svc}_pw';
+-- PostgreSQL 16: user master phải là thành viên của role mới đặt được làm OWNER của database.
+GRANT ${svc}_service TO CURRENT_USER;
+SELECT 'CREATE DATABASE ${db} OWNER ${svc}_service'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${db}')\gexec
+REVOKE ALL ON DATABASE ${db} FROM PUBLIC;
+%{ endfor ~}

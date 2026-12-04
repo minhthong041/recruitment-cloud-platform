@@ -4,7 +4,7 @@
 #   modules/database     RDS PostgreSQL (Single-AZ khi dev), DynamoDB tables
 #   modules/storage      S3 (frontend, CV/logo), CloudFront
 #   modules/auth         Cognito User Pool + nhóm candidate/employer
-#   modules/compute      ECR, ECS Cluster, Fargate services, ALB, Auto Scaling
+#   modules/compute      ECS Cluster, Fargate services, ALB, Auto Scaling (ECR đang ở file này)
 #   modules/api          API Gateway HTTP API, VPC Link, Cognito JWT Authorizer
 #   modules/messaging    SQS + DLQ, SES, Lambda Notification
 #   modules/monitoring   CloudWatch Log Groups, Dashboard, Alarms
@@ -57,4 +57,27 @@ module "network" {
 
   project_name = var.project_name
   vpc_cidr     = var.vpc_cidr
+}
+
+module "database" {
+  source = "./modules/database"
+
+  project_name          = var.project_name
+  private_subnet_ids    = module.network.private_subnet_ids
+  rds_security_group_id = module.network.rds_security_group_id
+  ecs_cluster_arn       = module.compute.ecs_cluster_arn
+  db_init_subnet_ids    = module.network.public_subnet_ids
+  ecs_security_group_id = module.network.ecs_security_group_id
+}
+
+module "storage" {
+  source = "./modules/storage"
+
+  project_name = var.project_name
+}
+
+module "compute" {
+  source = "./modules/compute"
+
+  project_name = var.project_name
 }
