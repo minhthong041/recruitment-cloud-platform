@@ -15,6 +15,12 @@ resource "aws_cognito_user_pool" "main" {
     case_sensitive = false
   }
 
+  # Đổi email: giữ email cũ cho tới khi người dùng nhập mã xác minh gửi tới email mới.
+  # Không có khối này thì email mới được ghi ngay với email_verified = false.
+  user_attribute_update_settings {
+    attributes_require_verification_before_update = ["email"]
+  }
+
   password_policy {
     minimum_length                   = 8
     require_lowercase                = true

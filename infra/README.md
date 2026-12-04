@@ -119,8 +119,11 @@ xác minh email bằng mã (Cognito tự gửi, tối đa 50 email/ngày).
 
 - **Group** `candidate`, `employer`: vai trò gốc, xuất hiện trong claim `cognito:groups` của ID token.
 - **Thuộc tính `custom:role`**: vai trò người dùng chọn lúc đăng ký, **không sửa được** sau đó.
-  Lambda Post-Confirmation (Đợt 2) đọc thuộc tính này để gán group, chỉ nhận `candidate` hoặc `employer`.
+  Đợt 2: Lambda Pre Sign-up từ chối đăng ký nếu giá trị không phải `candidate`/`employer`
+  (tài khoản sai vai trò sẽ kẹt mãi vì không sửa được); Lambda Post-Confirmation đọc thuộc tính này để gán group.
   Custom attribute không đổi tên hay xóa được: muốn đổi phải tạo lại User Pool (mất toàn bộ tài khoản).
+- **Đổi email**: email cũ giữ nguyên cho tới khi người dùng nhập mã gửi tới email mới
+  (`attributes_require_verification_before_update`), nên claim `email` luôn là email đã xác minh.
 - **App client** `recruitment-frontend`: public client cho SPA (không secret), đăng nhập bằng SRP;
   ID/access token 60 phút, refresh token 30 ngày.
 
