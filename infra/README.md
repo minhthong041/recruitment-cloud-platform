@@ -112,6 +112,34 @@ chạy trong VPC, tạo user, database và đặt mật khẩu theo `terraform/m
   Đúng khi có đủ 3 lượt `CREATE ROLE` → `ALTER ROLE` → `GRANT ROLE` → `CREATE DATABASE` → `REVOKE` và không có `ERROR`.
 - Chạy lại thủ công: `terraform apply "-replace=module.database.terraform_data.db_init"`.
 
+### Xác thực (Cognito)
+
+`terraform/modules/auth`: User Pool `recruitment-users` (gói Lite, miễn phí tới 10.000 MAU), đăng nhập bằng email + mật khẩu,
+xác minh email bằng mã (Cognito tự gửi, tối đa 50 email/ngày).
+
+- **Group** `candidate`, `employer`: vai trò gốc, xuất hiện trong claim `cognito:groups` của ID token.
+- **Thuộc tính `custom:role`**: vai trò người dùng chọn lúc đăng ký, **không sửa được** sau đó.
+  Đợt 2: Lambda Pre Sign-up từ chối đăng ký nếu giá trị không phải `candidate`/`employer`
+  (tài khoản sai vai trò sẽ kẹt mãi vì không sửa được); Lambda Post-Confirmation đọc thuộc tính này để gán group.
+  Custom attribute không đổi tên hay xóa được: muốn đổi phải tạo lại User Pool (mất toàn bộ tài khoản).
+- **Đổi email**: email cũ giữ nguyên cho tới khi người dùng nhập mã gửi tới email mới
+  (`attributes_require_verification_before_update`), nên claim `email` luôn là email đã xác minh.
+- **App client** `recruitment-frontend`: public client cho SPA (không secret), đăng nhập bằng SRP;
+  ID/access token 60 phút, refresh token 30 ngày.
+
+Giá trị cho frontend và JWT Authorizer:
+
+```powershell
+terraform output auth
+```
+
+| Output | Dùng cho |
+|---|---|
+| `user_pool_id` | `VITE_COGNITO_USER_POOL_ID` |
+| `app_client_id` | `VITE_COGNITO_CLIENT_ID`, `aud` của JWT Authorizer |
+| `issuer_url` | `issuer` của JWT Authorizer (Đợt 2) |
+| `region` | `VITE_AWS_REGION` |
+
 ## Việc cần làm (Đợt 1 — thành viên C)
 
 Xem danh sách module dự kiến ở đầu file `terraform/main.tf`.

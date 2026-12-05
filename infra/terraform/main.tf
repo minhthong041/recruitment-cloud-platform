@@ -81,3 +81,9 @@ module "compute" {
 
   project_name = var.project_name
 }
+
+module "auth" {
+  source = "./modules/auth"
+
+  project_name = var.project_name
+}
