@@ -8,6 +8,11 @@ variable "github_repository" {
   type        = string
 }
 
+variable "github_oidc_sub_prefix" {
+  description = "Tiền tố claim sub của token OIDC: repo:<owner>@<owner_id>/<repo>@<repo_id> khi bật immutable subject, repo:<owner>/<repo> nếu không"
+  type        = string
+}
+
 variable "github_environment" {
   description = "GitHub Environment mà job deploy khai báo (environment: ...); chỉ job thuộc environment này được assume role"
   type        = string

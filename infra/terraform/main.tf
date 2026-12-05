@@ -115,6 +115,7 @@ module "cicd" {
 
   project_name             = var.project_name
   github_repository        = var.github_repository
+  github_oidc_sub_prefix   = var.github_oidc_sub_prefix
   ecr_repository_arns      = [for repo in aws_ecr_repository.service : repo.arn]
   ecs_cluster_arn          = module.compute.ecs_cluster_arn
   ecs_service_arns         = values(module.compute.ecs_service_arns)

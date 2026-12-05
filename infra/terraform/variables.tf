@@ -49,3 +49,12 @@ variable "github_repository" {
   type        = string
   default     = "minhthong041/recruitment-cloud-platform"
 }
+
+variable "github_oidc_sub_prefix" {
+  description = <<-EOT
+    Tiền tố claim "sub" trong token OIDC của repo. Repo bật immutable subject nên có kèm ID owner/repo.
+    Lấy bằng: gh api repos/<owner>/<repo>/actions/oidc/customization/sub --jq .sub_claim_prefix
+  EOT
+  type        = string
+  default     = "repo:minhthong041@167119636/recruitment-cloud-platform@1465330234"
+}
