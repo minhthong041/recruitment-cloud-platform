@@ -7,3 +7,6 @@ budget_alert_emails = [
   "thanh-vien-b@example.com",
   "thanh-vien-c@example.com",
 ]
+
+# Số task mỗi ECS service (0–2). Đặt 0 khi nghỉ để không tính tiền task; ALB vẫn tính phí.
+service_desired_count = 1
