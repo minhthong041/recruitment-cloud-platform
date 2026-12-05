@@ -43,3 +43,8 @@ output "db_init_task_definition_arn" {
   description = "Task definition db-init, chạy lại thủ công bằng aws ecs run-task nếu cần"
   value       = aws_ecs_task_definition.db_init.arn
 }
+
+output "rds_instance_arn" {
+  description = "ARN của RDS instance, để workflow deploy kiểm tra trạng thái trước khi migrate"
+  value       = aws_db_instance.postgres.arn
+}

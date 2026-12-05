@@ -48,3 +48,8 @@ variable "log_group_arns" {
   description = "Log group của service, để workflow in log task migrate"
   type        = list(string)
 }
+
+variable "rds_instance_arn" {
+  description = "RDS instance mà workflow kiểm tra trạng thái trước khi chạy migrate"
+  type        = string
+}

@@ -3,6 +3,7 @@
 #
 # Cấu hình ở GitHub -> Settings -> Environments -> aws (chỉ nhánh main được deploy):
 #   Variables: AWS_REGION, AWS_DEPLOY_ROLE_ARN (role GitHub OIDC, `terraform output cicd`), ECS_CLUSTER
+#   Tùy chọn: RDS_INSTANCE_ID (mặc định recruitment-postgres)
 # Tên ECR repository và ECS service quy ước trùng tên thư mục service.
 name: Deploy - ECS Fargate
 
@@ -88,6 +89,20 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+
+      # Migrate cần RDS. RDS đang stop thì task migrate chỉ báo timeout kết nối, khó đoán: dừng sớm với thông báo rõ.
+      - name: Kiểm tra RDS đang chạy
+        if: matrix.service != 'recommendation-service'
+        env:
+          DB_INSTANCE: ${{ vars.RDS_INSTANCE_ID || 'recruitment-postgres' }}
+        run: |
+          status=$(aws rds describe-db-instances --db-instance-identifier "$DB_INSTANCE" \
+            --query 'DBInstances[0].DBInstanceStatus' --output text)
+          echo "RDS $DB_INSTANCE: $status"
+          if [ "$status" != "available" ]; then
+            echo "::error::RDS $DB_INSTANCE đang '$status', chưa migrate được. Bật RDS (aws rds start-db-instance --db-instance-identifier $DB_INSTANCE), chờ 'available' rồi bấm Re-run failed jobs."
+            exit 1
+          fi
 
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2

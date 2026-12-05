@@ -154,4 +154,5 @@ module "cicd" {
   task_definition_families = values(module.compute.task_definition_families)
   pass_role_arns           = concat([module.compute.execution_role_arn], values(module.compute.task_role_arns))
   log_group_arns           = values(module.compute.log_group_arns)
+  rds_instance_arn         = module.database.rds_instance_arn
 }

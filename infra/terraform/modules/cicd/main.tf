@@ -109,6 +109,13 @@ data "aws_iam_policy_document" "deploy_ecs" {
     }
   }
 
+  # Bước đầu job deploy: RDS đang stop thì dừng sớm với thông báo rõ, thay vì để task migrate timeout.
+  statement {
+    sid       = "CheckRdsStatus"
+    actions   = ["rds:DescribeDBInstances"]
+    resources = [var.rds_instance_arn]
+  }
+
   statement {
     sid       = "ReadMigrateLogs"
     actions   = ["logs:GetLogEvents"]

@@ -242,7 +242,7 @@ Workflow đăng nhập AWS bằng **GitHub OIDC** (`terraform/modules/cicd`), kh
   ```
   Sai giá trị này thì workflow báo `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 - Quyền tối thiểu: push 4 repository ECR, đăng ký task definition, chạy task migrate trên `recruitment-cluster`,
-  cập nhật 4 service, `iam:PassRole` cho execution/task role của service, đọc log của service.
+  cập nhật 4 service, `iam:PassRole` cho execution/task role của service, đọc log của service, xem trạng thái RDS.
 - Variables của Environment `aws`: `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN` (`terraform output cicd`), `ECS_CLUSTER`.
 
 Lưu ý:
@@ -250,7 +250,11 @@ Lưu ý:
 - ECS service có `ignore_changes = [task_definition]`: `terraform apply` không kéo service về revision `:latest` của Terraform.
   Đổi cấu hình task definition bằng Terraform (biến môi trường, secret, CPU) sẽ **chỉ có hiệu lực ở lần deploy kế tiếp**;
   muốn áp dụng ngay thì chạy workflow bằng tay.
-- RDS phải đang chạy khi deploy (task migrate cần kết nối DB). Nếu đã stop RDS, bật lại trước khi merge.
+- RDS phải đang chạy khi deploy (task migrate cần kết nối DB). Bước đầu của job `deploy` kiểm tra trạng thái RDS;
+  nếu đang stop thì dừng ngay với thông báo rõ ràng: bật RDS (`aws rds start-db-instance --db-instance-identifier recruitment-postgres`),
+  chờ `available` rồi bấm **Re-run failed jobs**.
+- Migration chỉ được mở rộng schema (xem `CONTRIBUTING.md`): migrate chạy trước khi thay task, nên code cũ chạy trên schema mới.
+- Khi `service_desired_count = 0`, workflow vẫn migrate, đăng ký revision mới và `update-service`; lần bật task sau chạy đúng image mới.
 - Rollback: `workflow_dispatch` luôn chạy trên đầu nhánh `main` (Environment `aws` chỉ cho `main`), nên không chọn được commit cũ.
   Thay vào đó, mở lần chạy cũ trong tab Actions và bấm **Re-run all jobs** (chạy lại đúng commit đó), hoặc trỏ service về revision trước:
   `aws ecs update-service --cluster recruitment-cluster --service <tên>-service --task-definition recruitment-<tên>-service:<revision>`.
