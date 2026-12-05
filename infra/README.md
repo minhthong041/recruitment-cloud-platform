@@ -83,7 +83,7 @@ terraform destroy
 - **DynamoDB** (`dynamodb.tf`): `notifications` (GSI `unread-index`) và `recommendation-events`, on-demand, TTL `expires_at`.
   Thiết kế bảng: `docs/db/notification-db.md`, `docs/db/recommendation-db.md`.
 - **S3** (`terraform/modules/storage`): `recruitment-{cv,frontend,media}-<account_id>`, chặn truy cập public, mã hóa SSE-S3.
-- **ECS cluster** (`terraform/modules/compute`): `recruitment-cluster`, hiện chỉ dùng cho task db-init.
+- **ECS cluster** (`terraform/modules/compute`): `recruitment-cluster`, chạy 4 service (xem [Chạy service](#chạy-service-ecs-alb-api-gateway)) và task db-init.
 
 Mỗi service dùng một database và user riêng trên cùng instance RDS (database-per-service):
 
@@ -140,6 +140,83 @@ terraform output auth
 | `issuer_url` | `issuer` của JWT Authorizer (Đợt 2) |
 | `region` | `VITE_AWS_REGION` |
 
+### Chạy service (ECS, ALB, API Gateway)
+
+Đường đi của request:
+
+```text
+Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Fargate task :8000
+```
+
+- **API Gateway** (`terraform/modules/api`): `recruitment-api`, stage `$default` tự deploy, giới hạn 20 request/giây (đỉnh 50),
+  access log ở `/aws/apigateway/recruitment-api`. Mỗi service có 2 route `ANY /api/<tên>` và `ANY /api/<tên>/{proxy+}`;
+  đường dẫn khác bị API Gateway trả 404. Đường dẫn được giữ nguyên khi chuyển tới service.
+- **ALB internal** (`terraform/modules/compute/alb.tf`): ở subnet private, chỉ nhận request từ VPC Link,
+  chia theo đường dẫn tới target group của từng service. Health check `GET /api/<tên>/health` phải trả 200.
+- **ECS service** (`services.tf`): mỗi service 1 task 0,25 vCPU / 0,5 GB trên **Fargate Spot**, image `<repo>:latest`,
+  log ở `/ecs/recruitment/<service>`, deploy lỗi thì tự quay về bản trước (circuit breaker).
+
+| Service | Đường dẫn | Biến môi trường | Từ Secrets Manager |
+|---|---|---|---|
+| user-service | `/api/users` | `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS=*`, `DB_PORT` | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DJANGO_SECRET_KEY` |
+| job-service | `/api/jobs` | như user-service | như user-service |
+| application-service | `/api/applications` | `AWS_REGION` | `DATABASE_URL` (key `url`) |
+| recommendation-service | `/api/recommendations` | `AWS_REGION`, `EVENTS_TABLE_NAME` | Không |
+
+`DJANGO_SECRET_KEY` do Terraform sinh ngẫu nhiên, lưu ở `recruitment/app/<service>/django-secret-key`.
+Quyền: execution role `recruitment-ecs-execution` chỉ đọc các secret trên; mỗi service có task role riêng
+`recruitment-<tên>-task` (hiện chỉ recommendation có quyền trên bảng `recommendation-events`).
+
+URL của API (điền vào `VITE_API_BASE_URL` của frontend):
+
+```powershell
+(terraform output -json api | ConvertFrom-Json).api_endpoint
+```
+
+Kiểm tra cả 4 service, mỗi dòng phải ra `200`:
+
+```powershell
+$api = (terraform output -json api | ConvertFrom-Json).api_endpoint
+foreach ($p in "users","jobs","applications","recommendations") { curl.exe -s -o NUL -w "$p : %{http_code}`n" "$api/api/$p/health" }
+```
+
+**Đẩy image lên ECR** (cần trước lần apply đầu tiên; sau này workflow deploy làm việc này):
+
+```powershell
+$registry = (aws sts get-caller-identity --query Account --output text) + ".dkr.ecr.ap-southeast-1.amazonaws.com"
+$pw = aws ecr get-login-password --region ap-southeast-1
+docker login --username AWS --password $pw $registry     # không pipe vào --password-stdin trong PowerShell 5.1: lỗi 400
+foreach ($s in "user-service","job-service","application-service","recommendation-service") {
+  docker build --platform linux/amd64 --provenance=false -t "$registry/${s}:latest" "../../services/$s"
+  docker push "$registry/${s}:latest"
+}
+```
+
+ECS không tự chạy image mới khi tag `latest` đổi. Sau khi push, cho service kéo lại image:
+
+```powershell
+aws ecs update-service --cluster recruitment-cluster --service user-service --force-new-deployment
+```
+
+**Tắt/bật task** (biến `service_desired_count`, mặc định 1):
+
+```powershell
+terraform apply "-var=service_desired_count=0"   # khi nghỉ: API trả 503
+terraform apply                                   # làm việc tiếp: về 1 task mỗi service
+```
+
+Muốn giữ 0 lâu dài thì đặt `service_desired_count = 0` trong `terraform.tfvars`, để `terraform apply` sau không bật lại.
+
+Khi service không lên (`runningCount = 0` hoặc target `unhealthy`):
+
+```powershell
+aws ecs describe-services --cluster recruitment-cluster --services user-service --query "services[0].events[:5].message"
+aws logs tail /ecs/recruitment/user-service --since 15m
+aws logs tail /aws/apigateway/recruitment-api --since 15m   # integrationError cho biết lỗi ở VPC Link hay ALB
+```
+
+Đợt 2 bổ sung: Cognito JWT Authorizer trên route, ghi claims vào header, chặn `/api/users/internal`, ECS Service Connect.
+
 ## Việc cần làm (Đợt 1 — thành viên C)
 
 Xem danh sách module dự kiến ở đầu file `terraform/main.tf`.
@@ -149,6 +226,9 @@ Xem danh sách module dự kiến ở đầu file `terraform/main.tf`.
 - RDS chạy **Single-AZ** cỡ nhỏ khi phát triển; chỉ bật Multi-AZ khi demo. Ước tính khoảng 15 USD/tháng, cộng 4 secret khoảng 1,6 USD/tháng.
 - Stop RDS khi nghỉ vài ngày: AWS tự bật lại sau 7 ngày, nên nghỉ lâu hơn thì `terraform destroy`.
 - NAT Gateway tính phí theo giờ: môi trường dev đặt Fargate ở public subnet (Security Group chỉ nhận traffic từ ALB).
-- Khi không làm việc: đặt `desired_count = 0` cho ECS service và stop RDS.
+- Phần chạy service (nếu bật cả tháng): ALB khoảng 20 USD, 4 task Fargate Spot khoảng 14 USD, 4 public IPv4 khoảng 15 USD,
+  2 secret Django khoảng 0,8 USD. API Gateway HTTP API khoảng 1 USD mỗi triệu request, VPC Link không tính phí.
+- Khi không làm việc: `terraform apply "-var=service_desired_count=0"` và stop RDS. ALB vẫn tính phí theo giờ;
+  nghỉ nhiều ngày thì `terraform destroy`.
 - AWS Budget chỉ **cảnh báo**, không tự tắt tài nguyên. Nhận email cảnh báo thì kiểm tra Cost Explorer ngay.
 - Email nhận cảnh báo của Budget không cần xác nhận, nhưng nên kiểm tra thư mục spam lần đầu.

@@ -22,3 +22,13 @@ output "auth" {
   description = "ID của Cognito, điền vào VITE_COGNITO_* và JWT Authorizer"
   value       = module.auth
 }
+
+output "compute" {
+  description = "ECS cluster, service, ALB internal và log group (module compute)"
+  value       = module.compute
+}
+
+output "api" {
+  description = "API Gateway HTTP API: URL gốc, VPC Link, log group truy cập"
+  value       = module.api
+}

@@ -37,3 +37,9 @@ variable "vpc_cidr" {
   type        = string
   default     = "10.0.0.0/16"
 }
+
+variable "service_desired_count" {
+  description = "Số task mỗi ECS service; đặt 0 khi không làm việc để tiết kiệm (ALB vẫn tính phí)"
+  type        = number
+  default     = 1
+}
