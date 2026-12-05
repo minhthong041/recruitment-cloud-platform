@@ -1,9 +1,23 @@
+import "@mantine/core/styles.css";
+import "@mantine/notifications/styles.css";
+import { MantineProvider } from "@mantine/core";
+import { Notifications } from "@mantine/notifications";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App.jsx";
+import { RouterProvider } from "react-router/dom";
+import { AuthProvider } from "./auth/AuthProvider.jsx";
+import { createAppRouter } from "./router.jsx";
+import { theme } from "./theme.js";
+
+const router = createAppRouter();
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <App />
+    <MantineProvider theme={theme}>
+      <Notifications position="top-right" />
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </MantineProvider>
   </StrictMode>,
 );

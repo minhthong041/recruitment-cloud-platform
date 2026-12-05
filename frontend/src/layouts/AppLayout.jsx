@@ -1,0 +1,169 @@
+import {
+  ActionIcon,
+  AppShell,
+  Avatar,
+  Burger,
+  Button,
+  Container,
+  Drawer,
+  Group,
+  Indicator,
+  Menu,
+  NavLink,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
+import { useDisclosure } from "@mantine/hooks";
+import { IconBell, IconBriefcase2, IconLogout } from "@tabler/icons-react";
+import { Link, Outlet, useLocation } from "react-router";
+import { useAuth } from "../auth/AuthProvider.jsx";
+import { ROLE_LABELS, ROLES } from "../auth/mode.js";
+
+const PUBLIC_LINKS = [{ to: "/", label: "Việc làm", end: true }];
+
+const ROLE_LINKS = {
+  [ROLES.CANDIDATE]: [
+    { to: "/candidate/profile", label: "Hồ sơ của tôi" },
+    { to: "/candidate/applications", label: "Việc đã nộp" },
+    { to: "/candidate/recommendations", label: "Gợi ý cho tôi" },
+  ],
+  [ROLES.EMPLOYER]: [
+    { to: "/employer/company", label: "Công ty" },
+    { to: "/employer/jobs", label: "Tin tuyển dụng" },
+    { to: "/employer/applications", label: "Hồ sơ nhận được" },
+  ],
+};
+
+function useMenuLinks() {
+  const { role } = useAuth();
+  return [...PUBLIC_LINKS, ...(ROLE_LINKS[role] ?? [])];
+}
+
+/** Mục menu đang mở: khớp đúng đường dẫn (end) hoặc là tiền tố, ví dụ /employer/jobs/new thuộc "Tin tuyển dụng". */
+function isActive(pathname, { to, end }) {
+  if (end) return pathname === to;
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
+
+function DesktopNav() {
+  const links = useMenuLinks();
+  const { pathname } = useLocation();
+  return (
+    <Group gap={4} visibleFrom="sm">
+      {links.map((link) => (
+        <Button
+          key={link.to}
+          component={Link}
+          to={link.to}
+          variant={isActive(pathname, link) ? "light" : "subtle"}
+          size="sm"
+        >
+          {link.label}
+        </Button>
+      ))}
+    </Group>
+  );
+}
+
+function MobileNav({ opened, onClose }) {
+  const links = useMenuLinks();
+  const { pathname } = useLocation();
+  return (
+    <Drawer opened={opened} onClose={onClose} title="Menu" size="xs" hiddenFrom="sm">
+      <Stack gap={4}>
+        {links.map((link) => (
+          <NavLink
+            key={link.to}
+            component={Link}
+            to={link.to}
+            label={link.label}
+            active={isActive(pathname, link)}
+            onClick={onClose}
+          />
+        ))}
+      </Stack>
+    </Drawer>
+  );
+}
+
+function AccountArea() {
+  const { isAuthenticated, user, role, logout } = useAuth();
+
+  if (!isAuthenticated) {
+    return (
+      <Group gap="xs">
+        <Button component={Link} to="/login" variant="default" size="sm">
+          Đăng nhập
+        </Button>
+        <Button component={Link} to="/register" size="sm" visibleFrom="xs">
+          Đăng ký
+        </Button>
+      </Group>
+    );
+  }
+
+  return (
+    <Group gap="sm">
+      {/* TODO (Đợt 2): lấy số chưa đọc từ GET /api/notifications/unread-count */}
+      <Indicator label={0} size={16} disabled>
+        <ActionIcon component={Link} to="/notifications" variant="subtle" size="lg" aria-label="Thông báo">
+          <IconBell size={20} stroke={1.5} />
+        </ActionIcon>
+      </Indicator>
+      <Menu position="bottom-end" withArrow>
+        <Menu.Target>
+          <UnstyledButton aria-label="Tài khoản">
+            <Avatar color="indigo" radius="xl" size="md">
+              {(user.name ?? user.email ?? "?").charAt(0).toUpperCase()}
+            </Avatar>
+          </UnstyledButton>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Label>
+            <Text size="sm" fw={500}>{user.name ?? user.email}</Text>
+            <Text size="xs" c="dimmed">{ROLE_LABELS[role] ?? role}</Text>
+          </Menu.Label>
+          <Menu.Item leftSection={<IconLogout size={16} />} onClick={logout}>
+            Đăng xuất
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+    </Group>
+  );
+}
+
+/** Khung chung của mọi trang: header (logo, menu theo vai trò, chuông, tài khoản) và phần thân. */
+export function AppLayout() {
+  const [opened, { toggle, close }] = useDisclosure(false);
+
+  return (
+    <AppShell header={{ height: 60 }} padding="md" bg="gray.0">
+      <AppShell.Header>
+        <Container h="100%">
+          <Group h="100%" justify="space-between" wrap="nowrap">
+            <Group gap="md" wrap="nowrap">
+              <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label="Mở menu" />
+              <Group component={Link} to="/" gap={6} wrap="nowrap" style={{ textDecoration: "none" }}>
+                <IconBriefcase2 size={24} color="var(--mantine-color-indigo-6)" />
+                <Text fw={700} c="indigo.7">
+                  Recruitment Cloud
+                </Text>
+              </Group>
+              <DesktopNav />
+            </Group>
+            <AccountArea />
+          </Group>
+        </Container>
+      </AppShell.Header>
+
+      <MobileNav opened={opened} onClose={close} />
+
+      <AppShell.Main>
+        <Container py="md">
+          <Outlet />
+        </Container>
+      </AppShell.Main>
+    </AppShell>
+  );
+}

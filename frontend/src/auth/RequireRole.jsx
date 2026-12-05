@@ -1,8 +1,11 @@
-import { Text } from "@mantine/core";
 import { Navigate, Outlet, useLocation } from "react-router";
+import ForbiddenPage from "../pages/ForbiddenPage.jsx";
 import { useAuth } from "./AuthProvider.jsx";
 
-/** Chặn nhóm route theo vai trò: khách về /login (nhớ trang định vào), sai vai trò thì báo không có quyền. */
+/**
+ * Chặn nhóm route: khách về /login (nhớ trang định vào), sai vai trò thì báo không có quyền.
+ * Không truyền `role` thì chỉ cần đã đăng nhập (vai trò nào cũng được).
+ */
 export function RequireRole({ role }) {
   const { isAuthenticated, role: currentRole } = useAuth();
   const location = useLocation();
@@ -10,8 +13,8 @@ export function RequireRole({ role }) {
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
-  if (currentRole !== role) {
-    return <Text>Bạn không có quyền xem trang này.</Text>;
+  if (role && currentRole !== role) {
+    return <ForbiddenPage />;
   }
   return <Outlet />;
 }
