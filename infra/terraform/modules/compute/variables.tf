@@ -2,3 +2,64 @@ variable "project_name" {
   description = "Tiền tố đặt tên cho mọi tài nguyên"
   type        = string
 }
+
+variable "vpc_id" {
+  description = "VPC chứa ALB và target group"
+  type        = string
+}
+
+variable "private_subnet_ids" {
+  description = "Subnet private cho ALB internal"
+  type        = list(string)
+}
+
+variable "public_subnet_ids" {
+  description = "Subnet public cho Fargate task (có public IP, không cần NAT Gateway)"
+  type        = list(string)
+}
+
+variable "alb_security_group_id" {
+  description = "SG của ALB: nhận 80 từ VPC Link, ra ECS:8000"
+  type        = string
+}
+
+variable "ecs_security_group_id" {
+  description = "SG của ECS: nhận 8000 từ ALB, ra RDS:5432 và HTTPS"
+  type        = string
+}
+
+variable "ecr_repository_urls" {
+  description = "URL ECR theo tên service (user-service, job-service, ...)"
+  type        = map(string)
+}
+
+variable "db_secret_arns" {
+  description = "ARN secret PostgreSQL theo service (user, job, application) từ module database"
+  type        = map(string)
+}
+
+variable "db_port" {
+  description = "Cổng PostgreSQL"
+  type        = number
+}
+
+variable "events_table_name" {
+  description = "Tên bảng DynamoDB recommendation-events"
+  type        = string
+}
+
+variable "events_table_arn" {
+  description = "ARN bảng DynamoDB recommendation-events, cấp quyền cho task role của recommendation-service"
+  type        = string
+}
+
+variable "desired_count" {
+  description = "Số task mỗi service. Đặt 0 khi không làm việc để không tốn tiền Fargate (ALB vẫn tính phí)"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.desired_count >= 0 && var.desired_count <= 2
+    error_message = "desired_count phải từ 0 đến 2 để giữ chi phí thấp."
+  }
+}

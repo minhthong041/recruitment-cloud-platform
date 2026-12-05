@@ -79,7 +79,18 @@ module "storage" {
 module "compute" {
   source = "./modules/compute"
 
-  project_name = var.project_name
+  project_name          = var.project_name
+  vpc_id                = module.network.vpc_id
+  private_subnet_ids    = module.network.private_subnet_ids
+  public_subnet_ids     = module.network.public_subnet_ids
+  alb_security_group_id = module.network.alb_security_group_id
+  ecs_security_group_id = module.network.ecs_security_group_id
+  ecr_repository_urls   = { for name, repo in aws_ecr_repository.service : name => repo.repository_url }
+  db_secret_arns        = module.database.db_secret_arns
+  db_port               = module.database.rds_port
+  events_table_name     = module.database.dynamodb_table_names.recommendation_events
+  events_table_arn      = module.database.dynamodb_table_arns.recommendation_events
+  desired_count         = var.service_desired_count
 }
 
 module "auth" {
