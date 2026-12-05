@@ -146,7 +146,8 @@ Application Service quản lý schema bằng **Alembic** (async, driver asyncpg)
 ## CI/CD
 
 - `ci.yml`: chạy lint (ruff), test, build frontend và build Docker image cho mọi Pull Request.
-- `deploy-ecs.yml`, `deploy-lambda.yml`, `deploy-frontend.yml`: deploy lên AWS qua GitHub OIDC. Hiện chỉ chạy thủ công; bật tự động khi hạ tầng Đợt 1 hoàn tất. Cần khai báo các biến ghi ở đầu mỗi file.
+- `deploy-ecs.yml`: tự chạy khi merge vào `main` có thay đổi trong thư mục service: build image (tag commit SHA) → push ECR → migrate database trên RDS → cập nhật ECS service. Chi tiết: [infra/README.md](infra/README.md#deploy-tự-động-github-actions).
+- `deploy-lambda.yml`, `deploy-frontend.yml`: deploy lên AWS qua GitHub OIDC, hiện chỉ chạy thủ công; bật tự động khi Lambda và CloudFront được dựng. Cần khai báo các biến ghi ở đầu mỗi file.
 
 ## Thành viên
 

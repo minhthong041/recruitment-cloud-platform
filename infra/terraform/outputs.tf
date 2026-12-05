@@ -32,3 +32,8 @@ output "api" {
   description = "API Gateway HTTP API: URL gốc, VPC Link, log group truy cập"
   value       = module.api
 }
+
+output "cicd" {
+  description = "IAM role cho GitHub Actions (OIDC), điền vào Variable AWS_DEPLOY_ROLE_ARN"
+  value       = module.cicd
+}

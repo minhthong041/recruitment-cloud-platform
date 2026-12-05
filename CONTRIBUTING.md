@@ -61,4 +61,7 @@ docs(openapi): cập nhật spec user-service
 - **Không commit bí mật:** `.env`, `terraform.tfvars`, access key. Dùng `.env.example` để mô tả biến cần có.
 - **Mỗi service một database:** không truy vấn trực tiếp database của service khác; gọi qua API hoặc sự kiện SQS.
 - **Health check:** mọi service phải có `GET /api/<service>/health` (ALB dùng để kiểm tra).
+- **Migration chỉ mở rộng schema:** workflow deploy chạy migrate *trước* khi thay task, nên code cũ luôn chạy trên schema mới
+  một lúc (và lâu dài nếu deploy bị rollback). Mỗi migration chỉ thêm bảng, thêm cột nullable hoặc có default, thêm index.
+  Xóa/đổi tên cột hoặc đổi kiểu tách làm 2 lần deploy: lần 1 code thôi dùng cột cũ, lần 2 mới xóa cột.
 - **Code style:** Python dùng `ruff` (cấu hình ở `ruff.toml`); chạy `ruff check .` trước khi push.

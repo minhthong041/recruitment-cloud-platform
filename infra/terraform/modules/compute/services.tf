@@ -141,6 +141,12 @@ resource "aws_ecs_service" "service" {
 
   propagate_tags = "SERVICE"
 
+  # Workflow deploy-ecs.yml đăng ký revision mới (image tag = commit SHA) và trỏ service sang đó.
+  # Bỏ qua để `terraform apply` không kéo service về revision image :latest của Terraform.
+  lifecycle {
+    ignore_changes = [task_definition]
+  }
+
   depends_on = [
     aws_lb_listener_rule.service,
     aws_ecs_cluster_capacity_providers.main,

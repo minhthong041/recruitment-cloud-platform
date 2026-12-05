@@ -39,6 +39,7 @@ Con người đọc [README.md](README.md) và [CONTRIBUTING.md](CONTRIBUTING.md
 
 - **Python 3.12**, lint/format bằng `ruff` (cấu hình ở `ruff.toml`). Chạy `ruff check .` và `ruff format .` trước khi kết thúc.
 - **Django:** mỗi service có một app nghiệp vụ (`users`, `jobs`); thay đổi model phải kèm migration (`python manage.py makemigrations`). CI kiểm tra migration bị thiếu.
+- **Migration (Django và Alembic) chỉ mở rộng schema:** thêm bảng, cột nullable/có default, index. Không xóa/đổi tên cột trong cùng lần deploy với code mới; lý do xem `CONTRIBUTING.md`.
 - **FastAPI:** router đặt trong `app/routers/`, cấu hình trong `app/config.py`, truy cập DB qua `app/db.py` (application) hoặc `app/dynamodb.py` (recommendation). Dùng `async` cho I/O.
 - **Lambda:** code trong `services/notification-service/src/`; handler SQS phải trả `batchItemFailures` và xử lý idempotent.
 - **Frontend:** gọi API qua `src/api/client.js`; trang ứng viên ở `src/pages/candidate`, nhà tuyển dụng ở `src/pages/employer`.

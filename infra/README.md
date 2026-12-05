@@ -153,8 +153,10 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
   đường dẫn khác bị API Gateway trả 404. Đường dẫn được giữ nguyên khi chuyển tới service.
 - **ALB internal** (`terraform/modules/compute/alb.tf`): ở subnet private, chỉ nhận request từ VPC Link,
   chia theo đường dẫn tới target group của từng service. Health check `GET /api/<tên>/health` phải trả 200.
-- **ECS service** (`services.tf`): mỗi service 1 task 0,25 vCPU / 0,5 GB trên **Fargate Spot**, image `<repo>:latest`,
+- **ECS service** (`services.tf`): mỗi service 1 task 0,25 vCPU / 0,5 GB trên **Fargate Spot**,
   log ở `/ecs/recruitment/<service>`, deploy lỗi thì tự quay về bản trước (circuit breaker).
+  Terraform tạo revision đầu tiên với image `<repo>:latest`; sau đó workflow deploy đăng ký revision mới với image tag là commit SHA
+  (xem [Deploy tự động](#deploy-tự-động-github-actions)).
 
 | Service | Đường dẫn | Biến môi trường | Từ Secrets Manager |
 |---|---|---|---|
@@ -180,7 +182,7 @@ $api = (terraform output -json api | ConvertFrom-Json).api_endpoint
 foreach ($p in "users","jobs","applications","recommendations") { curl.exe -s -o NUL -w "$p : %{http_code}`n" "$api/api/$p/health" }
 ```
 
-**Đẩy image lên ECR** (cần trước lần apply đầu tiên; sau này workflow deploy làm việc này):
+**Đẩy image lên ECR thủ công** (chỉ cần trước lần apply đầu tiên, khi service chưa có image nào; sau đó dùng workflow deploy):
 
 ```powershell
 $registry = (aws sts get-caller-identity --query Account --output text) + ".dkr.ecr.ap-southeast-1.amazonaws.com"
@@ -190,12 +192,6 @@ foreach ($s in "user-service","job-service","application-service","recommendatio
   docker build --platform linux/amd64 --provenance=false -t "$registry/${s}:latest" "../../services/$s"
   docker push "$registry/${s}:latest"
 }
-```
-
-ECS không tự chạy image mới khi tag `latest` đổi. Sau khi push, cho service kéo lại image:
-
-```powershell
-aws ecs update-service --cluster recruitment-cluster --service user-service --force-new-deployment
 ```
 
 **Tắt/bật task** (biến `service_desired_count`, mặc định 1):
@@ -216,6 +212,54 @@ aws logs tail /aws/apigateway/recruitment-api --since 15m   # integrationError c
 ```
 
 Đợt 2 bổ sung: Cognito JWT Authorizer trên route, ghi claims vào header, chặn `/api/users/internal`, ECS Service Connect.
+
+### Deploy tự động (GitHub Actions)
+
+Workflow `.github/workflows/deploy-ecs.yml` tự chạy khi merge vào `main` có thay đổi trong `services/<tên>-service/`
+(chỉ deploy service có thay đổi; sửa chính workflow thì deploy cả 4). Chạy tay:
+
+```powershell
+gh workflow run deploy-ecs.yml -f service=all      # hoặc -f service=job-service
+```
+
+Mỗi service đi qua các bước:
+
+1. Build image, push lên ECR với 2 tag: commit SHA và `latest`.
+2. Lấy revision mới nhất của task definition (`recruitment-<tên>-service`), chỉ thay image sang tag SHA, đăng ký revision mới.
+3. **Migrate database**: chạy một task Fargate bằng chính image mới, cùng subnet/SG với service, ghi đè lệnh
+   (`python manage.py migrate --noinput` cho user/job, `alembic upgrade head` cho application; recommendation bỏ qua).
+   Log migrate in ra trong workflow; exit code khác 0 thì dừng, không deploy.
+4. Cập nhật service sang revision mới, chờ ổn định, rồi kiểm tra service đang chạy đúng revision đó (không bị circuit breaker rollback).
+
+Workflow đăng nhập AWS bằng **GitHub OIDC** (`terraform/modules/cicd`), không có access key nào lưu trên GitHub:
+
+- Role `recruitment-github-deploy` chỉ cho job thuộc GitHub Environment `aws` của repo này assume.
+  Environment `aws` chỉ cho nhánh `main` chạy (Settings → Environments → aws → Deployment branches).
+- Repo bật *immutable subject* nên claim `sub` có kèm ID owner/repo, ví dụ
+  `repo:<owner>@<owner_id>/<repo>@<repo_id>:environment:aws`. Biến `github_oidc_sub_prefix` phải khớp; lấy giá trị bằng:
+  ```powershell
+  gh api repos/minhthong041/recruitment-cloud-platform/actions/oidc/customization/sub --jq .sub_claim_prefix
+  ```
+  Sai giá trị này thì workflow báo `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
+- Quyền tối thiểu: push 4 repository ECR, đăng ký task definition, chạy task migrate trên `recruitment-cluster`,
+  cập nhật 4 service, `iam:PassRole` cho execution/task role của service, đọc log của service, xem trạng thái RDS.
+- Variables của Environment `aws`: `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN` (`terraform output cicd`), `ECS_CLUSTER`.
+
+Lưu ý:
+
+- ECS service có `ignore_changes = [task_definition]`: `terraform apply` không kéo service về revision `:latest` của Terraform.
+  Đổi cấu hình task definition bằng Terraform (biến môi trường, secret, CPU) sẽ **chỉ có hiệu lực ở lần deploy kế tiếp**;
+  muốn áp dụng ngay thì chạy workflow bằng tay.
+- RDS phải đang chạy khi deploy (task migrate cần kết nối DB). Bước đầu của job `deploy` kiểm tra trạng thái RDS;
+  nếu đang stop thì dừng ngay với thông báo rõ ràng: bật RDS (`aws rds start-db-instance --db-instance-identifier recruitment-postgres`),
+  chờ `available` rồi bấm **Re-run failed jobs**.
+- Migration chỉ được mở rộng schema (xem `CONTRIBUTING.md`): migrate chạy trước khi thay task, nên code cũ chạy trên schema mới.
+- Khi `service_desired_count = 0`, workflow vẫn migrate, đăng ký revision mới và `update-service`; lần bật task sau chạy đúng image mới.
+- Rollback: `workflow_dispatch` luôn chạy trên đầu nhánh `main` (Environment `aws` chỉ cho `main`), nên không chọn được commit cũ.
+  Thay vào đó, mở lần chạy cũ trong tab Actions và bấm **Re-run all jobs** (chạy lại đúng commit đó), hoặc trỏ service về revision trước:
+  `aws ecs update-service --cluster recruitment-cluster --service <tên>-service --task-definition recruitment-<tên>-service:<revision>`.
+  Re-run cũng chạy lại migrate của commit cũ; migrate Django/Alembic không tự hạ phiên bản schema, nên migration cần tương thích với code cũ.
+- ECR chỉ giữ 10 image gần nhất mỗi repository (lifecycle policy), nên chỉ rollback được về khoảng 10 lần deploy gần nhất.
 
 ## Việc cần làm (Đợt 1 — thành viên C)
 

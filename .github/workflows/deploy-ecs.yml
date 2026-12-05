@@ -1,13 +1,21 @@
-# Build image -> push ECR -> cập nhật ECS service.
-# Hiện chỉ chạy thủ công (workflow_dispatch). Khi hạ tầng đã dựng xong (Đợt 1),
-# bỏ comment phần `push` để tự động deploy khi merge vào main.
+# Build image -> push ECR -> đăng ký task definition (image tag = commit SHA) -> migrate DB -> cập nhật ECS service.
+# Tự chạy khi merge vào main và có thay đổi trong thư mục của service; chạy tay bằng workflow_dispatch.
 #
-# Cần cấu hình trong GitHub -> Settings -> Secrets and variables -> Actions -> Variables:
-#   AWS_REGION, AWS_DEPLOY_ROLE_ARN (IAM role cho GitHub OIDC), ECS_CLUSTER
+# Cấu hình ở GitHub -> Settings -> Environments -> aws (chỉ nhánh main được deploy):
+#   Variables: AWS_REGION, AWS_DEPLOY_ROLE_ARN (role GitHub OIDC, `terraform output cicd`), ECS_CLUSTER
+#   Tùy chọn: RDS_INSTANCE_ID (mặc định recruitment-postgres)
 # Tên ECR repository và ECS service quy ước trùng tên thư mục service.
 name: Deploy - ECS Fargate
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "services/user-service/**"
+      - "services/job-service/**"
+      - "services/application-service/**"
+      - "services/recommendation-service/**"
+      - ".github/workflows/deploy-ecs.yml"
   workflow_dispatch:
     inputs:
       service:
@@ -15,56 +23,173 @@ on:
         type: choice
         options: [all, user-service, job-service, application-service, recommendation-service]
         default: all
-  # push:
-  #   branches: [main]
-  #   paths: ["services/*-service/**", "!services/notification-service/**"]
 
 permissions:
   contents: read
-  id-token: write # cho GitHub OIDC -> AWS (không lưu access key trong repo)
 
 jobs:
+  # Chọn service cần deploy: chạy tay theo input; khi push thì chỉ service có file thay đổi.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.pick.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: pick
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SERVICE: ${{ inputs.service }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          all='["user-service","job-service","application-service","recommendation-service"]'
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$INPUT_SERVICE" = "all" ]; then services="$all"; else services="[\"$INPUT_SERVICE\"]"; fi
+          else
+            # Không so sánh được (commit đầu, force push) hoặc workflow đổi: deploy cả 4.
+            changed=$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" 2>/dev/null) || changed=""
+            if [ -z "$changed" ] || printf '%s\n' "$changed" | grep -qx '.github/workflows/deploy-ecs.yml'; then
+              services="$all"
+            else
+              services=$(printf '%s\n' "$changed" \
+                | sed -n 's#^services/\([a-z]*-service\)/.*#\1#p' \
+                | { grep -Ex '(user|job|application|recommendation)-service' || true; } \
+                | sort -u | jq -R . | jq -sc .)
+            fi
+          fi
+          echo "Deploy: $services"
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+
   deploy:
+    needs: plan
+    if: needs.plan.outputs.services != '[]'
     name: deploy ${{ matrix.service }}
     runs-on: ubuntu-latest
     environment: aws
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC -> AWS, không lưu access key trong repo
+    # Không chạy 2 lần deploy cùng một service một lúc; lần sau chờ lần trước xong.
+    concurrency:
+      group: deploy-ecs-${{ matrix.service }}
+      cancel-in-progress: false
     strategy:
+      fail-fast: false
       matrix:
-        service: [user-service, job-service, application-service, recommendation-service]
+        service: ${{ fromJSON(needs.plan.outputs.services) }}
+    env:
+      SERVICE: ${{ matrix.service }}
+      CLUSTER: ${{ vars.ECS_CLUSTER }}
     steps:
-      - name: Bỏ qua service không được chọn
-        id: skip
-        run: |
-          if [ "${{ inputs.service }}" != "" ] && [ "${{ inputs.service }}" != "all" ] && [ "${{ inputs.service }}" != "${{ matrix.service }}" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/checkout@v4
-        if: steps.skip.outputs.skip != 'true'
 
       - uses: aws-actions/configure-aws-credentials@v4
-        if: steps.skip.outputs.skip != 'true'
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
+      # Migrate cần RDS. RDS đang stop thì task migrate chỉ báo timeout kết nối, khó đoán: dừng sớm với thông báo rõ.
+      - name: Kiểm tra RDS đang chạy
+        if: matrix.service != 'recommendation-service'
+        env:
+          DB_INSTANCE: ${{ vars.RDS_INSTANCE_ID || 'recruitment-postgres' }}
+        run: |
+          status=$(aws rds describe-db-instances --db-instance-identifier "$DB_INSTANCE" \
+            --query 'DBInstances[0].DBInstanceStatus' --output text)
+          echo "RDS $DB_INSTANCE: $status"
+          if [ "$status" != "available" ]; then
+            echo "::error::RDS $DB_INSTANCE đang '$status', chưa migrate được. Bật RDS (aws rds start-db-instance --db-instance-identifier $DB_INSTANCE), chờ 'available' rồi bấm Re-run failed jobs."
+            exit 1
+          fi
+
       - id: ecr
-        if: steps.skip.outputs.skip != 'true'
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Build & push image
-        if: steps.skip.outputs.skip != 'true'
+        id: build
         env:
-          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ matrix.service }}
+          REPOSITORY: ${{ steps.ecr.outputs.registry }}/${{ matrix.service }}
         run: |
-          docker build -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" services/${{ matrix.service }}
-          docker push --all-tags "$IMAGE"
+          docker build -t "$REPOSITORY:$GITHUB_SHA" -t "$REPOSITORY:latest" "services/$SERVICE"
+          docker push --all-tags "$REPOSITORY"
+          echo "image=$REPOSITORY:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      # Lấy revision mới nhất của family (gồm cả thay đổi cấu hình từ Terraform), chỉ thay image.
+      - name: Đăng ký task definition
+        id: taskdef
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          current=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].taskDefinition' --output text)
+          family=${current##*/}    # arn:...:task-definition/<family>:<revision>
+          family=${family%:*}
+          aws ecs describe-task-definition --task-definition "$family" --query taskDefinition > current.json
+          jq --arg image "$IMAGE" '
+            (.containerDefinitions[] | select(.name == "app") | .image) = $image
+            | {family, taskRoleArn, executionRoleArn, networkMode, containerDefinitions, volumes,
+               placementConstraints, requiresCompatibilities, cpu, memory, runtimePlatform}
+            | with_entries(select(.value != null))' current.json > new.json
+          arn=$(aws ecs register-task-definition --cli-input-json file://new.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)
+          log_group=$(jq -r '.containerDefinitions[] | select(.name == "app") | .logConfiguration.options["awslogs-group"]' new.json)
+          echo "Task definition: $arn"
+          echo "arn=$arn" >> "$GITHUB_OUTPUT"
+          echo "log_group=$log_group" >> "$GITHUB_OUTPUT"
+
+      # Chạy migrate một lần bằng chính image mới, trong VPC (RDS ở subnet private). Lỗi thì dừng, không deploy.
+      - name: Migrate database
+        if: matrix.service != 'recommendation-service'
+        env:
+          TASK_DEFINITION: ${{ steps.taskdef.outputs.arn }}
+          LOG_GROUP: ${{ steps.taskdef.outputs.log_group }}
+        run: |
+          case "$SERVICE" in
+            application-service) command='["alembic","upgrade","head"]' ;;
+            *) command='["python","manage.py","migrate","--noinput"]' ;;
+          esac
+          network=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].networkConfiguration' --output json)
+          overrides=$(jq -nc --argjson command "$command" '{containerOverrides: [{name: "app", command: $command}]}')
+
+          task=$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$TASK_DEFINITION" \
+            --launch-type FARGATE --network-configuration "$network" --overrides "$overrides" \
+            --started-by "github-run-$GITHUB_RUN_ID" --query 'tasks[0].taskArn' --output text)
+          if [ -z "$task" ] || [ "$task" = "None" ]; then
+            echo "::error::Không chạy được task migrate"; exit 1
+          fi
+          echo "Task migrate: $task"
+          aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$task"
+
+          echo "----- log migrate -----"
+          aws logs get-log-events --log-group-name "$LOG_GROUP" --log-stream-name "app/app/${task##*/}" \
+            --start-from-head --query 'events[].message' --output json | jq -r '.[]' || true
+          echo "-----------------------"
+
+          exit_code=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$task" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          if [ "$exit_code" != "0" ]; then
+            reason=$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$task" \
+              --query 'tasks[0].[stoppedReason, containers[0].reason]' --output text)
+            echo "::error::Migrate lỗi (exit code $exit_code): $reason"
+            exit 1
+          fi
 
       - name: Cập nhật ECS service
-        if: steps.skip.outputs.skip != 'true'
+        env:
+          TASK_DEFINITION: ${{ steps.taskdef.outputs.arn }}
         run: |
-          aws ecs update-service \
-            --cluster "${{ vars.ECS_CLUSTER }}" \
-            --service "${{ matrix.service }}" \
-            --force-new-deployment
-          aws ecs wait services-stable --cluster "${{ vars.ECS_CLUSTER }}" --services "${{ matrix.service }}"
+          aws ecs update-service --cluster "$CLUSTER" --service "$SERVICE" \
+            --task-definition "$TASK_DEFINITION" --query 'service.serviceName' --output text
+          aws ecs wait services-stable --cluster "$CLUSTER" --services "$SERVICE"
+
+          # Circuit breaker có thể đã quay về bản cũ: kiểm tra service đang chạy đúng revision mới.
+          primary=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SERVICE" \
+            --query 'services[0].deployments[?status==`PRIMARY`].taskDefinition | [0]' --output text)
+          if [ "$primary" != "$TASK_DEFINITION" ]; then
+            echo "::error::Deploy bị rollback, service đang chạy $primary"
+            exit 1
+          fi
+          echo "### $SERVICE: ${TASK_DEFINITION##*/} (${GITHUB_SHA::7})" >> "$GITHUB_STEP_SUMMARY"

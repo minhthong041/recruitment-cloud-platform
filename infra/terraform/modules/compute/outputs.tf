@@ -32,3 +32,28 @@ output "api_paths" {
   description = "Tên đường dẫn /api/<tên> của các service sau ALB, để API Gateway tạo route"
   value       = [for s in local.services : s.path]
 }
+
+output "ecs_service_arns" {
+  description = "ARN của từng ECS service, để cấp quyền deploy"
+  value       = { for k, s in aws_ecs_service.service : "${k}-service" => s.id }
+}
+
+output "task_definition_families" {
+  description = "Family task definition của từng service"
+  value       = { for k, t in aws_ecs_task_definition.service : "${k}-service" => t.family }
+}
+
+output "execution_role_arn" {
+  description = "Execution role dùng chung của các service"
+  value       = aws_iam_role.execution.arn
+}
+
+output "task_role_arns" {
+  description = "Task role của từng service"
+  value       = { for k, r in aws_iam_role.task : "${k}-service" => r.arn }
+}
+
+output "log_group_arns" {
+  description = "ARN log group của từng service"
+  value       = { for k, g in aws_cloudwatch_log_group.service : "${k}-service" => g.arn }
+}
