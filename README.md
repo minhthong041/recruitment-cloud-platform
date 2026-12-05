@@ -50,7 +50,21 @@ npm install
 npm run dev
 ```
 
-Mở http://localhost:5173: trang chủ hiển thị trạng thái của 4 service.
+Mở http://localhost:5173. Khi chạy dev, trang **Đăng nhập** có nút "Vào thử" theo vai trò (ứng viên / nhà tuyển dụng)
+để xem các trang mà chưa cần Cognito. Trang http://localhost:5173/status hiển thị trạng thái của 4 service.
+
+### Frontend
+
+- Khung giao diện: Mantine 8 (theme chung ở `frontend/src/theme.js`), React Router 7 (bảng route ở `frontend/src/router.jsx`).
+- Wireframe, bảng route và người phụ trách từng trang: [docs/frontend/wireframes.md](docs/frontend/wireframes.md).
+- Trang ứng viên ở `src/pages/candidate`, nhà tuyển dụng ở `src/pages/employer`. Mỗi trang mở đầu bằng `PageHeader`;
+  khi tải dữ liệu dùng `LoadingState` / `ErrorState` / `EmptyState`; trạng thái tin và hồ sơ dùng `StatusBadge`.
+  Không viết mã màu trực tiếp, lấy màu từ theme.
+- Gọi API qua `src/api/client.js` (`apiGet`, `apiPost`, ...). Lỗi luôn là `ApiError` (`status`, `message`, `fieldErrors`);
+  lỗi validate gắn vào form bằng `form.setErrors(error.fieldErrors)`. JWT được gắn tự động khi có đăng nhập Cognito (Đợt 2).
+- `useAuth()` trả `user`, `role`, `isAuthenticated`, `logout`. `VITE_AUTH_MODE`: `mock` (vào thử theo vai trò) hoặc `cognito`;
+  để trống thì dev là `mock`, bản build là `cognito`.
+- Kiểm tra trước khi push: `npm test` và `npm run build` (CI chạy cả hai).
 
 | Thành phần             | URL local                                                                                    |
 | ---------------------- | -------------------------------------------------------------------------------------------- |
@@ -114,7 +128,7 @@ Mỗi service và frontend có file **`.env.example`** (được commit) mô t�
 | `services/application-service`                  | `DATABASE_URL`, `SQS_QUEUE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME`, `MEDIA_BASE_URL`, `*_SERVICE_URL`, `INTERNAL_API_TOKEN` |
 | `services/recommendation-service`               | `DYNAMODB_ENDPOINT_URL`, `EVENTS_TABLE_NAME`, `*_SERVICE_URL`, `INTERNAL_API_TOKEN` |
 | `services/notification-service`                 | `NOTIFICATIONS_TABLE`, `SES_SENDER_EMAIL` (trên AWS do Terraform khai báo)     |
-| `frontend`                                      | `VITE_API_BASE_URL`, `VITE_COGNITO_*`, `VITE_MEDIA_BASE_URL`                   |
+| `frontend`                                      | `VITE_API_BASE_URL`, `VITE_COGNITO_*`, `VITE_MEDIA_BASE_URL`, `VITE_AUTH_MODE` |
 
 `INTERNAL_API_TOKEN` phải **giống nhau** ở user-service, application-service và recommendation-service
 (header `X-Internal-Token` khi gọi `/api/users/internal/*`). `docker compose` đã đặt sẵn một giá trị chung cho local.
