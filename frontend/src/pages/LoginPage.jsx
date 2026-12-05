@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Stack, Text } from "@mantine/core";
 import { IconBriefcase, IconInfoCircle, IconUser } from "@tabler/icons-react";
-import { useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLES } from "../auth/mode.js";
 import { PageHeader } from "../components/PageHeader.jsx";
@@ -10,14 +10,20 @@ const DEFAULT_PATHS = {
   [ROLES.EMPLOYER]: "/employer/jobs",
 };
 
+/** Trang quay lại sau đăng nhập: giữ cả ?query và #hash; bỏ qua nếu trang đó thuộc vai trò khác. */
+function targetAfterLogin(from, role) {
+  const area = from?.pathname?.match(/^\/(candidate|employer)(\/|$)/)?.[1];
+  if (!from || (area && area !== role)) return DEFAULT_PATHS[role] ?? "/";
+  return `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`;
+}
+
 export default function LoginPage() {
-  const { isMock, loginAs } = useAuth();
-  const navigate = useNavigate();
+  const { isMock, loginAs, isAuthenticated, role } = useAuth();
   const location = useLocation();
 
-  function enterAs(role) {
-    loginAs(role);
-    navigate(location.state?.from?.pathname ?? DEFAULT_PATHS[role], { replace: true });
+  // Đã đăng nhập (vừa bấm "Vào thử" hoặc mở /login khi còn phiên): chuyển đi luôn.
+  if (isAuthenticated) {
+    return <Navigate to={targetAfterLogin(location.state?.from, role)} replace />;
   }
 
   return (
@@ -29,13 +35,13 @@ export default function LoginPage() {
             <Text size="sm" c="dimmed">
               Chế độ thử (chưa kết nối Cognito): chọn vai trò để xem các trang.
             </Text>
-            <Button leftSection={<IconUser size={18} />} onClick={() => enterAs(ROLES.CANDIDATE)}>
+            <Button leftSection={<IconUser size={18} />} onClick={() => loginAs(ROLES.CANDIDATE)}>
               Vào thử: Ứng viên
             </Button>
             <Button
               variant="light"
               leftSection={<IconBriefcase size={18} />}
-              onClick={() => enterAs(ROLES.EMPLOYER)}
+              onClick={() => loginAs(ROLES.EMPLOYER)}
             >
               Vào thử: Nhà tuyển dụng
             </Button>

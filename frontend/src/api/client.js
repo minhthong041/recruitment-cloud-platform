@@ -34,7 +34,10 @@ function buildUrl(path, query) {
   if (!query) return `${BASE_URL}${path}`;
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== "") params.append(key, String(value));
+    // Mảng lặp lại khóa (?skill=a&skill=b), đúng cách DRF/FastAPI đọc danh sách.
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined && item !== null && item !== "") params.append(key, String(item));
+    }
   }
   const qs = params.toString();
   return `${BASE_URL}${path}${qs ? `?${qs}` : ""}`;
@@ -50,6 +53,17 @@ async function readBody(response) {
   }
 }
 
+/** Chuỗi lỗi đầu tiên trong lỗi DRF, kể cả lỗi lồng nhau ({ address: { province: ["..."] } }). */
+function firstMessage(value) {
+  if (typeof value === "string") return value;
+  const items = Array.isArray(value) ? value : value && typeof value === "object" ? Object.values(value) : [];
+  for (const item of items) {
+    const message = firstMessage(item);
+    if (message) return message;
+  }
+  return null;
+}
+
 function toApiError(response, body) {
   const fallback = `${response.status} ${response.statusText}`.trim();
   if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -58,13 +72,10 @@ function toApiError(response, body) {
   if (typeof body.detail === "string") {
     return new ApiError(response.status, body.detail, { body });
   }
-  const fieldEntries = Object.entries(body).filter(
-    ([, value]) => Array.isArray(value) && value.length > 0,
-  );
-  if (fieldEntries.length === 0) {
+  const message = firstMessage(body.non_field_errors) ?? firstMessage(body);
+  if (!message) {
     return new ApiError(response.status, fallback, { body });
   }
-  const message = body.non_field_errors?.[0] ?? String(fieldEntries[0][1][0]);
   return new ApiError(response.status, message, { fieldErrors: body, body });
 }
 
@@ -74,7 +85,14 @@ function toApiError(response, body) {
  */
 export async function apiRequest(method, path, { query, body, signal } = {}) {
   const headers = { Accept: "application/json" };
-  const token = tokenProvider ? await tokenProvider() : null;
+  let token = null;
+  try {
+    token = tokenProvider ? await tokenProvider() : null;
+  } catch {
+    // Không lấy/làm mới được token: coi như phiên hết hạn.
+    unauthorizedHandler?.();
+    throw new ApiError(401, "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.");
+  }
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers["Content-Type"] = "application/json";
 

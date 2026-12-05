@@ -72,6 +72,31 @@ describe("routing", () => {
     expect(await screen.findByRole("heading", { name: "Hồ sơ của tôi" })).toBeInTheDocument();
   });
 
+  it("returns to the exact page with its query", async () => {
+    const router = createMemoryRouter(routes, { initialEntries: ["/candidate/applications?status=Pending"] });
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Vào thử: Ứng viên" }));
+    await screen.findByRole("heading", { name: "Việc đã nộp" });
+    expect(router.state.location.search).toBe("?status=Pending");
+  });
+
+  it("login as another role than the target goes to the role's home", async () => {
+    renderAt("/employer/jobs");
+    await userEvent.click(await screen.findByRole("button", { name: "Vào thử: Ứng viên" }));
+    expect(await screen.findByRole("heading", { name: "Hồ sơ của tôi" })).toBeInTheDocument();
+  });
+
+  it("signed-in user opening /login goes to the role's home", async () => {
+    renderAt("/login", "employer");
+    expect(await screen.findByRole("heading", { name: "Tin tuyển dụng" })).toBeInTheDocument();
+  });
+
   it("guest cannot open notifications", async () => {
     renderAt("/notifications");
     expect(await screen.findByRole("heading", { name: "Đăng nhập" })).toBeInTheDocument();
@@ -107,7 +132,9 @@ describe("routing", () => {
     renderAt("/employer/jobs/new", "employer");
     const current = await screen.findByRole("link", { name: "Tin tuyển dụng" });
     expect(current).toHaveAttribute("data-variant", "light");
+    expect(current).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Việc làm" })).toHaveAttribute("data-variant", "subtle");
+    expect(screen.getByRole("link", { name: "Việc làm" })).not.toHaveAttribute("aria-current");
   });
 
   it("unknown path shows 404", async () => {

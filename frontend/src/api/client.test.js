@@ -106,6 +106,41 @@ describe("apiRequest", () => {
     expect(error.message).toBe("Không kết nối được máy chủ.");
   });
 
+  it("repeats key for array query values", async () => {
+    const fetch = mockFetch(jsonResponse(200, []));
+    await apiGet("/api/jobs", { query: { skill: ["python", "sql"], empty: [] } });
+    expect(lastCall(fetch).url).toBe("/api/jobs?skill=python&skill=sql");
+  });
+
+  it("finds message in nested field errors", async () => {
+    const body = { address: { province: ["Tỉnh không hợp lệ."] } };
+    mockFetch(jsonResponse(400, body));
+    const error = await apiGet("/api/x").catch((e) => e);
+    expect(error.message).toBe("Tỉnh không hợp lệ.");
+    expect(error.fieldErrors).toEqual(body);
+  });
+
+  it("finds message in list of nested errors", async () => {
+    const body = { experiences: [{}, { title: ["Bắt buộc."] }] };
+    mockFetch(jsonResponse(400, body));
+    const error = await apiGet("/api/x").catch((e) => e);
+    expect(error.message).toBe("Bắt buộc.");
+  });
+
+  it("wraps token provider failure as 401", async () => {
+    const fetch = mockFetch(jsonResponse(200, {}));
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    setTokenProvider(async () => {
+      throw new Error("refresh failed");
+    });
+    const error = await apiGet("/api/x").catch((e) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.status).toBe(401);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("calls unauthorized handler only on 401", async () => {
     const handler = vi.fn();
     setUnauthorizedHandler(handler);

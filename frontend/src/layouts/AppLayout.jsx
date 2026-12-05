@@ -53,17 +53,21 @@ function DesktopNav() {
   const { pathname } = useLocation();
   return (
     <Group gap={4} visibleFrom="sm">
-      {links.map((link) => (
-        <Button
-          key={link.to}
-          component={Link}
-          to={link.to}
-          variant={isActive(pathname, link) ? "light" : "subtle"}
-          size="sm"
-        >
-          {link.label}
-        </Button>
-      ))}
+      {links.map((link) => {
+        const active = isActive(pathname, link);
+        return (
+          <Button
+            key={link.to}
+            component={Link}
+            to={link.to}
+            variant={active ? "light" : "subtle"}
+            aria-current={active ? "page" : undefined}
+            size="sm"
+          >
+            {link.label}
+          </Button>
+        );
+      })}
     </Group>
   );
 }
@@ -74,16 +78,20 @@ function MobileNav({ opened, onClose }) {
   return (
     <Drawer opened={opened} onClose={onClose} title="Menu" size="xs" hiddenFrom="sm">
       <Stack gap={4}>
-        {links.map((link) => (
-          <NavLink
-            key={link.to}
-            component={Link}
-            to={link.to}
-            label={link.label}
-            active={isActive(pathname, link)}
-            onClick={onClose}
-          />
-        ))}
+        {links.map((link) => {
+          const active = isActive(pathname, link);
+          return (
+            <NavLink
+              key={link.to}
+              component={Link}
+              to={link.to}
+              label={link.label}
+              active={active}
+              aria-current={active ? "page" : undefined}
+              onClick={onClose}
+            />
+          );
+        })}
       </Stack>
     </Drawer>
   );
@@ -135,7 +143,6 @@ function AccountArea() {
   );
 }
 
-/** Khung chung của mọi trang: header (logo, menu theo vai trò, chuông, tài khoản) và phần thân. */
 /** API trả 401 (phiên hết hạn): về /login và nhớ trang đang xem để quay lại sau khi đăng nhập. */
 function useRedirectOnSessionExpired() {
   const { sessionExpired, clearSessionExpired } = useAuth();
@@ -152,6 +159,7 @@ function useRedirectOnSessionExpired() {
   }, [sessionExpired, clearSessionExpired, navigate, location]);
 }
 
+/** Khung chung của mọi trang: header (logo, menu theo vai trò, chuông, tài khoản) và phần thân. */
 export function AppLayout() {
   const [opened, { toggle, close }] = useDisclosure(false);
   useRedirectOnSessionExpired();
@@ -162,7 +170,7 @@ export function AppLayout() {
         <Container h="100%">
           <Group h="100%" justify="space-between" wrap="nowrap">
             <Group gap="md" wrap="nowrap">
-              <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label="Mở menu" />
+              <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
               <Group component={Link} to="/" gap={6} wrap="nowrap" style={{ textDecoration: "none" }}>
                 <IconBriefcase2 size={24} color="var(--mantine-color-indigo-6)" />
                 <Text fw={700} c="indigo.7">

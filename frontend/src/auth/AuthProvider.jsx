@@ -6,7 +6,9 @@ const STORAGE_KEY = "rcp.mockUser";
 
 const AuthContext = createContext(null);
 
+/** Chỉ chế độ giả lập mới đọc phiên lưu sẵn; bản build Cognito bỏ qua phiên giả lập còn sót. */
 function readStoredUser() {
+  if (!isMockMode()) return null;
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
     return raw ? JSON.parse(raw) : null;

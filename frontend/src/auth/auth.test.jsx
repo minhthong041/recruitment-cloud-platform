@@ -61,6 +61,20 @@ describe("AuthProvider", () => {
     expect(auth.role).toBe("candidate");
   });
 
+  it("ignores stored mock session outside mock mode", () => {
+    sessionStorage.setItem(
+      "rcp.mockUser",
+      JSON.stringify({ sub: "x", email: "x@example.com", "cognito:groups": ["candidate"] }),
+    );
+    vi.stubEnv("VITE_AUTH_MODE", "cognito");
+    try {
+      renderApp();
+      expect(auth.isAuthenticated).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("logout clears session", () => {
     renderApp();
     act(() => auth.loginAs("employer"));

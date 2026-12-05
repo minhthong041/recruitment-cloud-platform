@@ -100,7 +100,7 @@ Không làm thêm component khi chưa có trang cần.
 
 ### Đăng nhập tạm (`src/auth`)
 
-- `AuthProvider` + `useAuth()` trả `{ user, role, isAuthenticated, login, logout }`. `user` có dạng giống claims của ID token (`sub`, `email`, `cognito:groups`) để Đợt 2 thay nguồn dữ liệu mà không sửa trang.
+- `AuthProvider` + `useAuth()` trả `{ user, role, isAuthenticated, isMock, loginAs(role), logout }` (`loginAs` chỉ có tác dụng ở chế độ giả lập). `user` có dạng giống claims của ID token (`sub`, `email`, `cognito:groups`) để Đợt 2 thay nguồn dữ liệu mà không sửa trang.
 - Chế độ giả lập: trang `/login` có 2 nút "Vào thử với vai trò Ứng viên / Nhà tuyển dụng", lưu vào `sessionStorage`. Chỉ bật khi `import.meta.env.DEV` hoặc `VITE_AUTH_MODE=mock`; mặc định trong bản build là `cognito`, khi đó trang đăng nhập hiện thông báo "Chưa kết nối Cognito (Đợt 2)". Thêm `VITE_AUTH_MODE` vào `.env.example`.
 
 ### Trang health hiện tại
