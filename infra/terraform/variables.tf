@@ -43,3 +43,9 @@ variable "service_desired_count" {
   type        = number
   default     = 1
 }
+
+variable "github_repository" {
+  description = "Repo GitHub được deploy lên AWS qua OIDC, dạng owner/repo"
+  type        = string
+  default     = "minhthong041/recruitment-cloud-platform"
+}

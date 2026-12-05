@@ -1,0 +1,45 @@
+variable "project_name" {
+  description = "Tiền tố đặt tên tài nguyên"
+  type        = string
+}
+
+variable "github_repository" {
+  description = "Repo GitHub được phép assume role, dạng owner/repo"
+  type        = string
+}
+
+variable "github_environment" {
+  description = "GitHub Environment mà job deploy khai báo (environment: ...); chỉ job thuộc environment này được assume role"
+  type        = string
+  default     = "aws"
+}
+
+variable "ecr_repository_arns" {
+  description = "ECR repository mà workflow được push image"
+  type        = list(string)
+}
+
+variable "ecs_cluster_arn" {
+  description = "ECS cluster chạy các service"
+  type        = string
+}
+
+variable "ecs_service_arns" {
+  description = "ECS service mà workflow được cập nhật"
+  type        = list(string)
+}
+
+variable "task_definition_families" {
+  description = "Family task definition mà workflow được chạy task migrate"
+  type        = list(string)
+}
+
+variable "pass_role_arns" {
+  description = "Execution role và task role mà task definition mới được gắn (iam:PassRole)"
+  type        = list(string)
+}
+
+variable "log_group_arns" {
+  description = "Log group của service, để workflow in log task migrate"
+  type        = list(string)
+}

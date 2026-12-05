@@ -8,6 +8,7 @@
 #   modules/api          API Gateway HTTP API, VPC Link, Cognito JWT Authorizer
 #   modules/messaging    SQS + DLQ, SES, Lambda Notification
 #   modules/monitoring   CloudWatch Log Groups, Dashboard, Alarms
+#   modules/cicd         IAM role cho GitHub Actions (OIDC) deploy lên ECS
 
 # Tạo đầu tiên: cảnh báo chi phí để tránh phát sinh ngoài ý muốn.
 resource "aws_budgets_budget" "monthly" {
@@ -107,4 +108,17 @@ module "api" {
   vpc_link_security_group_id = module.network.vpc_link_security_group_id
   alb_listener_arn           = module.compute.alb_listener_arn
   api_paths                  = module.compute.api_paths
+}
+
+module "cicd" {
+  source = "./modules/cicd"
+
+  project_name             = var.project_name
+  github_repository        = var.github_repository
+  ecr_repository_arns      = [for repo in aws_ecr_repository.service : repo.arn]
+  ecs_cluster_arn          = module.compute.ecs_cluster_arn
+  ecs_service_arns         = values(module.compute.ecs_service_arns)
+  task_definition_families = values(module.compute.task_definition_families)
+  pass_role_arns           = concat([module.compute.execution_role_arn], values(module.compute.task_role_arns))
+  log_group_arns           = values(module.compute.log_group_arns)
 }
