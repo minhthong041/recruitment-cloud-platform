@@ -98,3 +98,13 @@ module "auth" {
 
   project_name = var.project_name
 }
+
+module "api" {
+  source = "./modules/api"
+
+  project_name               = var.project_name
+  private_subnet_ids         = module.network.private_subnet_ids
+  vpc_link_security_group_id = module.network.vpc_link_security_group_id
+  alb_listener_arn           = module.compute.alb_listener_arn
+  api_paths                  = module.compute.api_paths
+}

@@ -27,3 +27,8 @@ output "log_group_names" {
   description = "CloudWatch log group của từng service"
   value       = { for k, g in aws_cloudwatch_log_group.service : "${k}-service" => g.name }
 }
+
+output "api_paths" {
+  description = "Tên đường dẫn /api/<tên> của các service sau ALB, để API Gateway tạo route"
+  value       = [for s in local.services : s.path]
+}
