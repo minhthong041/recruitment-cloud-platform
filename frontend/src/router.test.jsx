@@ -1,8 +1,9 @@
 import { MantineProvider } from "@mantine/core";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { apiGet } from "./api/client.js";
 import { AuthProvider } from "./auth/AuthProvider.jsx";
 import { formatSalary, JobCard } from "./components/JobCard.jsx";
 import { StatusBadge } from "./components/StatusBadge.jsx";
@@ -74,6 +75,21 @@ describe("routing", () => {
   it("guest cannot open notifications", async () => {
     renderAt("/notifications");
     expect(await screen.findByRole("heading", { name: "Đăng nhập" })).toBeInTheDocument();
+  });
+
+  it("401 on a public page sends user to login and back", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response('{"detail":"Hết phiên."}', { status: 401 })),
+    );
+    renderAt("/jobs/123", "candidate");
+    await screen.findByRole("heading", { name: "Chi tiết tin tuyển dụng" });
+    await act(async () => {
+      await apiGet("/api/applications").catch(() => {});
+    });
+    vi.unstubAllGlobals();
+    await userEvent.click(await screen.findByRole("button", { name: "Vào thử: Ứng viên" }));
+    expect(await screen.findByRole("heading", { name: "Chi tiết tin tuyển dụng" })).toBeInTheDocument();
   });
 
   it("wrong role sees forbidden", async () => {

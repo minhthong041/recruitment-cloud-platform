@@ -15,8 +15,10 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
+import { notifications } from "@mantine/notifications";
 import { IconBell, IconBriefcase2, IconLogout } from "@tabler/icons-react";
-import { Link, Outlet, useLocation } from "react-router";
+import { useEffect } from "react";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLE_LABELS, ROLES } from "../auth/mode.js";
 
@@ -134,8 +136,25 @@ function AccountArea() {
 }
 
 /** Khung chung của mọi trang: header (logo, menu theo vai trò, chuông, tài khoản) và phần thân. */
+/** API trả 401 (phiên hết hạn): về /login và nhớ trang đang xem để quay lại sau khi đăng nhập. */
+function useRedirectOnSessionExpired() {
+  const { sessionExpired, clearSessionExpired } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!sessionExpired) return;
+    clearSessionExpired();
+    notifications.show({ color: "yellow", message: "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại." });
+    if (location.pathname !== "/login") {
+      navigate("/login", { replace: true, state: { from: location } });
+    }
+  }, [sessionExpired, clearSessionExpired, navigate, location]);
+}
+
 export function AppLayout() {
   const [opened, { toggle, close }] = useDisclosure(false);
+  useRedirectOnSessionExpired();
 
   return (
     <AppShell header={{ height: 60 }} padding="md" bg="gray.0">

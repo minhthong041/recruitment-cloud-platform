@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from "react";
 import { setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
 import { isMockMode, ROLE_LABELS } from "./mode.js";
 
@@ -44,10 +44,19 @@ export function AuthProvider({ children }) {
     [isMock],
   );
 
-  useEffect(() => {
+  // Phiên hết hạn (API trả 401): AppLayout thấy cờ này thì chuyển về /login, kể cả từ trang công khai.
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
+
+  // useLayoutEffect chạy trước mọi useEffect của trang con, nên lời gọi API đầu tiên của trang
+  // (khi F5) đã có token provider và handler 401.
+  useLayoutEffect(() => {
     // TODO (Đợt 2): trả ID token của Cognito. Chế độ giả lập không có token thật.
     setTokenProvider(() => null);
-    setUnauthorizedHandler(logout);
+    setUnauthorizedHandler(() => {
+      logout();
+      setSessionExpired(true);
+    });
     return () => {
       setTokenProvider(null);
       setUnauthorizedHandler(null);
@@ -56,8 +65,17 @@ export function AuthProvider({ children }) {
 
   const value = useMemo(() => {
     const role = user?.["cognito:groups"]?.[0] ?? null;
-    return { user, role, isAuthenticated: Boolean(user), isMock, loginAs, logout };
-  }, [user, isMock, loginAs, logout]);
+    return {
+      user,
+      role,
+      isAuthenticated: Boolean(user),
+      isMock,
+      loginAs,
+      logout,
+      sessionExpired,
+      clearSessionExpired,
+    };
+  }, [user, isMock, loginAs, logout, sessionExpired, clearSessionExpired]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

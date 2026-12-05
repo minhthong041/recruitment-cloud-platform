@@ -1,5 +1,6 @@
 import { MantineProvider } from "@mantine/core";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiGet } from "../api/client.js";
@@ -80,6 +81,37 @@ describe("AuthProvider", () => {
       await apiGet("/api/x").catch(() => {});
     });
     expect(auth.isAuthenticated).toBe(false);
+  });
+});
+
+describe("API hooks are ready before pages fetch", () => {
+  function Fetcher() {
+    useEffect(() => {
+      apiGet("/api/x").catch(() => {});
+    }, []);
+    return null;
+  }
+
+  it("401 from a child's first effect logs out", async () => {
+    sessionStorage.setItem(
+      "rcp.mockUser",
+      JSON.stringify({ sub: "x", email: "x@example.com", "cognito:groups": ["candidate"] }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response('{"detail":"Hết phiên."}', { status: 401 })),
+    );
+    render(
+      <MantineProvider>
+        <AuthProvider>
+          <MemoryRouter>
+            <Probe />
+            <Fetcher />
+          </MemoryRouter>
+        </AuthProvider>
+      </MantineProvider>,
+    );
+    await waitFor(() => expect(auth.isAuthenticated).toBe(false));
   });
 });
 
