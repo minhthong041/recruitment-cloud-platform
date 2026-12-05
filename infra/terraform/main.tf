@@ -53,6 +53,38 @@ resource "aws_ecr_repository" "service" {
   }
 }
 
+# Mỗi lần deploy thêm một image tag commit SHA: chỉ giữ 10 image gần nhất (đủ để rollback) cho đỡ phí lưu trữ.
+resource "aws_ecr_lifecycle_policy" "service" {
+  for_each = aws_ecr_repository.service
+
+  repository = each.value.name
+  policy = jsonencode({
+    rules = [
+      {
+        rulePriority = 1
+        description  = "Xóa image không còn tag sau 1 ngày"
+        selection = {
+          tagStatus   = "untagged"
+          countType   = "sinceImagePushed"
+          countUnit   = "days"
+          countNumber = 1
+        }
+        action = { type = "expire" }
+      },
+      {
+        rulePriority = 2
+        description  = "Giữ 10 image gần nhất"
+        selection = {
+          tagStatus   = "any"
+          countType   = "imageCountMoreThan"
+          countNumber = 10
+        }
+        action = { type = "expire" }
+      },
+    ]
+  })
+}
+
 module "network" {
   source = "./modules/network"
 

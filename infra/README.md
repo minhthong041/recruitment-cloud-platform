@@ -251,8 +251,11 @@ Lưu ý:
   Đổi cấu hình task definition bằng Terraform (biến môi trường, secret, CPU) sẽ **chỉ có hiệu lực ở lần deploy kế tiếp**;
   muốn áp dụng ngay thì chạy workflow bằng tay.
 - RDS phải đang chạy khi deploy (task migrate cần kết nối DB). Nếu đã stop RDS, bật lại trước khi merge.
-- Rollback: chạy lại workflow trên commit cũ, hoặc trỏ service về revision trước:
+- Rollback: `workflow_dispatch` luôn chạy trên đầu nhánh `main` (Environment `aws` chỉ cho `main`), nên không chọn được commit cũ.
+  Thay vào đó, mở lần chạy cũ trong tab Actions và bấm **Re-run all jobs** (chạy lại đúng commit đó), hoặc trỏ service về revision trước:
   `aws ecs update-service --cluster recruitment-cluster --service <tên>-service --task-definition recruitment-<tên>-service:<revision>`.
+  Re-run cũng chạy lại migrate của commit cũ; migrate Django/Alembic không tự hạ phiên bản schema, nên migration cần tương thích với code cũ.
+- ECR chỉ giữ 10 image gần nhất mỗi repository (lifecycle policy), nên chỉ rollback được về khoảng 10 lần deploy gần nhất.
 
 ## Việc cần làm (Đợt 1 — thành viên C)
 
