@@ -18,4 +18,9 @@ export default defineConfig({
       Object.entries(services).map(([prefix, port]) => [prefix, `http://localhost:${port}`]),
     ),
   },
+  test: {
+    environment: "jsdom",
+    setupFiles: "./src/test/setup.js",
+    globals: true,
+  },
 });
