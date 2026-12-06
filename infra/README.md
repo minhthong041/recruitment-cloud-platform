@@ -151,6 +151,14 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
 - **API Gateway** (`terraform/modules/api`): `recruitment-api`, stage `$default` tự deploy, giới hạn 20 request/giây (đỉnh 50),
   access log ở `/aws/apigateway/recruitment-api`. Mỗi service có 2 route `ANY /api/<tên>` và `ANY /api/<tên>/{proxy+}`;
   đường dẫn khác bị API Gateway trả 404. Đường dẫn được giữ nguyên khi chuyển tới service.
+- **Xác thực:** mặc định mọi route cần **ID token** Cognito (`Authorization: Bearer <id_token>`), thiếu hoặc sai thì
+  API Gateway trả 401, không tới service. API Gateway ghi đè `x-user-sub`, `x-user-email`, `x-user-groups` từ claims;
+  route công khai xóa các header này. Route công khai liệt kê trong `terraform/modules/api/routes.json` (`public`),
+  lấy đúng các API có `security: []` trong `docs/openapi`.
+- **Thêm API công khai:** sửa OpenAPI (`security: []`) **và** thêm route vào `routes.json`. CI (job `terraform`) chạy
+  `test_routes.py` để kiểm hai nơi khớp nhau. Nếu đường dẫn chữ cố định cần đăng nhập trùng chỗ `{biến}` của một route
+  công khai (ví dụ `/api/jobs/mine` và `GET /api/jobs/{id}`), test sẽ báo; thêm nó vào `protected`.
+- **`/api/users/internal/*`:** ALB trả 404 (rule priority 5), chỉ gọi được nội bộ qua Service Connect.
 - **ALB internal** (`terraform/modules/compute/alb.tf`): ở subnet private, chỉ nhận request từ VPC Link,
   chia theo đường dẫn tới target group của từng service. Health check `GET /api/<tên>/health` phải trả 200.
 - **ECS service** (`services.tf`): mỗi service 1 task 0,25 vCPU / 0,5 GB trên **Fargate Spot**,

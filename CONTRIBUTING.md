@@ -58,6 +58,7 @@ docs(openapi): cập nhật spec user-service
 ## Quy ước chung
 
 - **Contract-first:** thay đổi API thì cập nhật `docs/openapi` trước, báo cho người dùng API đó.
+- **API công khai (không cần đăng nhập):** ghi `security: []` trong OpenAPI và thêm route vào `infra/terraform/modules/api/routes.json`; báo C duyệt. API không khai báo mặc định cần đăng nhập.
 - **Không commit bí mật:** `.env`, `terraform.tfvars`, access key. Dùng `.env.example` để mô tả biến cần có.
 - **Mỗi service một database:** không truy vấn trực tiếp database của service khác; gọi qua API hoặc sự kiện SQS.
 - **Health check:** mọi service phải có `GET /api/<service>/health` (ALB dùng để kiểm tra).
