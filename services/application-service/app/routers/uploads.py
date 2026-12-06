@@ -3,7 +3,6 @@
 Quy tắc theo docs/openapi/application-service.yaml (operation createUpload).
 """
 
-import asyncio
 import uuid
 from dataclasses import dataclass
 from typing import Annotated, Literal
@@ -14,7 +13,7 @@ from pydantic import BaseModel
 
 from app.auth import CANDIDATE, EMPLOYER, CurrentUserDep, ensure_group
 from app.config import settings
-from app.storage import get_s3_client
+from app.storage import get_s3_client, run_s3
 
 router = APIRouter(tags=["uploads"])
 
@@ -80,9 +79,8 @@ async def create_upload(
     # Server tự sinh key (không dùng tên file người dùng); tiền tố <sub>/ để API khác kiểm tra
     # đúng chủ file.
     key = f"{rule.prefix}/{user.sub}/{uuid.uuid4()}.{EXTENSIONS[body.content_type]}"
-    # Ký URL không gọi mạng, nhưng lần đầu boto3 có thể lấy credentials từ ECS metadata:
-    # chạy ngoài event loop.
-    presigned = await asyncio.to_thread(
+    # Ký URL không gọi mạng, nhưng lần đầu boto3 có thể lấy credentials từ ECS metadata.
+    presigned = await run_s3(
         s3.generate_presigned_post,
         Bucket=bucket,
         Key=key,

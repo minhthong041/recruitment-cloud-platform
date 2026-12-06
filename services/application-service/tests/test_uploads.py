@@ -6,6 +6,7 @@ import uuid
 import boto3
 import pytest
 import requests
+from botocore.exceptions import NoCredentialsError
 from fastapi.testclient import TestClient
 from moto import mock_aws
 
@@ -157,6 +158,19 @@ def test_missing_identity_returns_401(client):
     )
 
     assert response.status_code == 401
+
+
+def test_s3_client_error_returns_503(client):
+    class BrokenS3:
+        def generate_presigned_post(self, **kwargs):
+            raise NoCredentialsError()
+
+    app.dependency_overrides[get_s3_client] = BrokenS3
+
+    response = _post(client, "cv", "application/pdf")
+
+    assert response.status_code == 503
+    assert "detail" in response.json()
 
 
 def test_bucket_not_configured_returns_503(client, monkeypatch):

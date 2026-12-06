@@ -4,12 +4,33 @@ Trên AWS quyền lấy từ task role (C cấp `s3:PutObject`, `s3:GetObject` t
 Test thay client bằng moto qua `app.dependency_overrides[get_s3_client]`.
 """
 
-from functools import lru_cache
+import asyncio
+import logging
+from functools import lru_cache, partial
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import BotoCoreError
+from fastapi import HTTPException, status
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+async def run_s3(func, *args, **kwargs):
+    """Gọi hàm boto3 ngoài event loop (có thể lấy credentials qua mạng).
+
+    Lỗi phía client của boto3 (thiếu credentials, không kết nối được S3) → 503 thay vì 500.
+    Lỗi S3 trả về (ClientError) để nơi gọi tự xử lý.
+    """
+    try:
+        return await asyncio.to_thread(partial(func, *args, **kwargs))
+    except BotoCoreError as exc:
+        logger.error("Gọi S3 lỗi: %r", exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Không kết nối được kho lưu file, thử lại sau."
+        ) from exc
 
 
 def make_s3_client():

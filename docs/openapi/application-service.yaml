@@ -100,7 +100,8 @@ paths:
 
         `url` là endpoint theo region của bucket (`https://<bucket>.s3.<region>.amazonaws.com/`).
         Bucket cần CORS cho phép `POST` từ domain web (CloudFront, `http://localhost:5173`).
-        Service chưa được cấu hình tên bucket (`CV_BUCKET_NAME` / `MEDIA_BUCKET_NAME` trống) → 503.
+        Service chưa được cấu hình tên bucket (`CV_BUCKET_NAME` / `MEDIA_BUCKET_NAME` trống) hoặc không lấy được
+        credentials AWS / không kết nối được S3 → 503.
       requestBody:
         required: true
         content:
@@ -116,7 +117,7 @@ paths:
         "400": { $ref: "#/components/responses/ValidationError" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "503":
-          description: Chưa cấu hình bucket lưu file
+          description: Chưa cấu hình bucket lưu file hoặc không kết nối được S3
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
