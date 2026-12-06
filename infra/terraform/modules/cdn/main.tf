@@ -26,7 +26,7 @@ data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
 
 resource "aws_cloudfront_origin_access_control" "frontend" {
   name                              = "${var.project_name}-frontend"
-  description                       = "CloudFront đọc bucket frontend"
+  description                       = "CloudFront reads the frontend bucket" # chỉ ASCII cho chắc
   origin_access_control_origin_type = "s3"
   signing_behavior                  = "always"
   signing_protocol                  = "sigv4"
@@ -35,7 +35,7 @@ resource "aws_cloudfront_origin_access_control" "frontend" {
 resource "aws_cloudfront_function" "spa_rewrite" {
   name    = "${var.project_name}-spa-rewrite"
   runtime = "cloudfront-js-2.0"
-  comment = "Đổi đường dẫn không có phần mở rộng về /index.html"
+  comment = "Rewrite extension-less paths to /index.html (SPA)"
   publish = true
   code    = file("${path.module}/spa_rewrite.js")
 }
