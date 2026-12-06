@@ -1,0 +1,24 @@
+variable "project_name" {
+  description = "Tiền tố đặt tên tài nguyên"
+  type        = string
+}
+
+variable "frontend_bucket_name" {
+  description = "Tên bucket chứa bản build React"
+  type        = string
+}
+
+variable "frontend_bucket_arn" {
+  description = "ARN bucket frontend, dùng trong bucket policy"
+  type        = string
+}
+
+variable "frontend_bucket_regional_domain_name" {
+  description = "Domain theo region của bucket frontend (origin của CloudFront)"
+  type        = string
+}
+
+variable "api_endpoint" {
+  description = "URL gốc của API Gateway, dạng https://<id>.execute-api.<region>.amazonaws.com"
+  type        = string
+}

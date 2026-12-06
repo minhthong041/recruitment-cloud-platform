@@ -2,7 +2,8 @@
 #
 #   modules/network      VPC 2 AZ, subnet public/private, Security Group
 #   modules/database     RDS PostgreSQL (Single-AZ khi dev), DynamoDB tables
-#   modules/storage      S3 (frontend, CV/logo), CloudFront
+#   modules/storage      S3 (frontend, CV, ảnh)
+#   modules/cdn          CloudFront cho web React, /api/* chuyển tới API Gateway
 #   modules/auth         Cognito User Pool + nhóm candidate/employer
 #   modules/compute      ECS Cluster, Fargate services, ALB, Auto Scaling (ECR đang ở file này)
 #   modules/api          API Gateway HTTP API, VPC Link, Cognito JWT Authorizer
@@ -140,6 +141,16 @@ module "api" {
   vpc_link_security_group_id = module.network.vpc_link_security_group_id
   alb_listener_arn           = module.compute.alb_listener_arn
   api_paths                  = module.compute.api_paths
+}
+
+module "cdn" {
+  source = "./modules/cdn"
+
+  project_name                         = var.project_name
+  frontend_bucket_name                 = module.storage.bucket_names["frontend"]
+  frontend_bucket_arn                  = module.storage.bucket_arns["frontend"]
+  frontend_bucket_regional_domain_name = module.storage.bucket_regional_domain_names["frontend"]
+  api_endpoint                         = module.api.api_endpoint
 }
 
 module "cicd" {
