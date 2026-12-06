@@ -152,8 +152,8 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
   access log ở `/aws/apigateway/recruitment-api`. Mỗi service có 2 route `ANY /api/<tên>` và `ANY /api/<tên>/{proxy+}`;
   đường dẫn khác bị API Gateway trả 404. Đường dẫn được giữ nguyên khi chuyển tới service.
 - **Xác thực:** mặc định mọi route cần **ID token** Cognito (`Authorization: Bearer <id_token>`), thiếu hoặc sai thì
-  API Gateway trả 401, không tới service. API Gateway ghi đè `x-user-sub`, `x-user-email`, `x-user-groups` từ claims;
-  route công khai xóa các header này. Route công khai liệt kê trong `terraform/modules/api/routes.json` (`public`),
+  API Gateway trả 401, không tới service. API Gateway ghi đè `x-user-sub`, `x-user-email` từ claims và xóa
+  `x-user-groups` (chưa ghi được vì claim `cognito:groups` có dấu hai chấm, chờ việc 16); route công khai xóa cả ba. Route công khai liệt kê trong `terraform/modules/api/routes.json` (`public`),
   lấy đúng các API có `security: []` trong `docs/openapi`.
 - **Thêm API công khai:** sửa OpenAPI (`security: []`) **và** thêm route vào `routes.json`. CI (job `terraform`) chạy
   `test_routes.py` để kiểm hai nơi khớp nhau. Nếu đường dẫn chữ cố định cần đăng nhập trùng chỗ `{biến}` của một route

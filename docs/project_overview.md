@@ -62,7 +62,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 * **Amazon VPC:** 2 Availability Zone, subnet public/private, Security Group theo nguyên tắc quyền tối thiểu.
 * **Truyền danh tính người dùng:** API Gateway ghi đè claims đã xác thực vào header ở route cần đăng nhập và xóa các header này ở route công khai; ALB là internal nên không ai gọi thẳng vào service được. Tên header (chốt ở PR #7):
   * `x-user-sub` ← claim `sub`: xác định người gọi.
-  * `x-user-groups` ← claim `cognito:groups`: phân quyền `candidate` / `employer`. Dạng giá trị thực tế (ví dụ `candidate` hay `[candidate]`) ghi lại sau khi kiểm bằng token thật; service đọc được cả hai.
+  * `x-user-groups`: phân quyền `candidate` / `employer`. **Chưa có:** API Gateway không nhận claim có dấu hai chấm (`cognito:groups`) trong parameter mapping. Việc 16 thêm một claim không dấu hai chấm vào ID token (Pre Token Generation trigger) rồi C nối vào header này; trước đó API Gateway luôn xóa `x-user-groups` client tự gửi, service chưa dựa vào header này được.
   * `x-user-email` ← claim `email`: chỉ để log; email lưu vào dữ liệu luôn lấy từ User Service.
   * Service đọc danh tính từ các header này, không tự giải mã JWT. Riêng Notification Service (Lambda được API Gateway gọi trực tiếp) đọc `requestContext.authorizer.jwt.claims`.
 * **Route công khai và route cần đăng nhập:** mặc định mọi route cần ID token (gửi access token sẽ bị 401 vì không có `aud`). Route công khai là các API có `security: []` trong `docs/openapi`, liệt kê ở `infra/terraform/modules/api/routes.json`; CI kiểm hai nơi khớp nhau.

@@ -29,11 +29,15 @@ resource "aws_apigatewayv2_authorizer" "cognito" {
 
 locals {
   # Header danh tính service đọc. Service không tự kiểm JWT mà tin các header này.
+  # x-user-groups chưa ghi được: API Gateway từ chối claim có dấu hai chấm ("cognito:groups"). Việc 16 thêm
+  # claim không dấu hai chấm bằng Pre Token Generation trigger rồi mới thêm header này.
   user_header_claims = {
-    "x-user-sub"    = "sub"
-    "x-user-email"  = "email"
-    "x-user-groups" = "cognito:groups"
+    "x-user-sub"   = "sub"
+    "x-user-email" = "email"
   }
+
+  # Header vẫn phải xóa ở mọi route để client không tự gửi giả.
+  user_headers_to_remove = ["x-user-sub", "x-user-email", "x-user-groups"]
 
   integration_common = {
     integration_type       = "HTTP_PROXY"
@@ -55,10 +59,13 @@ resource "aws_apigatewayv2_integration" "alb_auth" {
   payload_format_version = local.integration_common.payload_format_version
   timeout_milliseconds   = local.integration_common.timeout_milliseconds
 
-  request_parameters = {
-    for header, claim in local.user_header_claims :
-    "overwrite:header.${header}" => "$context.authorizer.claims.${claim}"
-  }
+  request_parameters = merge(
+    {
+      for header, claim in local.user_header_claims :
+      "overwrite:header.${header}" => "$context.authorizer.claims.${claim}"
+    },
+    { "remove:header.x-user-groups" = "''" },
+  )
 }
 
 # Route công khai: xóa header danh tính để client không giả được người dùng.
@@ -73,7 +80,7 @@ resource "aws_apigatewayv2_integration" "alb_public" {
   timeout_milliseconds   = local.integration_common.timeout_milliseconds
 
   request_parameters = {
-    for header in keys(local.user_header_claims) : "remove:header.${header}" => "''"
+    for header in local.user_headers_to_remove : "remove:header.${header}" => "''"
   }
 }
 
