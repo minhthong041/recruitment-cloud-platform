@@ -95,3 +95,8 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform -chdir=terraform init -backend=false -input=false
       - run: terraform -chdir=terraform validate
+      # Test CloudFront Function (đổi đường dẫn SPA về index.html)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test terraform/modules/cdn/*.test.mjs
