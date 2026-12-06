@@ -66,3 +66,26 @@ resource "aws_lb_listener_rule" "service" {
     }
   }
 }
+
+# API nội bộ /api/users/internal/* chỉ gọi qua Service Connect (không qua ALB). Request từ Internet tới
+# đường dẫn này (qua API Gateway → ALB) trả 404 trước khi tới rule của user-service (priority 10).
+resource "aws_lb_listener_rule" "block_internal" {
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 5
+
+  action {
+    type = "fixed-response"
+
+    fixed_response {
+      content_type = "application/json"
+      message_body = jsonencode({ detail = "Not Found" })
+      status_code  = "404"
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/api/users/internal", "/api/users/internal/*"]
+    }
+  }
+}

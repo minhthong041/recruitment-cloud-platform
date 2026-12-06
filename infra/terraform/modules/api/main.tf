@@ -1,6 +1,6 @@
 # API Gateway HTTP API là cửa vào công khai duy nhất của backend.
 # Request /api/<tên>/... đi qua VPC Link tới ALB internal, ALB chia tiếp theo đường dẫn tới service ECS.
-# Đợt 2 bổ sung: Cognito JWT Authorizer trên route, chặn /api/users/internal.
+# Mặc định mọi route cần ID token Cognito (JWT Authorizer); route công khai lấy theo OpenAPI trong routes.json.
 
 resource "aws_apigatewayv2_api" "main" {
   name          = "${var.project_name}-api"
@@ -14,31 +14,106 @@ resource "aws_apigatewayv2_vpc_link" "main" {
   security_group_ids = [var.vpc_link_security_group_id]
 }
 
-# Một integration dùng chung: giữ nguyên method và đường dẫn, ALB chọn service theo path.
-resource "aws_apigatewayv2_integration" "alb" {
-  api_id                 = aws_apigatewayv2_api.main.id
-  integration_type       = "HTTP_PROXY"
-  integration_method     = "ANY"
-  connection_type        = "VPC_LINK"
-  connection_id          = aws_apigatewayv2_vpc_link.main.id
-  integration_uri        = var.alb_listener_arn
-  payload_format_version = "1.0"
-  timeout_milliseconds   = 29000
+# Kiểm tra ID token Cognito (aud = app client id). Access token không có aud nên bị từ chối (401).
+resource "aws_apigatewayv2_authorizer" "cognito" {
+  api_id           = aws_apigatewayv2_api.main.id
+  name             = "cognito"
+  authorizer_type  = "JWT"
+  identity_sources = ["$request.header.Authorization"]
+
+  jwt_configuration {
+    issuer   = var.jwt_issuer
+    audience = [var.jwt_audience]
+  }
 }
 
 locals {
-  # Mỗi service 2 route: /api/<tên> (gồm /health ở dạng con) và /api/<tên>/{proxy+}.
-  route_keys = toset(flatten([
-    for p in var.api_paths : ["ANY /api/${p}", "ANY /api/${p}/{proxy+}"]
-  ]))
+  # Header danh tính service đọc. Service không tự kiểm JWT mà tin các header này.
+  user_header_claims = {
+    "x-user-sub"    = "sub"
+    "x-user-email"  = "email"
+    "x-user-groups" = "cognito:groups"
+  }
+
+  integration_common = {
+    integration_type       = "HTTP_PROXY"
+    integration_method     = "ANY"
+    connection_type        = "VPC_LINK"
+    payload_format_version = "1.0"
+    timeout_milliseconds   = 29000
+  }
+}
+
+# Route cần đăng nhập: ghi đè header bằng claims của token, client có tự gửi cũng bị thay.
+resource "aws_apigatewayv2_integration" "alb_auth" {
+  api_id                 = aws_apigatewayv2_api.main.id
+  integration_type       = local.integration_common.integration_type
+  integration_method     = local.integration_common.integration_method
+  connection_type        = local.integration_common.connection_type
+  connection_id          = aws_apigatewayv2_vpc_link.main.id
+  integration_uri        = var.alb_listener_arn
+  payload_format_version = local.integration_common.payload_format_version
+  timeout_milliseconds   = local.integration_common.timeout_milliseconds
+
+  request_parameters = {
+    for header, claim in local.user_header_claims :
+    "overwrite:header.${header}" => "$context.authorizer.claims.${claim}"
+  }
+}
+
+# Route công khai: xóa header danh tính để client không giả được người dùng.
+resource "aws_apigatewayv2_integration" "alb_public" {
+  api_id                 = aws_apigatewayv2_api.main.id
+  integration_type       = local.integration_common.integration_type
+  integration_method     = local.integration_common.integration_method
+  connection_type        = local.integration_common.connection_type
+  connection_id          = aws_apigatewayv2_vpc_link.main.id
+  integration_uri        = var.alb_listener_arn
+  payload_format_version = local.integration_common.payload_format_version
+  timeout_milliseconds   = local.integration_common.timeout_milliseconds
+
+  request_parameters = {
+    for header in keys(local.user_header_claims) : "remove:header.${header}" => "''"
+  }
+}
+
+# Integration cũ (chưa có xác thực) trở thành integration công khai, giữ nguyên ID.
+moved {
+  from = aws_apigatewayv2_integration.alb
+  to   = aws_apigatewayv2_integration.alb_public
+}
+
+locals {
+  routes = jsondecode(file("${path.module}/routes.json"))
+
+  # Mỗi service 2 route mặc định: /api/<tên> và /api/<tên>/{proxy+}, đều cần đăng nhập.
+  # "protected": đường dẫn cố định trùng chỗ biến của một route công khai (ví dụ /api/jobs/mine và
+  # GET /api/jobs/{id}); khai báo riêng để không bị route công khai khớp trước. Xem test_routes.py.
+  route_keys = toset(concat(
+    flatten([for p in var.api_paths : ["ANY /api/${p}", "ANY /api/${p}/{proxy+}"]]),
+    local.routes.protected,
+  ))
+
+  public_route_keys = toset(local.routes.public)
 }
 
 resource "aws_apigatewayv2_route" "service" {
   for_each = local.route_keys
 
+  api_id             = aws_apigatewayv2_api.main.id
+  route_key          = each.key
+  target             = "integrations/${aws_apigatewayv2_integration.alb_auth.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.cognito.id
+}
+
+# Route công khai theo OpenAPI (security: []), cụ thể hơn route mặc định nên được chọn trước.
+resource "aws_apigatewayv2_route" "public" {
+  for_each = local.public_route_keys
+
   api_id    = aws_apigatewayv2_api.main.id
   route_key = each.key
-  target    = "integrations/${aws_apigatewayv2_integration.alb.id}"
+  target    = "integrations/${aws_apigatewayv2_integration.alb_public.id}"
 }
 
 resource "aws_cloudwatch_log_group" "access" {

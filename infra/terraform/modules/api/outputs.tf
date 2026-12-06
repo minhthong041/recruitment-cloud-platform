@@ -1,5 +1,5 @@
 output "api_id" {
-  description = "ID của HTTP API (Đợt 2 gắn JWT Authorizer)"
+  description = "ID của HTTP API"
   value       = aws_apigatewayv2_api.main.id
 }
 

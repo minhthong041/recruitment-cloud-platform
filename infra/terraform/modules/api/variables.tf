@@ -34,3 +34,13 @@ variable "throttling_burst_limit" {
   type        = number
   default     = 50
 }
+
+variable "jwt_issuer" {
+  description = "Issuer của Cognito User Pool (https://cognito-idp.<region>.amazonaws.com/<pool id>)"
+  type        = string
+}
+
+variable "jwt_audience" {
+  description = "App client id của frontend: ID token có aud bằng giá trị này"
+  type        = string
+}
