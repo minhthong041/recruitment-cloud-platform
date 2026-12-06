@@ -37,3 +37,8 @@ output "cicd" {
   description = "IAM role cho GitHub Actions (OIDC), điền vào Variable AWS_DEPLOY_ROLE_ARN"
   value       = module.cicd
 }
+
+output "cdn" {
+  description = "CloudFront của web: URL mở web, ID distribution (điền CLOUDFRONT_DISTRIBUTION_ID)"
+  value       = module.cdn
+}
