@@ -128,3 +128,30 @@ resource "aws_iam_role_policy" "deploy_ecs" {
   role   = aws_iam_role.github_deploy.id
   policy = data.aws_iam_policy_document.deploy_ecs.json
 }
+
+# Workflow deploy-frontend: đồng bộ bản build lên bucket frontend rồi xóa cache CloudFront.
+data "aws_iam_policy_document" "deploy_frontend" {
+  statement {
+    sid       = "FrontendList"
+    actions   = ["s3:ListBucket"]
+    resources = [var.frontend_bucket_arn]
+  }
+
+  statement {
+    sid       = "FrontendWrite"
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["${var.frontend_bucket_arn}/*"]
+  }
+
+  statement {
+    sid       = "InvalidateCache"
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = [var.cloudfront_distribution_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "deploy_frontend" {
+  name   = "deploy-frontend"
+  role   = aws_iam_role.github_deploy.id
+  policy = data.aws_iam_policy_document.deploy_frontend.json
+}

@@ -53,3 +53,13 @@ variable "rds_instance_arn" {
   description = "RDS instance mà workflow kiểm tra trạng thái trước khi chạy migrate"
   type        = string
 }
+
+variable "frontend_bucket_arn" {
+  description = "ARN bucket frontend, workflow deploy-frontend đồng bộ bản build lên đây"
+  type        = string
+}
+
+variable "cloudfront_distribution_arn" {
+  description = "ARN CloudFront của web, workflow deploy-frontend xóa cache sau khi đồng bộ"
+  type        = string
+}

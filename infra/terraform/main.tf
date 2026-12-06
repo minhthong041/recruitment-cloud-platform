@@ -9,7 +9,7 @@
 #   modules/api          API Gateway HTTP API, VPC Link, Cognito JWT Authorizer
 #   modules/messaging    SQS + DLQ, SES, Lambda Notification
 #   modules/monitoring   CloudWatch Log Groups, Dashboard, Alarms
-#   modules/cicd         IAM role cho GitHub Actions (OIDC) deploy lên ECS
+#   modules/cicd         IAM role cho GitHub Actions (OIDC) deploy lên ECS và frontend
 
 # Tạo đầu tiên: cảnh báo chi phí để tránh phát sinh ngoài ý muốn.
 resource "aws_budgets_budget" "monthly" {
@@ -166,4 +166,7 @@ module "cicd" {
   pass_role_arns           = concat([module.compute.execution_role_arn], values(module.compute.task_role_arns))
   log_group_arns           = values(module.compute.log_group_arns)
   rds_instance_arn         = module.database.rds_instance_arn
+
+  frontend_bucket_arn         = module.storage.bucket_arns["frontend"]
+  cloudfront_distribution_arn = module.cdn.distribution_arn
 }
