@@ -24,8 +24,11 @@ info:
 
     - API Gateway **ghi đè** các header này ở route cần đăng nhập và **xóa** chúng ở route công khai, ALB là internal,
       nên client không giả được header. Thiếu `x-user-sub` ở route cần đăng nhập thì service trả 401.
-    - `x-user-groups` được đọc theo cả ba dạng `candidate`, `candidate,employer` và `[candidate employer]`
-      (dạng thực tế phụ thuộc parameter mapping của API Gateway, sẽ ghi lại sau khi C cấu hình).
+    - `x-user-groups` được đọc theo cả ba dạng `candidate`, `candidate,employer` và `[candidate employer]`.
+      **Hiện API Gateway chưa ghi được header này** (claim `cognito:groups` có dấu hai chấm, xem PR #20) và luôn
+      xóa nó; việc 16 thêm claim vai trò không dấu hai chấm. Trước đó trên AWS các API giới hạn theo group
+      (`POST /uploads`, `POST /api/applications`, `/mine`, `/received`) trả 403; API chỉ kiểm tra chủ sở hữu
+      (`GET /{id}`, `PATCH /{id}/status`, `GET /{id}/cv`) vẫn chạy.
     - Chạy local (không có API Gateway): gửi tay các header này, ví dụ
       `curl -H "x-user-sub: <uuid>" -H "x-user-groups: candidate" ...`.
     - Dữ liệu của service khác lấy qua API nội bộ (ECS Service Connect), không đọc database của service khác:
@@ -129,19 +132,21 @@ paths:
       operationId: createApplication
       description: |
         Chỉ group `candidate`. Các bước:
-        1. Gọi Job Service `GET /api/jobs/{job_id}`: không có → 404; `status` khác `Open` hoặc đã quá `deadline` → 400.
-           Lưu bản sao `job_title`, `employer_id`.
-        2. Kiểm tra `cv_key` bắt đầu bằng `cv/<sub>/` và object tồn tại trên S3 (`HeadObject`), sai → 400.
-        3. Gọi User Service `GET /api/users/internal/{sub}` lấy `email`, `display_name` của ứng viên
-           (lưu vào `candidate_email`, `candidate_name`) và `GET /api/users/internal/{employer_id}` lấy email nhà tuyển dụng.
-           Ứng viên chưa có hồ sơ (`display_name = null`) → 400.
-        4. Ghi `applications` (status `Pending`) và một dòng `application_status_histories` (`old_status = null`) trong cùng transaction.
-        5. Sau khi commit, gửi sự kiện `ApplicationSubmitted` lên SQS (người nhận: nhà tuyển dụng).
-           Gửi SQS lỗi thì vẫn giữ hồ sơ đã lưu, ghi log lỗi và vẫn trả **201** (giống đổi trạng thái;
-           thông báo bị mất chấp nhận được ở phạm vi đồ án, có thể bổ sung Outbox sau).
+        1. `cv_key` phải bắt đầu bằng `cv/<sub>/`, sai → 400.
+        2. Đã nộp vào tin này rồi (kể cả đã bị `Rejected`) → 409.
+        3. Gọi Job Service `GET /api/jobs/{job_id}`: không có → 404; `status` khác `Open` hoặc đã quá `deadline`
+           (hết ngày `deadline` theo giờ Việt Nam, UTC+7) → 400. Lưu bản sao `job_title`, `employer_id`.
+        4. Object `cv_key` phải tồn tại trên bucket CV (`HeadObject`), không có → 400.
+        5. Gọi User Service `GET /api/users/internal/{sub}` lấy `email`, `display_name` của ứng viên
+           (lưu vào `candidate_email`, `candidate_name`). Ứng viên chưa có hồ sơ (`display_name = null`) → 400.
+        6. Ghi `applications` (status `Pending`) và một dòng `application_status_histories` (`old_status = null`)
+           trong cùng transaction. Hai request nộp cùng lúc: unique `(job_id, candidate_id)` chặn request sau → 409.
+        7. **Đợt 3:** sau khi commit, lấy email nhà tuyển dụng (`GET /api/users/internal/{employer_id}`) và gửi sự kiện
+           `ApplicationSubmitted` lên SQS (người nhận: nhà tuyển dụng). Gửi SQS lỗi thì vẫn giữ hồ sơ đã lưu,
+           ghi log lỗi và vẫn trả **201** (thông báo bị mất chấp nhận được ở phạm vi đồ án, có thể bổ sung Outbox sau).
 
-        Đã nộp vào tin này rồi (kể cả đã bị `Rejected`) → 409.
-        Job Service hoặc User Service không trả lời → 503, không ghi gì vào database.
+        Job Service hoặc User Service không trả lời trong `SERVICE_TIMEOUT_SECONDS` (mặc định 3 giây) hoặc lỗi 5xx → 503,
+        không ghi gì vào database.
       requestBody:
         required: true
         content:
@@ -239,7 +244,9 @@ paths:
       summary: Đổi trạng thái hồ sơ (duyệt / từ chối)
       operationId: updateApplicationStatus
       description: |
-        Chỉ nhà tuyển dụng của tin (`employer_id = sub`); người khác nhận 404.
+        Chỉ nhà tuyển dụng của tin (`employer_id = sub`); người khác (kể cả ứng viên của hồ sơ) nhận 404.
+        Không kiểm tra `x-user-groups`: chủ tin chắc chắn là nhà tuyển dụng.
+        `status` chỉ nhận 4 giá trị bên dưới; gửi `Pending` hoặc giá trị khác → 400.
 
         Chuyển trạng thái hợp lệ (sai → 409):
 
@@ -250,8 +257,9 @@ paths:
         | `Interviewing` | `Approved`, `Rejected` |
         | `Approved`, `Rejected` | (kết thúc, không đổi được nữa) |
 
-        Cập nhật `applications.status`, ghi một dòng `application_status_histories` (`changed_by = sub`)
-        trong cùng transaction, rồi gửi sự kiện `ApplicationStatusChanged` lên SQS (người nhận: ứng viên,
+        Cập nhật `applications.status`, `updated_at`, ghi một dòng `application_status_histories` (`changed_by = sub`)
+        trong cùng transaction (khóa dòng hồ sơ bằng `SELECT ... FOR UPDATE` để hai lần đổi cùng lúc không ghi đè nhau).
+        **Đợt 3:** sau đó gửi sự kiện `ApplicationStatusChanged` lên SQS (người nhận: ứng viên,
         email = `candidate_email`). Gửi SQS lỗi thì vẫn giữ thay đổi trong database và ghi log lỗi
         (thông báo bị mất chấp nhận được ở phạm vi đồ án; có thể bổ sung Outbox sau).
       requestBody:
@@ -267,7 +275,6 @@ paths:
               schema: { $ref: "#/components/schemas/ApplicationDetail" }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -289,6 +296,7 @@ paths:
               schema: { $ref: "#/components/schemas/DownloadUrl" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
 components:
   securitySchemes:
@@ -364,7 +372,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ValidationError" }
     DependencyUnavailable:
-      description: Job Service hoặc User Service tạm thời không trả lời
+      description: Job Service hoặc User Service tạm thời không trả lời, hoặc chưa cấu hình bucket CV
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
