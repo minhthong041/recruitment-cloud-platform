@@ -137,6 +137,8 @@ paths:
         3. Gọi Job Service `GET /api/jobs/{job_id}`: không có → 404; `status` khác `Open` hoặc đã quá `deadline`
            (hết ngày `deadline` theo giờ Việt Nam, UTC+7) → 400. Lưu bản sao `job_title`, `employer_id`.
         4. Object `cv_key` phải tồn tại trên bucket CV (`HeadObject`), không có → 400.
+           Task role cần `s3:GetObject` **và** `s3:ListBucket` trên bucket CV: thiếu `ListBucket` thì S3 trả 403
+           cho cả file không tồn tại; service gặp 403 hoặc lỗi kết nối S3 thì trả 503.
         5. Gọi User Service `GET /api/users/internal/{sub}` lấy `email`, `display_name` của ứng viên
            (lưu vào `candidate_email`, `candidate_name`). Ứng viên chưa có hồ sơ (`display_name = null`) → 400.
         6. Ghi `applications` (status `Pending`) và một dòng `application_status_histories` (`old_status = null`)
@@ -501,8 +503,17 @@ components:
       required: [count, next, previous, results]
       properties:
         count: { type: integer, example: 3 }
-        next: { type: [string, "null"], format: uri }
-        previous: { type: [string, "null"], format: uri }
+        next:
+          type: [string, "null"]
+          format: uri-reference
+          description: |
+            Đường dẫn **tương đối** (không có host) vì service nằm sau CloudFront → API Gateway → ALB nội bộ,
+            host service nhìn thấy không phải domain web. Frontend gọi cùng domain nên dùng trực tiếp được.
+          example: /api/applications/mine?page=2&page_size=20
+        previous:
+          type: [string, "null"]
+          format: uri-reference
+          example: /api/applications/mine?page=1&page_size=20
         results:
           type: array
           items: { $ref: "#/components/schemas/Application" }

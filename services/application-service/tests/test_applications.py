@@ -13,6 +13,7 @@ from datetime import date, timedelta
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 from moto import mock_aws
 from sqlalchemy.engine import make_url
@@ -230,6 +231,23 @@ def test_cv_not_uploaded_returns_400(env):
     assert response.json() == {"detail": "Không tìm thấy file CV, hãy upload lại."}
 
 
+def test_cv_check_forbidden_returns_503(env):
+    """Task role thiếu quyền: S3 trả 403 cho HeadObject, không được thành lỗi 500."""
+
+    class ForbiddenS3:
+        def head_object(self, **kwargs):
+            raise ClientError({"Error": {"Code": "403", "Message": "Forbidden"}}, "HeadObject")
+
+    job = env.clients.add_job()
+    cv_key = env.upload_cv()
+    app.dependency_overrides[get_s3_client] = ForbiddenS3
+
+    response = env.apply(job, cv_key=cv_key)
+
+    assert response.status_code == 503
+    assert "detail" in response.json()
+
+
 def test_candidate_without_profile_returns_400(env):
     job = env.clients.add_job()
     env.clients.users[CANDIDATE] = UserInfo(CANDIDATE, "a@example.com", None)
@@ -293,7 +311,10 @@ def test_mine_lists_only_own_applications_newest_first(env):
     assert body["count"] == 3
     assert [item["job_title"] for item in body["results"]] == ["Job 2", "Job 1"]
     assert body["previous"] is None
+    # Link tương đối (không lộ host nội bộ của ALB), giữ nguyên các tham số khác.
+    assert body["next"].startswith("/api/applications/mine?")
     assert "page=2" in body["next"]
+    assert "page_size=2" in body["next"]
 
     second = env.client.get(body["next"], headers=env.headers(CANDIDATE, "candidate")).json()
     assert [item["job_title"] for item in second["results"]] == ["Job 0"]
@@ -366,6 +387,15 @@ def test_detail_visible_to_candidate_and_employer_only(env):
     stranger = env.client.get(url, headers=env.headers(OTHER_EMPLOYER, "employer"))
     assert stranger.status_code == 404
     assert stranger.json() == {"detail": "Không tìm thấy hồ sơ."}
+
+
+def test_invalid_application_id_returns_400_with_id_field(env):
+    response = env.client.get(
+        "/api/applications/not-a-uuid", headers=env.headers(CANDIDATE, "candidate")
+    )
+
+    assert response.status_code == 400
+    assert list(response.json()) == ["id"]
 
 
 def test_unknown_application_returns_404(env):

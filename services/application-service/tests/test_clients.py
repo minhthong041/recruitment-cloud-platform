@@ -76,6 +76,34 @@ def test_job_service_failure_raises_503(handler):
     assert exc.value.status_code == 503
 
 
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, text="<html>not json</html>"),
+        httpx.Response(200, json={"id": str(JOB_ID), "title": "x"}),
+        httpx.Response(
+            200,
+            json={
+                "id": str(JOB_ID),
+                "employer_id": str(USER_ID),
+                "title": "x",
+                "status": "Open",
+                "deadline": "31/12/2026",
+            },
+        ),
+    ],
+    ids=["not-json", "missing-field", "bad-deadline"],
+)
+def test_job_service_wrong_contract_raises_503(response):
+    with pytest.raises(DependencyUnavailable):
+        _run(_clients(lambda r: response).get_job(JOB_ID))
+
+
+def test_user_service_wrong_contract_raises_503():
+    with pytest.raises(DependencyUnavailable):
+        _run(_clients(lambda r: httpx.Response(200, json=[])).get_user(USER_ID))
+
+
 def test_get_user_sends_internal_token(monkeypatch):
     monkeypatch.setattr(settings, "internal_api_token", "secret-token")
     seen = {}

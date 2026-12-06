@@ -69,15 +69,20 @@ class ServiceClients:
         if response.status_code != 200:
             logger.warning("Job Service trả %s cho %s", response.status_code, url)
             raise DependencyUnavailable("Job Service")
-        data = response.json()
-        deadline = data.get("deadline")
-        return JobInfo(
-            id=uuid.UUID(data["id"]),
-            title=data["title"],
-            employer_id=uuid.UUID(data["employer_id"]),
-            status=data["status"],
-            deadline=date.fromisoformat(deadline) if deadline else None,
-        )
+        try:
+            data = response.json()
+            deadline = data.get("deadline")
+            return JobInfo(
+                id=uuid.UUID(data["id"]),
+                title=data["title"],
+                employer_id=uuid.UUID(data["employer_id"]),
+                status=data["status"],
+                deadline=date.fromisoformat(deadline) if deadline else None,
+            )
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            # Sai hợp đồng giữa hai service: báo 503 kèm log, không để thành lỗi 500 khó hiểu.
+            logger.error("Job Service trả dữ liệu không đúng hợp đồng cho %s: %r", url, exc)
+            raise DependencyUnavailable("Job Service") from exc
 
     async def get_user(self, user_id: uuid.UUID) -> UserInfo | None:
         """GET /api/users/internal/{id} kèm X-Internal-Token; chưa có bản ghi users → None."""
@@ -90,10 +95,14 @@ class ServiceClients:
             # 403: INTERNAL_API_TOKEN hai bên không khớp (lỗi cấu hình, không phải lỗi người dùng).
             logger.error("User Service trả %s cho %s", response.status_code, url)
             raise DependencyUnavailable("User Service")
-        data = response.json()
-        return UserInfo(
-            id=uuid.UUID(data["id"]), email=data["email"], display_name=data.get("display_name")
-        )
+        try:
+            data = response.json()
+            return UserInfo(
+                id=uuid.UUID(data["id"]), email=data["email"], display_name=data.get("display_name")
+            )
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            logger.error("User Service trả dữ liệu không đúng hợp đồng cho %s: %r", url, exc)
+            raise DependencyUnavailable("User Service") from exc
 
 
 def get_service_clients() -> ServiceClients:

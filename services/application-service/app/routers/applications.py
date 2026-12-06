@@ -4,7 +4,7 @@ Theo docs/openapi/application-service.yaml. Sự kiện SQS (ApplicationSubmitte
 ApplicationStatusChanged) làm ở Đợt 3; khi đó gửi sau khi commit, lỗi gửi chỉ ghi log.
 """
 
-import asyncio
+import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Annotated, Literal
@@ -22,8 +22,9 @@ from app.clients import ServiceClients, get_service_clients
 from app.config import settings
 from app.db import get_session
 from app.models import Application, ApplicationStatus, ApplicationStatusHistory
-from app.storage import get_s3_client
+from app.storage import get_s3_client, run_s3
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -127,12 +128,25 @@ def _today_vietnam() -> date:
 
 async def _cv_exists(s3, key: str) -> bool:
     try:
-        await asyncio.to_thread(s3.head_object, Bucket=settings.cv_bucket_name, Key=key)
+        await run_s3(s3.head_object, Bucket=settings.cv_bucket_name, Key=key)
     except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+        code = exc.response.get("Error", {}).get("Code")
+        if code in {"404", "NoSuchKey", "NotFound"}:
             return False
-        raise
+        # 403: task role thiếu quyền. Lưu ý thiếu s3:ListBucket thì S3 trả 403 (không phải 404)
+        # cho cả file không tồn tại, nên task role cần s3:GetObject + s3:ListBucket trên bucket CV.
+        logger.error("HeadObject %s lỗi %s: %r", key, code, exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Không kiểm tra được file CV, thử lại sau."
+        ) from exc
     return True
+
+
+def _page_link(request: Request, page: int) -> str:
+    # Đường dẫn tương đối: sau CloudFront → API Gateway → ALB, host/scheme service nhìn thấy là
+    # của ALB nội bộ (http), link tuyệt đối sẽ sai. Frontend gọi cùng domain nên dùng thẳng được.
+    url = request.url.include_query_params(page=page)
+    return f"{url.path}?{url.query}"
 
 
 async def _paginate(
@@ -149,8 +163,8 @@ async def _paginate(
     has_next = page * page_size < count
     return ApplicationPage(
         count=count,
-        next=str(request.url.include_query_params(page=page + 1)) if has_next else None,
-        previous=str(request.url.include_query_params(page=page - 1)) if page > 1 else None,
+        next=_page_link(request, page + 1) if has_next else None,
+        previous=_page_link(request, page - 1) if page > 1 else None,
         results=[ApplicationOut.model_validate(row) for row in rows],
     )
 
@@ -282,16 +296,17 @@ async def list_received_applications(
     return await _paginate(session, request, conditions, page, page_size)
 
 
-@router.get("/{application_id}", response_model=ApplicationDetailOut, tags=["shared"])
-async def get_application(application_id: uuid.UUID, user: CurrentUserDep, session: SessionDep):
-    return ApplicationDetailOut.model_validate(await _get_visible(session, application_id, user))
+# Tham số đường dẫn tên `id` như OpenAPI, để lỗi ID sai định dạng trả 400 {"id": [...]}.
+@router.get("/{id}", response_model=ApplicationDetailOut, tags=["shared"])
+async def get_application(id: uuid.UUID, user: CurrentUserDep, session: SessionDep):
+    return ApplicationDetailOut.model_validate(await _get_visible(session, id, user))
 
 
-@router.patch("/{application_id}/status", response_model=ApplicationDetailOut, tags=["employer"])
+@router.patch("/{id}/status", response_model=ApplicationDetailOut, tags=["employer"])
 async def update_application_status(
-    application_id: uuid.UUID, body: StatusUpdate, user: CurrentUserDep, session: SessionDep
+    id: uuid.UUID, body: StatusUpdate, user: CurrentUserDep, session: SessionDep
 ):
-    application = await _get_visible(session, application_id, user, lock=True)
+    application = await _get_visible(session, id, user, lock=True)
     # Chỉ nhà tuyển dụng của tin được đổi; ứng viên của hồ sơ cũng nhận 404 như người ngoài.
     if application.employer_id != user.sub:
         raise _not_found()
@@ -320,14 +335,14 @@ async def update_application_status(
     return ApplicationDetailOut.model_validate(application)
 
 
-@router.get("/{application_id}/cv", response_model=DownloadUrl, tags=["shared"])
+@router.get("/{id}/cv", response_model=DownloadUrl, tags=["shared"])
 async def get_application_cv_url(
-    application_id: uuid.UUID, user: CurrentUserDep, session: SessionDep, s3: S3Dep
+    id: uuid.UUID, user: CurrentUserDep, session: SessionDep, s3: S3Dep
 ):
-    application = await _get_visible(session, application_id, user)
+    application = await _get_visible(session, id, user)
     if not settings.cv_bucket_name:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Chưa cấu hình bucket lưu file.")
-    url = await asyncio.to_thread(
+    url = await run_s3(
         s3.generate_presigned_url,
         "get_object",
         Params={"Bucket": settings.cv_bucket_name, "Key": application.cv_key},
