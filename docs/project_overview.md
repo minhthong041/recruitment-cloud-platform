@@ -39,7 +39,7 @@ Hệ thống tuân thủ nguyên tắc **Database-per-service** và **Polyglot P
 Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến trúc Cloud Native:
 
 ### A. Tầng Client & Edge (Giao tiếp & Định tuyến)
-* **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN. CloudFront cũng phân phối ảnh avatar/logo từ bucket ảnh.
+* **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN. Request `/api/*` cũng đi qua CloudFront (không cache) tới API Gateway, nên web và API cùng domain, không cần CORS. CloudFront cũng phân phối ảnh avatar/logo từ bucket ảnh.
 * **Amazon API Gateway (HTTP API):** Cửa ngõ duy nhất (Single Entry Point) cho mọi request. Định tuyến theo URL tới các service trên Fargate (qua VPC Link + Application Load Balancer) hoặc tới Lambda.
 * **Amazon Cognito:** Quản lý Authentication và cấp JWT Token, với 2 nhóm người dùng `candidate` / `employer`. API Gateway dùng Cognito JWT Authorizer để chặn request không hợp lệ ngay tại cửa ngõ. Frontend gửi **ID token** (có claim `email`); Lambda Post-Confirmation gán nhóm cho người dùng mới.
 

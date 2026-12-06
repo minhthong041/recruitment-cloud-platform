@@ -213,6 +213,28 @@ aws logs tail /aws/apigateway/recruitment-api --since 15m   # integrationError c
 
 Đợt 2 bổ sung: Cognito JWT Authorizer trên route, ghi claims vào header, chặn `/api/users/internal`, ECS Service Connect.
 
+### Web frontend (CloudFront)
+
+`terraform/modules/cdn` tạo một CloudFront distribution cho web React (`PriceClass_200`, domain `*.cloudfront.net`):
+
+| Đường dẫn | Đi tới | Cache |
+|---|---|---|
+| `/api/*` | API Gateway (giữ nguyên `Authorization`, query string) | Không |
+| còn lại | bucket `recruitment-frontend-*`, đọc qua Origin Access Control | Có (`assets/` 1 năm, `index.html` luôn hỏi lại) |
+
+- Web và API cùng domain nên **không cần CORS**; bản build để trống `VITE_API_BASE_URL`, giống chạy local với Vite proxy.
+- CloudFront Function `recruitment-spa-rewrite` đổi đường dẫn không có phần mở rộng (`/jobs/123`) thành `/index.html`
+  để F5 vẫn ra app. Không dùng trang lỗi 403/404 → `index.html` vì sẽ biến lỗi JSON của `/api/*` thành HTML.
+  Test: `node --test terraform/modules/cdn/*.test.mjs` (chạy trong CI).
+- Bucket vẫn chặn truy cập công khai; bucket policy chỉ cho đúng distribution này đọc.
+- Bucket ảnh (avatar, logo) chưa có CloudFront: làm ở Đợt 2.
+
+URL web và ID distribution:
+
+```powershell
+terraform output -json cdn | ConvertFrom-Json | Select-Object frontend_url, distribution_id
+```
+
 ### Deploy tự động (GitHub Actions)
 
 Workflow `.github/workflows/deploy-ecs.yml` tự chạy khi merge vào `main` có thay đổi trong `services/<tên>-service/`
@@ -243,7 +265,12 @@ Workflow đăng nhập AWS bằng **GitHub OIDC** (`terraform/modules/cicd`), kh
   Sai giá trị này thì workflow báo `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
 - Quyền tối thiểu: push 4 repository ECR, đăng ký task definition, chạy task migrate trên `recruitment-cluster`,
   cập nhật 4 service, `iam:PassRole` cho execution/task role của service, đọc log của service, xem trạng thái RDS.
-- Variables của Environment `aws`: `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN` (`terraform output cicd`), `ECS_CLUSTER`.
+- Variables của Environment `aws`: `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN` (`terraform output cicd`), `ECS_CLUSTER`;
+  cho frontend thêm `FRONTEND_BUCKET` (`terraform output storage`, khóa `frontend`) và `CLOUDFRONT_DISTRIBUTION_ID` (`terraform output cdn`).
+
+Workflow `.github/workflows/deploy-frontend.yml` tự chạy khi merge vào `main` có thay đổi trong `frontend/`:
+build, đồng bộ `dist/` lên bucket frontend (xóa file cũ), rồi xóa cache CloudFront. Role deploy chỉ có thêm quyền
+liệt kê/ghi/xóa object trong bucket frontend và tạo invalidation trên đúng distribution của web (policy `deploy-frontend`).
 
 Lưu ý:
 
@@ -272,6 +299,7 @@ Xem danh sách module dự kiến ở đầu file `terraform/main.tf`.
 - NAT Gateway tính phí theo giờ: môi trường dev đặt Fargate ở public subnet (Security Group chỉ nhận traffic từ ALB).
 - Phần chạy service (nếu bật cả tháng): ALB khoảng 20 USD, 4 task Fargate Spot khoảng 14 USD, 4 public IPv4 khoảng 15 USD,
   2 secret Django khoảng 0,8 USD. API Gateway HTTP API khoảng 1 USD mỗi triệu request, VPC Link không tính phí.
+- CloudFront: gói miễn phí vĩnh viễn 1 TB dữ liệu và 10 triệu request mỗi tháng, đồ án dùng không hết; distribution không tính phí theo giờ.
 - Khi không làm việc: `terraform apply "-var=service_desired_count=0"` và stop RDS. ALB vẫn tính phí theo giờ;
   nghỉ nhiều ngày thì `terraform destroy`.
 - AWS Budget chỉ **cảnh báo**, không tự tắt tài nguyên. Nhận email cảnh báo thì kiểm tra Cost Explorer ngay.

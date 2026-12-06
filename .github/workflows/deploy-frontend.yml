@@ -1,13 +1,19 @@
 # Build React -> đồng bộ lên S3 -> xóa cache CloudFront.
-# Variables cần có: AWS_REGION, AWS_DEPLOY_ROLE_ARN, FRONTEND_BUCKET, CLOUDFRONT_DISTRIBUTION_ID,
-#   VITE_API_BASE_URL, VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID
+# Variables (Environment aws): AWS_REGION, AWS_DEPLOY_ROLE_ARN, FRONTEND_BUCKET, CLOUDFRONT_DISTRIBUTION_ID
+#   (lấy từ `terraform output storage` và `terraform output cdn`), VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID.
+# VITE_API_BASE_URL để trống: CloudFront chuyển /api/* tới API Gateway trên cùng domain.
 name: Deploy - Frontend (S3 + CloudFront)
 
 on:
   workflow_dispatch:
-  # push:
-  #   branches: [main]
-  #   paths: ["frontend/**"]
+  push:
+    branches: [main]
+    paths: ["frontend/**", ".github/workflows/deploy-frontend.yml"]
+
+# Hai lần merge sát nhau: chạy lần lượt, không hủy lần đang đồng bộ dở.
+concurrency:
+  group: deploy-frontend
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -41,5 +47,11 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - run: aws s3 sync dist "s3://${{ vars.FRONTEND_BUCKET }}" --delete
+      # assets/ có hash trong tên file: cache 1 năm. index.html và file còn lại: trình duyệt luôn hỏi lại bản mới.
+      - run: >-
+          aws s3 sync dist/assets "s3://${{ vars.FRONTEND_BUCKET }}/assets" --delete
+          --cache-control "public,max-age=31536000,immutable"
+      - run: >-
+          aws s3 sync dist "s3://${{ vars.FRONTEND_BUCKET }}" --delete --exclude "assets/*"
+          --cache-control "no-cache"
       - run: aws cloudfront create-invalidation --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/*"
