@@ -84,7 +84,7 @@ def _match(pattern, path):
     return tuple(ranks)
 
 
-def select_route(method, path, route_keys):
+def select_route(method, path, route_keys, method_first=False):
     """Mô phỏng cách HTTP API chọn route (tài liệu AWS "Working with routes for HTTP APIs"):
     1. khớp hoàn toàn chữ cố định, 2. khớp có {biến}, 3. khớp có {proxy+}.
     Trong cùng mức: so từng đoạn (chữ cố định > biến); hòa thì method cụ thể > ANY."""
@@ -97,7 +97,10 @@ def select_route(method, path, route_keys):
         if ranks is None:
             continue
         tier = 2 if 2 in ranks else (1 if 1 in ranks else 0)
-        score = (tier, ranks, 0 if route_method == method else 1)
+        method_rank = 0 if route_method == method else 1
+        # method_first: giả định ngược lại (method cụ thể thắng trước, rồi mới tới đường dẫn).
+        # Tài liệu AWS không nói rõ thứ tự này, nên route "protected" phải an toàn theo cả hai cách.
+        score = (method_rank, tier, ranks) if method_first else (tier, ranks, method_rank)
         if best_score is None or score < best_score:
             best_key, best_score = key, score
     return best_key
@@ -122,6 +125,14 @@ class RoutesTest(unittest.TestCase):
             route = select_route(method, sample_path(path), self.all_routes)
             with self.subTest(op=f"{method} {path}", route=route):
                 self.assertIsNotNone(route)
+                self.assertNotIn(route, self.public)
+
+    def test_protected_operations_safe_if_method_wins_first(self):
+        for method, path, is_public in self.ops:
+            if is_public:
+                continue
+            route = select_route(method, sample_path(path), self.all_routes, method_first=True)
+            with self.subTest(op=f"{method} {path}", route=route):
                 self.assertNotIn(route, self.public)
 
     def test_every_public_operation_hits_public_route(self):

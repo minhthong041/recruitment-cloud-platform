@@ -16,6 +16,8 @@
   ],
   "protected": [
     "ANY /api/users/me/company-profile",
-    "ANY /api/jobs/mine"
+    "GET /api/users/me/company-profile",
+    "ANY /api/jobs/mine",
+    "GET /api/jobs/mine"
   ]
 }
