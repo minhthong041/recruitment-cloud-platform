@@ -117,6 +117,20 @@ describe("routing", () => {
     expect(await screen.findByRole("heading", { name: "Chi tiết tin tuyển dụng" })).toBeInTheDocument();
   });
 
+  it("401 for a guest on a public page stays on the page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response('{"detail":"Chưa đăng nhập."}', { status: 401 })),
+    );
+    renderAt("/jobs/123");
+    await screen.findByRole("heading", { name: "Chi tiết tin tuyển dụng" });
+    await act(async () => {
+      await apiGet("/api/applications").catch(() => {});
+    });
+    vi.unstubAllGlobals();
+    expect(screen.getByRole("heading", { name: "Chi tiết tin tuyển dụng" })).toBeInTheDocument();
+  });
+
   it("wrong role sees forbidden", async () => {
     renderAt("/employer/jobs", "candidate");
     expect(await screen.findByText("Bạn không có quyền xem trang này.")).toBeInTheDocument();

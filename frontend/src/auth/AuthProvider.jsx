@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
 import { isMockMode, ROLE_LABELS } from "./mode.js";
 
@@ -25,9 +25,13 @@ function readStoredUser() {
 export function AuthProvider({ children }) {
   const isMock = isMockMode();
   const [user, setUser] = useState(readStoredUser);
+  // Bản sao đồng bộ của `user` cho handler 401: nhiều request cùng trả 401 thì chỉ request đầu
+  // còn thấy phiên, các request sau không báo hết phiên lần nữa.
+  const userRef = useRef(user);
 
   const logout = useCallback(() => {
     sessionStorage.removeItem(STORAGE_KEY);
+    userRef.current = null;
     setUser(null);
   }, []);
 
@@ -41,6 +45,7 @@ export function AuthProvider({ children }) {
         "cognito:groups": [role],
       };
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(mockUser));
+      userRef.current = mockUser;
       setUser(mockUser);
     },
     [isMock],
@@ -56,6 +61,8 @@ export function AuthProvider({ children }) {
     // TODO (Đợt 2): trả ID token của Cognito. Chế độ giả lập không có token thật.
     setTokenProvider(() => null);
     setUnauthorizedHandler(() => {
+      // Khách gọi nhầm API cần đăng nhập: không có phiên nào để báo hết hạn, trang tự xử lý lỗi.
+      if (!userRef.current) return;
       logout();
       setSessionExpired(true);
     });

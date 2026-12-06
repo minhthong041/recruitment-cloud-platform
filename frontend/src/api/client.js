@@ -7,7 +7,8 @@ let unauthorizedHandler = null;
  * Lỗi thống nhất khi gọi API.
  * - status: mã HTTP, 0 nếu không kết nối được.
  * - message: thông báo hiển thị cho người dùng.
- * - fieldErrors: lỗi theo trường ({ ten_truong: ["..."] }), dùng cho form.setErrors; null nếu không có.
+ * - fieldErrors: map phẳng trường → câu lỗi đầu tiên ({ "address.province": "..." }),
+ *   truyền thẳng vào form.setErrors của Mantine; null nếu không có.
  * - body: nội dung lỗi gốc (nếu đọc được).
  */
 export class ApiError extends Error {
@@ -64,9 +65,35 @@ function firstMessage(value) {
   return null;
 }
 
+/**
+ * Làm phẳng lỗi DRF thành khóa có dấu chấm, giống errors.py của các service FastAPI:
+ * { address: { province: ["x"] }, experiences: [{}, { title: ["y"] }] }
+ * → { "address.province": "x", "experiences.1.title": "y" }
+ */
+function flattenErrors(value, prefix = "", out = {}) {
+  if (typeof value === "string") {
+    if (prefix && !(prefix in out)) out[prefix] = value;
+  } else if (Array.isArray(value)) {
+    if (value.every((item) => typeof item === "string")) {
+      if (value.length > 0) flattenErrors(value[0], prefix, out);
+    } else {
+      value.forEach((item, index) => flattenErrors(item, prefix ? `${prefix}.${index}` : String(index), out));
+    }
+  } else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      flattenErrors(item, prefix ? `${prefix}.${key}` : key, out);
+    }
+  }
+  return out;
+}
+
 function toApiError(response, body) {
   const fallback = `${response.status} ${response.statusText}`.trim();
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (Array.isArray(body)) {
+    // DRF: raise ValidationError("...") ở view trả về ["..."].
+    return new ApiError(response.status, firstMessage(body) ?? fallback, { body });
+  }
+  if (!body || typeof body !== "object") {
     return new ApiError(response.status, fallback, { body });
   }
   if (typeof body.detail === "string") {
@@ -76,7 +103,7 @@ function toApiError(response, body) {
   if (!message) {
     return new ApiError(response.status, fallback, { body });
   }
-  return new ApiError(response.status, message, { fieldErrors: body, body });
+  return new ApiError(response.status, message, { fieldErrors: flattenErrors(body), body });
 }
 
 /**

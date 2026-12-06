@@ -152,7 +152,12 @@ function useRedirectOnSessionExpired() {
   useEffect(() => {
     if (!sessionExpired) return;
     clearSessionExpired();
-    notifications.show({ color: "yellow", message: "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại." });
+    // id cố định: Mantine không hiện thêm thông báo trùng id đang mở.
+    notifications.show({
+      id: "session-expired",
+      color: "yellow",
+      message: "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.",
+    });
     if (location.pathname !== "/login") {
       navigate("/login", { replace: true, state: { from: location } });
     }

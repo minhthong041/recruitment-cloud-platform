@@ -81,7 +81,7 @@ describe("apiRequest", () => {
     const error = await apiGet("/api/x").catch((e) => e);
     expect(error.status).toBe(400);
     expect(error.message).toBe("Sai.");
-    expect(error.fieldErrors).toEqual(body);
+    expect(error.fieldErrors).toEqual({ title: "Bắt buộc.", non_field_errors: "Sai." });
   });
 
   it("uses first field error when no non_field_errors", async () => {
@@ -117,7 +117,7 @@ describe("apiRequest", () => {
     mockFetch(jsonResponse(400, body));
     const error = await apiGet("/api/x").catch((e) => e);
     expect(error.message).toBe("Tỉnh không hợp lệ.");
-    expect(error.fieldErrors).toEqual(body);
+    expect(error.fieldErrors).toEqual({ "address.province": "Tỉnh không hợp lệ." });
   });
 
   it("finds message in list of nested errors", async () => {
@@ -125,6 +125,14 @@ describe("apiRequest", () => {
     mockFetch(jsonResponse(400, body));
     const error = await apiGet("/api/x").catch((e) => e);
     expect(error.message).toBe("Bắt buộc.");
+    expect(error.fieldErrors).toEqual({ "experiences.1.title": "Bắt buộc." });
+  });
+
+  it("uses message from array body", async () => {
+    mockFetch(jsonResponse(400, ["Tin đã đóng."], "Bad Request"));
+    const error = await apiGet("/api/x").catch((e) => e);
+    expect(error.message).toBe("Tin đã đóng.");
+    expect(error.fieldErrors).toBeNull();
   });
 
   it("wraps token provider failure as 401", async () => {

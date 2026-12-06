@@ -98,6 +98,40 @@ describe("AuthProvider", () => {
   });
 });
 
+describe("401 without a session", () => {
+  it("does not flag session expired for a guest", async () => {
+    renderApp();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response('{"detail":"Chưa đăng nhập."}', { status: 401 })),
+    );
+    await act(async () => {
+      await apiGet("/api/x").catch(() => {});
+    });
+    expect(auth.sessionExpired).toBe(false);
+  });
+
+  it("flags session expired once for parallel 401s", async () => {
+    renderApp();
+    act(() => auth.loginAs("candidate"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(new Response('{"detail":"Hết phiên."}', { status: 401 })),
+      ),
+    );
+    await act(async () => {
+      await Promise.all([apiGet("/api/a").catch(() => {}), apiGet("/api/b").catch(() => {})]);
+    });
+    expect(auth.sessionExpired).toBe(true);
+    act(() => auth.clearSessionExpired());
+    await act(async () => {
+      await apiGet("/api/c").catch(() => {});
+    });
+    expect(auth.sessionExpired).toBe(false);
+  });
+});
+
 describe("API hooks are ready before pages fetch", () => {
   function Fetcher() {
     useEffect(() => {

@@ -61,7 +61,7 @@ Mở http://localhost:5173. Khi chạy dev, trang **Đăng nhập** có nút "V�
   khi tải dữ liệu dùng `LoadingState` / `ErrorState` / `EmptyState`; trạng thái tin và hồ sơ dùng `StatusBadge`.
   Không viết mã màu trực tiếp, lấy màu từ theme.
 - Gọi API qua `src/api/client.js` (`apiGet`, `apiPost`, ...). Lỗi luôn là `ApiError` (`status`, `message`, `fieldErrors`);
-  lỗi validate gắn vào form bằng `form.setErrors(error.fieldErrors)`. JWT được gắn tự động khi có đăng nhập Cognito (Đợt 2).
+  lỗi validate gắn vào form bằng `form.setErrors(error.fieldErrors)` (khóa phẳng như `address.province`). JWT được gắn tự động khi có đăng nhập Cognito (Đợt 2).
 - `useAuth()` trả `user`, `role`, `isAuthenticated`, `logout`. `VITE_AUTH_MODE`: `mock` (vào thử theo vai trò) hoặc `cognito`;
   để trống thì dev là `mock`, bản build là `cognito`.
 - Kiểm tra trước khi push: `npm test` và `npm run build` (CI chạy cả hai).
