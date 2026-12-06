@@ -1,0 +1,23 @@
+{
+  "public": [
+    "GET /api/users/health",
+    "GET /api/users/{id}/company-profile",
+    "GET /api/users/provinces",
+    "GET /api/users/provinces/{code}/wards",
+    "GET /api/jobs/health",
+    "GET /api/jobs",
+    "GET /api/jobs/{id}",
+    "GET /api/jobs/skills",
+    "GET /api/jobs/provinces",
+    "GET /api/jobs/currencies",
+    "GET /api/jobs/work-models",
+    "GET /api/applications/health",
+    "GET /api/recommendations/health"
+  ],
+  "protected": [
+    "ANY /api/users/me/company-profile",
+    "GET /api/users/me/company-profile",
+    "ANY /api/jobs/mine",
+    "GET /api/jobs/mine"
+  ]
+}

@@ -141,6 +141,8 @@ module "api" {
   vpc_link_security_group_id = module.network.vpc_link_security_group_id
   alb_listener_arn           = module.compute.alb_listener_arn
   api_paths                  = module.compute.api_paths
+  jwt_issuer                 = module.auth.issuer_url
+  jwt_audience               = module.auth.app_client_id
 }
 
 module "cdn" {
