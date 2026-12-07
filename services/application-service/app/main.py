@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.errors import install_error_handlers
-from app.routers import health
+from app.routers import health, uploads
 
 API_PREFIX = "/api/applications"
 
@@ -13,3 +13,5 @@ app = FastAPI(
 install_error_handlers(app)  # lỗi validate trả 400 {field: [msg]} giống User/Job Service
 
 app.include_router(health.router, prefix=API_PREFIX)
+# /uploads (và sau này /mine, /received) phải khai báo trước các route /{id}.
+app.include_router(uploads.router, prefix=API_PREFIX)
