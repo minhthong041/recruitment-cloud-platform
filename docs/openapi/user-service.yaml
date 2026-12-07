@@ -16,6 +16,9 @@ info:
     - Tên kỹ năng lấy từ Job Service (`GET /api/jobs/skills?ids=`); User Service chỉ lưu `skill_id`.
     - `avatar_key`, `logo_key` là key S3 do `POST /api/applications/uploads` cấp; User Service chỉ nhận key
       có đúng tiền tố của chính người gọi (`avatars/<sub>/`, `logos/<sub>/`), sai thì trả 400.
+    - Các API `/api/users/me/*` khác `GET /api/users/me` không tự tạo bản ghi `users`: chưa gọi `GET /api/users/me`
+      thì trả 404 (`UserNotRegistered`). Frontend gọi `GET /api/users/me` ngay sau khi đăng nhập.
+    - Phân quyền theo nhóm trong token (header `x-user-groups`), không theo `users.role_id` đang lưu.
 servers:
   - url: http://localhost:8001
     description: Local (docker compose)
@@ -118,6 +121,7 @@ paths:
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
 
   /api/users/me/company-profile:
     get:
@@ -162,7 +166,9 @@ paths:
       tags: [candidate]
       summary: Kỹ năng của tôi
       operationId: listMySkills
-      description: Chỉ group `candidate`. Tên kỹ năng được bổ sung từ Job Service.
+      description: |
+        Chỉ group `candidate`. Tên kỹ năng được bổ sung từ Job Service; Job Service không trả lời thì
+        `name`, `slug` là `null` (vẫn trả 200). Chưa có hồ sơ ứng viên thì trả mảng rỗng.
       responses:
         "200":
           description: OK
@@ -173,6 +179,7 @@ paths:
                 items: { $ref: "#/components/schemas/CandidateSkill" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
     put:
       tags: [candidate]
       summary: Thay toàn bộ danh sách kỹ năng
@@ -201,8 +208,10 @@ paths:
         "400":
           description: |
             Dữ liệu không hợp lệ. Body là mảng nên lỗi có hai dạng (mặc định của DRF `many=True`):
-            mảng cùng thứ tự với input, mỗi phần tử là lỗi của item đó (`{}` nếu item hợp lệ);
-            hoặc object `{ "non_field_errors": [...] }` cho lỗi của cả danh sách (trùng `skill_id`, không phải mảng, quá 30 item).
+            mảng cùng thứ tự với input, mỗi phần tử là lỗi của item đó (`{}` nếu item hợp lệ), gồm cả
+            `skill_id` không có trong danh mục của Job Service;
+            hoặc object `{ "non_field_errors": [...] }` cho lỗi của cả danh sách (trùng `skill_id`, không phải mảng,
+            quá 30 item, chưa có hồ sơ ứng viên).
           content:
             application/json:
               schema:
@@ -217,8 +226,12 @@ paths:
                 duplicate:
                   summary: Trùng skill_id
                   value: { non_field_errors: ["skill_id 1 bị lặp lại."] }
+                unknownSkill:
+                  summary: skill_id không có trong danh mục
+                  value: [{}, { skill_id: ["Kỹ năng 99 không có trong danh mục."] }]
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
   /api/users/me/experiences:
@@ -226,7 +239,7 @@ paths:
       tags: [candidate]
       summary: Kinh nghiệm làm việc của tôi
       operationId: listMyExperiences
-      description: Chỉ group `candidate`. Sắp xếp theo `start_date` giảm dần.
+      description: Chỉ group `candidate`. Sắp xếp theo `start_date` giảm dần. Chưa có hồ sơ ứng viên thì trả mảng rỗng.
       responses:
         "200":
           description: OK
@@ -237,6 +250,7 @@ paths:
                 items: { $ref: "#/components/schemas/WorkExperience" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
     post:
       tags: [candidate]
       summary: Thêm một kinh nghiệm
@@ -256,6 +270,7 @@ paths:
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
 
   /api/users/me/experiences/{id}:
     parameters:
@@ -264,7 +279,9 @@ paths:
       tags: [candidate]
       summary: Sửa một kinh nghiệm
       operationId: updateMyExperience
-      description: Chỉ sửa được bản ghi của chính mình; của người khác trả 404.
+      description: |
+        Chỉ group `candidate`. Chỉ sửa được bản ghi của chính mình; của người khác trả 404.
+        Chỉ gửi một trong hai ngày thì vẫn so với ngày còn lại đang lưu.
       requestBody:
         required: true
         content:
@@ -278,14 +295,17 @@ paths:
               schema: { $ref: "#/components/schemas/WorkExperience" }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       tags: [candidate]
       summary: Xóa một kinh nghiệm
       operationId: deleteMyExperience
+      description: Chỉ group `candidate`; bản ghi của người khác trả 404.
       responses:
         "204": { description: Đã xóa }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /api/users/me/addresses:
@@ -293,6 +313,7 @@ paths:
       tags: [me]
       summary: Địa chỉ của tôi
       operationId: listMyAddresses
+      description: Cả `candidate` và `employer`; token không có đúng một nhóm thì 403.
       responses:
         "200":
           description: OK
@@ -302,11 +323,15 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Address" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
     post:
       tags: [me]
       summary: Thêm địa chỉ
       operationId: createMyAddress
-      description: "`full_address_text` do server ghép từ hai dòng địa chỉ + tên xã + tên tỉnh."
+      description: |
+        `full_address_text` do server ghép từ hai dòng địa chỉ + tên xã + tên tỉnh, nối bằng ", ".
+        `address_line_text2` trống thì lưu `null` và bỏ khỏi chuỗi ghép. `ward_code` không tồn tại trả 400.
       requestBody:
         required: true
         content:
@@ -320,6 +345,8 @@ paths:
               schema: { $ref: "#/components/schemas/Address" }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
 
   /api/users/me/addresses/{id}:
     parameters:
@@ -344,6 +371,7 @@ paths:
               schema: { $ref: "#/components/schemas/Address" }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       tags: [me]
@@ -352,6 +380,7 @@ paths:
       responses:
         "204": { description: Đã xóa }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /api/users/internal/{id}:
@@ -541,6 +570,12 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    UserNotRegistered:
+      description: Chưa có bản ghi `users` vì chưa gọi `GET /api/users/me`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Chưa có tài khoản trong hệ thống, gọi GET /api/users/me trước." }
     DependencyUnavailable:
       description: Job Service tạm thời không trả lời
       content:
@@ -573,7 +608,9 @@ components:
       properties:
         id: { type: string, format: uuid, description: Cognito sub }
         email: { type: string, format: email, maxLength: 100 }
-        role: { $ref: "#/components/schemas/Role" }
+        role:
+          allOf: [{ $ref: "#/components/schemas/Role" }]
+          description: Cập nhật theo nhóm trong token mỗi lần gọi `GET /api/users/me` (giống `email`)
         is_active: { type: boolean }
         has_profile:
           type: boolean

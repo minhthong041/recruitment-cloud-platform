@@ -92,9 +92,16 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
-    # Xác thực JWT do Cognito Authorizer trên API Gateway đảm nhận;
-    # service đọc thông tin người dùng từ claims được chuyển tiếp (làm ở Đợt 2).
+    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+    # JWT do Cognito Authorizer trên API Gateway kiểm tra; service đọc danh tính từ header x-user-*.
+    "DEFAULT_AUTHENTICATION_CLASSES": ["users.auth.HeaderAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "UNAUTHENTICATED_USER": None,
 }
+
+# Job Service (tên kỹ năng). Trên AWS là địa chỉ ECS Service Connect.
+JOB_SERVICE_URL = os.environ.get("JOB_SERVICE_URL", "http://localhost:8002")
+JOB_SERVICE_TIMEOUT = float(os.environ.get("JOB_SERVICE_TIMEOUT", "3"))
 
 CORS_ALLOWED_ORIGINS = [
     o for o in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o
