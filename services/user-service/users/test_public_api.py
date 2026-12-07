@@ -79,6 +79,23 @@ class CompanyProfileTests(ApiTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["website"], [WEBSITE_TAKEN])
 
+    def test_website_normalized_before_unique_check(self):
+        self.register("employer")
+        self.assertEqual(self.put(website="HTTPS://ABC.vn/").json()["website"], "https://abc.vn")
+        self.register("employer")
+        for website in ["https://abc.vn", "https://Abc.VN/"]:
+            response = self.put(website=website)
+            self.assertEqual(response.status_code, 400, website)
+            self.assertEqual(response.json()["website"], [WEBSITE_TAKEN])
+        # Đường dẫn khác là website khác.
+        self.assertEqual(self.put(website="https://abc.vn/tuyen-dung").status_code, 200)
+
+    def test_website_only_http_https(self):
+        self.register("employer")
+        response = self.put(website="ftp://abc.vn")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("website", response.json())
+
     def test_keep_own_website(self):
         self.register("employer")
         self.put(website="https://abc.vn")
@@ -124,6 +141,21 @@ class PublicCompanyProfileTests(ApiTestCase):
         response = self.client.get(f"/api/users/{sub}/company-profile")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["company_name"], "Công ty ABC")
+
+    def test_full_profile_readable_publicly(self):
+        # Dữ liệu job-service sẽ chép khi tạo/sửa tin (company_name, logo_key).
+        sub = self.register("employer")
+        payload = {
+            "company_name": "Công ty ABC",
+            "description": "Mô tả",
+            "website": "https://abc.vn",
+            "logo_key": logo_key(sub, "webp"),
+        }
+        saved = self.client.put("/api/users/me/company-profile", payload, format="json").json()
+        self.client.credentials()
+        body = self.client.get(f"/api/users/{sub}/company-profile").json()
+        self.assertEqual(body, saved)
+        self.assertEqual({k: body[k] for k in payload}, payload)
 
     def test_identity_headers_ignored(self):
         self.client.credentials(HTTP_X_USER_SUB="not-a-uuid")

@@ -151,7 +151,8 @@ paths:
       description: |
         Chỉ group `employer`. Chưa có thì tạo, có rồi thì ghi đè toàn bộ (trường tùy chọn không gửi thì thành `null`).
         `logo_key` phải đúng dạng `logos/<sub>/<uuid>.<jpg|png|webp>` của chính người gọi, sai trả 400.
-        `website` phải là URL; chuỗi rỗng lưu thành `null`; đã thuộc công ty khác trả 400.
+        `website` phải là URL `http`/`https`; chuỗi rỗng lưu thành `null`. Server chuẩn hóa trước khi lưu (scheme và
+        tên miền viết thường, bỏ `/` cuối khi chỉ có tên miền) rồi so trùng: đã thuộc công ty khác trả 400.
         Tin tuyển dụng đã đăng giữ bản sao `company_name` cũ cho tới lần sửa tin tiếp theo.
       requestBody:
         required: true
@@ -403,7 +404,8 @@ paths:
         Không dùng JWT vì lời gọi nội bộ không đi qua API Gateway. Hai lớp bảo vệ:
         1. Bắt buộc header `X-Internal-Token` khớp biến môi trường `INTERNAL_API_TOKEN` (so sánh hằng thời gian);
            thiếu hoặc sai trả 403. Service chưa cấu hình `INTERNAL_API_TOKEN` thì mọi request đều 403.
-        2. API Gateway có route chặn tường minh `ANY /api/users/internal/{proxy+}` (thành viên C cấu hình).
+        2. ALB có rule (priority 5) trả 404 cho `/api/users/internal*` nên request từ Internet qua API Gateway
+           không tới được service (`infra/terraform/modules/compute/alb.tf`).
       security:
         - internalToken: []
       parameters:

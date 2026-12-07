@@ -301,10 +301,10 @@ class CandidateProfileDetailView(APIView):
             raise exceptions.PermissionDenied("Ứng viên chỉ xem được hồ sơ của chính mình.")
         profile = get_object_or_404(CandidateProfile, pk=user_id)
         skills = list(profile.skills.order_by("skill_id"))
-        return Response(candidate_profile_detail(profile, fetch_skill_catalog(skills)))
+        return Response(candidate_profile_detail(profile, skills, fetch_skill_catalog(skills)))
 
 
-# --- API nội bộ (chỉ gọi qua ECS Service Connect, API Gateway chặn /api/users/internal/*) ---
+# --- API nội bộ: chỉ gọi qua ECS Service Connect; từ Internet thì ALB trả 404 ---
 
 
 class InternalUserView(APIView):
