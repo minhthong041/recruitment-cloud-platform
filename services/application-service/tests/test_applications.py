@@ -1,0 +1,484 @@
+"""Test API hồ sơ ứng tuyển.
+
+Database: mặc định SQLite trong bộ nhớ (aiosqlite) để CI không cần PostgreSQL.
+Muốn chạy trên PostgreSQL thật (enum, timestamptz, FOR UPDATE), đặt biến API_TEST_DATABASE_URL tới
+một database trống có tên kết thúc bằng `_test`, ví dụ
+postgresql+asyncpg://postgres:postgres@localhost:5433/application_api_test.
+Mỗi test tạo bảng rồi xóa bảng. Job/User Service: FakeClients. S3: moto.
+"""
+
+import os
+import uuid
+from datetime import date, timedelta
+
+import boto3
+import pytest
+from botocore.exceptions import ClientError
+from fastapi.testclient import TestClient
+from moto import mock_aws
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool, StaticPool
+
+from app.clients import DependencyUnavailable, JobInfo, UserInfo, get_service_clients
+from app.config import settings
+from app.db import Base, get_session
+from app.main import app
+from app.routers.applications import _today_vietnam
+from app.storage import get_s3_client, make_s3_client
+
+TEST_DB_URL = os.environ.get("API_TEST_DATABASE_URL")
+CV_BUCKET = "recruitment-cv-test"
+CANDIDATE = uuid.UUID("11111111-1111-4111-8111-111111111111")
+OTHER_CANDIDATE = uuid.UUID("22222222-2222-4222-8222-222222222222")
+EMPLOYER = uuid.UUID("33333333-3333-4333-8333-333333333333")
+OTHER_EMPLOYER = uuid.UUID("44444444-4444-4444-8444-444444444444")
+
+
+class FakeClients:
+    def __init__(self):
+        self.jobs: dict[uuid.UUID, JobInfo] = {}
+        self.users: dict[uuid.UUID, UserInfo] = {}
+        self.unavailable: str | None = None
+
+    async def get_job(self, job_id):
+        if self.unavailable == "job":
+            raise DependencyUnavailable("Job Service")
+        return self.jobs.get(job_id)
+
+    async def get_user(self, user_id):
+        if self.unavailable == "user":
+            raise DependencyUnavailable("User Service")
+        return self.users.get(user_id)
+
+    def add_job(self, employer=EMPLOYER, status="Open", deadline=None, title="Backend Developer"):
+        job = JobInfo(uuid.uuid4(), title, employer, status, deadline)
+        self.jobs[job.id] = job
+        return job
+
+
+class Env:
+    def __init__(self, client, clients, s3):
+        self.client = client
+        self.clients = clients
+        self.s3 = s3
+
+    def headers(self, sub, groups):
+        return {"x-user-sub": str(sub), "x-user-groups": groups}
+
+    def upload_cv(self, sub=CANDIDATE):
+        key = f"cv/{sub}/{uuid.uuid4()}.pdf"
+        self.s3.put_object(Bucket=CV_BUCKET, Key=key, Body=b"%PDF-1.4")
+        return key
+
+    def apply(self, job, sub=CANDIDATE, cv_key=None, **extra):
+        body = {"job_id": str(job.id), "cv_key": cv_key or self.upload_cv(sub), **extra}
+        return self.client.post(
+            "/api/applications", json=body, headers=self.headers(sub, "candidate")
+        )
+
+    def set_status(self, application_id, status, sub=EMPLOYER, note=None):
+        return self.client.patch(
+            f"/api/applications/{application_id}/status",
+            json={"status": status, "note": note},
+            headers=self.headers(sub, "employer"),
+        )
+
+
+@pytest.fixture
+def env(monkeypatch):
+    monkeypatch.setattr(settings, "cv_bucket_name", CV_BUCKET)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+
+    if TEST_DB_URL:
+        assert make_url(TEST_DB_URL).database.endswith("_test"), "Chỉ chạy trên database *_test"
+        engine = create_async_engine(TEST_DB_URL, poolclass=NullPool)
+    else:
+        engine = create_async_engine(
+            "sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+        )
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def session_override():
+        async with sessions() as session:
+            yield session
+
+    async def create_tables():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+            await conn.run_sync(Base.metadata.create_all)
+
+    async def drop_tables():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+        await engine.dispose()
+
+    clients = FakeClients()
+    for sub, name in [(CANDIDATE, "Nguyễn Văn An"), (OTHER_CANDIDATE, "Trần Thị Bình")]:
+        clients.users[sub] = UserInfo(sub, f"{sub.hex[:6]}@example.com", name)
+
+    with mock_aws():
+        s3 = make_s3_client()
+        boto3.client("s3", region_name=settings.aws_region).create_bucket(
+            Bucket=CV_BUCKET,
+            CreateBucketConfiguration={"LocationConstraint": settings.aws_region},
+        )
+        app.dependency_overrides[get_session] = session_override
+        app.dependency_overrides[get_service_clients] = lambda: clients
+        app.dependency_overrides[get_s3_client] = lambda: s3
+        try:
+            # Dùng context manager để mọi request chạy trên cùng một event loop với engine.
+            with TestClient(app) as client:
+                client.portal.call(create_tables)
+                yield Env(client, clients, s3)
+                client.portal.call(drop_tables)
+        finally:
+            app.dependency_overrides.clear()
+
+
+# ---------- POST /api/applications ----------
+
+
+def test_candidate_applies_successfully(env):
+    job = env.clients.add_job()
+    cv_key = env.upload_cv()
+
+    response = env.apply(job, cv_key=cv_key, cover_letter="Em rất quan tâm.")
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["job_id"] == str(job.id)
+    assert body["job_title"] == "Backend Developer"
+    assert body["employer_id"] == str(EMPLOYER)
+    assert body["candidate_id"] == str(CANDIDATE)
+    assert body["candidate_name"] == "Nguyễn Văn An"
+    assert body["candidate_email"] == env.clients.users[CANDIDATE].email
+    assert body["cv_key"] == cv_key
+    assert body["cover_letter"] == "Em rất quan tâm."
+    assert body["status"] == "Pending"
+    assert body["updated_at"] is None
+
+    detail = env.client.get(
+        f"/api/applications/{body['id']}", headers=env.headers(CANDIDATE, "candidate")
+    ).json()
+    assert len(detail["history"]) == 1
+    assert detail["history"][0]["old_status"] is None
+    assert detail["history"][0]["new_status"] == "Pending"
+    assert detail["history"][0]["changed_by"] == str(CANDIDATE)
+
+
+def test_applying_twice_returns_409(env):
+    job = env.clients.add_job()
+    assert env.apply(job).status_code == 201
+
+    response = env.apply(job)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Bạn đã nộp hồ sơ vào tin này."}
+
+
+def test_cannot_reapply_after_rejected(env):
+    job = env.clients.add_job()
+    application_id = env.apply(job).json()["id"]
+    assert env.set_status(application_id, "Rejected").status_code == 200
+
+    assert env.apply(job).status_code == 409
+
+
+def test_deadline_today_is_still_open(env):
+    job = env.clients.add_job(deadline=_today_vietnam())
+
+    assert env.apply(job).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "job_kwargs",
+    [{"status": "Closed"}, {"status": "Draft"}, {"deadline": date.today() - timedelta(days=2)}],
+    ids=["closed", "draft", "past-deadline"],
+)
+def test_job_not_accepting_returns_400(env, job_kwargs):
+    job = env.clients.add_job(**job_kwargs)
+
+    response = env.apply(job)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Tin tuyển dụng không còn nhận hồ sơ."}
+
+
+def test_unknown_job_returns_404(env):
+    job = JobInfo(uuid.uuid4(), "x", EMPLOYER, "Open", None)  # không có trong Job Service
+
+    assert env.apply(job).status_code == 404
+
+
+def test_cv_of_another_user_returns_400(env):
+    job = env.clients.add_job()
+    other_cv = env.upload_cv(OTHER_CANDIDATE)
+
+    response = env.apply(job, cv_key=other_cv)
+
+    assert response.status_code == 400
+    assert "detail" in response.json()
+
+
+def test_cv_not_uploaded_returns_400(env):
+    job = env.clients.add_job()
+
+    response = env.apply(job, cv_key=f"cv/{CANDIDATE}/{uuid.uuid4()}.pdf")
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Không tìm thấy file CV, hãy upload lại."}
+
+
+def test_cv_check_forbidden_returns_503(env):
+    """Task role thiếu quyền: S3 trả 403 cho HeadObject, không được thành lỗi 500."""
+
+    class ForbiddenS3:
+        def head_object(self, **kwargs):
+            raise ClientError({"Error": {"Code": "403", "Message": "Forbidden"}}, "HeadObject")
+
+    job = env.clients.add_job()
+    cv_key = env.upload_cv()
+    app.dependency_overrides[get_s3_client] = ForbiddenS3
+
+    response = env.apply(job, cv_key=cv_key)
+
+    assert response.status_code == 503
+    assert "detail" in response.json()
+
+
+def test_candidate_without_profile_returns_400(env):
+    job = env.clients.add_job()
+    env.clients.users[CANDIDATE] = UserInfo(CANDIDATE, "a@example.com", None)
+
+    response = env.apply(job)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Bạn cần tạo hồ sơ ứng viên trước khi nộp."}
+
+
+@pytest.mark.parametrize("service", ["job", "user"])
+def test_dependency_down_returns_503_and_saves_nothing(env, service):
+    job = env.clients.add_job()
+    env.clients.unavailable = service
+
+    response = env.apply(job)
+
+    assert response.status_code == 503
+    env.clients.unavailable = None
+    mine = env.client.get("/api/applications/mine", headers=env.headers(CANDIDATE, "candidate"))
+    assert mine.json()["count"] == 0
+
+
+def test_employer_cannot_apply(env):
+    job = env.clients.add_job()
+    response = env.client.post(
+        "/api/applications",
+        json={"job_id": str(job.id), "cv_key": env.upload_cv(EMPLOYER)},
+        headers=env.headers(EMPLOYER, "employer"),
+    )
+
+    assert response.status_code == 403
+
+
+def test_invalid_body_returns_400_field_errors(env):
+    response = env.client.post(
+        "/api/applications",
+        json={"job_id": "not-a-uuid"},
+        headers=env.headers(CANDIDATE, "candidate"),
+    )
+
+    assert response.status_code == 400
+    assert set(response.json()) == {"job_id", "cv_key"}
+
+
+# ---------- GET /mine, /received ----------
+
+
+def test_mine_lists_only_own_applications_newest_first(env):
+    jobs = [env.clients.add_job(title=f"Job {i}") for i in range(3)]
+    for job in jobs:
+        assert env.apply(job).status_code == 201
+    assert env.apply(jobs[0], sub=OTHER_CANDIDATE).status_code == 201
+
+    response = env.client.get(
+        "/api/applications/mine?page_size=2", headers=env.headers(CANDIDATE, "candidate")
+    )
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["count"] == 3
+    assert [item["job_title"] for item in body["results"]] == ["Job 2", "Job 1"]
+    assert body["previous"] is None
+    # Link tương đối (không lộ host nội bộ của ALB), giữ nguyên các tham số khác.
+    assert body["next"].startswith("/api/applications/mine?")
+    assert "page=2" in body["next"]
+    assert "page_size=2" in body["next"]
+
+    second = env.client.get(body["next"], headers=env.headers(CANDIDATE, "candidate")).json()
+    assert [item["job_title"] for item in second["results"]] == ["Job 0"]
+    assert second["next"] is None
+    assert "page=1" in second["previous"]
+
+
+def test_mine_filters_by_job_and_status(env):
+    first, second = env.clients.add_job(), env.clients.add_job()
+    first_id = env.apply(first).json()["id"]
+    env.apply(second)
+    env.set_status(first_id, "Approved")
+    headers = env.headers(CANDIDATE, "candidate")
+
+    by_job = env.client.get(f"/api/applications/mine?job_id={second.id}", headers=headers).json()
+    by_status = env.client.get("/api/applications/mine?status=Approved", headers=headers).json()
+
+    assert by_job["count"] == 1
+    assert by_job["results"][0]["job_id"] == str(second.id)
+    assert by_status["count"] == 1
+    assert by_status["results"][0]["id"] == first_id
+
+
+def test_received_lists_only_employer_jobs(env):
+    mine = env.clients.add_job(employer=EMPLOYER)
+    others = env.clients.add_job(employer=OTHER_EMPLOYER)
+    env.apply(mine)
+    env.apply(mine, sub=OTHER_CANDIDATE)
+    env.apply(others)
+
+    response = env.client.get(
+        "/api/applications/received", headers=env.headers(EMPLOYER, "employer")
+    )
+    filtered = env.client.get(
+        f"/api/applications/received?job_id={others.id}", headers=env.headers(EMPLOYER, "employer")
+    )
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 2
+    assert {item["employer_id"] for item in response.json()["results"]} == {str(EMPLOYER)}
+    assert filtered.json()["count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "groups"),
+    [("/api/applications/received", "candidate"), ("/api/applications/mine", "employer")],
+)
+def test_list_requires_right_role(env, path, groups):
+    assert env.client.get(path, headers=env.headers(CANDIDATE, groups)).status_code == 403
+
+
+@pytest.mark.parametrize("query", ["page=0", "page_size=51", "status=Unknown"])
+def test_invalid_list_query_returns_400(env, query):
+    response = env.client.get(
+        f"/api/applications/mine?{query}", headers=env.headers(CANDIDATE, "candidate")
+    )
+
+    assert response.status_code == 400
+
+
+# ---------- GET /{id} ----------
+
+
+def test_detail_visible_to_candidate_and_employer_only(env):
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+    url = f"/api/applications/{application_id}"
+
+    assert env.client.get(url, headers=env.headers(CANDIDATE, "candidate")).status_code == 200
+    assert env.client.get(url, headers=env.headers(EMPLOYER, "employer")).status_code == 200
+    stranger = env.client.get(url, headers=env.headers(OTHER_EMPLOYER, "employer"))
+    assert stranger.status_code == 404
+    assert stranger.json() == {"detail": "Không tìm thấy hồ sơ."}
+
+
+def test_invalid_application_id_returns_400_with_id_field(env):
+    response = env.client.get(
+        "/api/applications/not-a-uuid", headers=env.headers(CANDIDATE, "candidate")
+    )
+
+    assert response.status_code == 400
+    assert list(response.json()) == ["id"]
+
+
+def test_unknown_application_returns_404(env):
+    response = env.client.get(
+        f"/api/applications/{uuid.uuid4()}", headers=env.headers(CANDIDATE, "candidate")
+    )
+
+    assert response.status_code == 404
+
+
+# ---------- PATCH /{id}/status ----------
+
+
+def test_employer_moves_application_through_statuses(env):
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+
+    reviewed = env.set_status(application_id, "Reviewed")
+    interviewing = env.set_status(application_id, "Interviewing", note="Phỏng vấn 9h thứ Hai.")
+    approved = env.set_status(application_id, "Approved")
+
+    assert [r.status_code for r in (reviewed, interviewing, approved)] == [200, 200, 200]
+    body = approved.json()
+    assert body["status"] == "Approved"
+    assert body["updated_at"] is not None
+    history = body["history"]
+    assert [(h["old_status"], h["new_status"]) for h in history] == [
+        (None, "Pending"),
+        ("Pending", "Reviewed"),
+        ("Reviewed", "Interviewing"),
+        ("Interviewing", "Approved"),
+    ]
+    assert history[2]["note"] == "Phỏng vấn 9h thứ Hai."
+    assert history[3]["changed_by"] == str(EMPLOYER)
+
+
+@pytest.mark.parametrize(
+    ("steps", "target"),
+    [(["Approved"], "Rejected"), (["Rejected"], "Approved"), (["Interviewing"], "Reviewed")],
+)
+def test_invalid_transition_returns_409(env, steps, target):
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+    for step in steps:
+        assert env.set_status(application_id, step).status_code == 200
+
+    response = env.set_status(application_id, target)
+
+    assert response.status_code == 409
+    assert "detail" in response.json()
+
+
+def test_back_to_pending_is_invalid_input(env):
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+
+    response = env.set_status(application_id, "Pending")
+
+    assert response.status_code == 400
+    assert list(response.json()) == ["status"]
+
+
+@pytest.mark.parametrize("sub", [CANDIDATE, OTHER_EMPLOYER])
+def test_only_job_owner_changes_status(env, sub):
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+
+    response = env.set_status(application_id, "Approved", sub=sub)
+
+    assert response.status_code == 404
+
+
+# ---------- GET /{id}/cv ----------
+
+
+def test_cv_download_url_for_owner_and_employer(env):
+    cv_key = env.upload_cv()
+    application_id = env.apply(env.clients.add_job(), cv_key=cv_key).json()["id"]
+    url = f"/api/applications/{application_id}/cv"
+
+    for sub, groups in [(CANDIDATE, "candidate"), (EMPLOYER, "employer")]:
+        response = env.client.get(url, headers=env.headers(sub, groups))
+        assert response.status_code == 200
+        body = response.json()
+        assert body["expires_in"] == 300
+        assert CV_BUCKET in body["url"]
+        assert cv_key in body["url"]
+        assert "X-Amz-Expires=300" in body["url"]
+
+    assert env.client.get(url, headers=env.headers(OTHER_CANDIDATE, "candidate")).status_code == 404
