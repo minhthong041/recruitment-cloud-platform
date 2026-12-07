@@ -2,6 +2,7 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
 
 let tokenProvider = null;
 let unauthorizedHandler = null;
+let identityHeadersProvider = null;
 
 /**
  * Lỗi thống nhất khi gọi API.
@@ -29,6 +30,15 @@ export function setTokenProvider(fn) {
 /** Được gọi khi API trả 401 (phiên hết hạn): AuthProvider xóa phiên và chuyển về /login. */
 export function setUnauthorizedHandler(fn) {
   unauthorizedHandler = fn;
+}
+
+/**
+ * Chỉ dùng ở chế độ giả lập (chạy local, không có API Gateway): hàm trả header danh tính
+ * `x-user-sub`, `x-user-email`, `x-user-groups` mà service đọc. Trên AWS API Gateway luôn ghi đè
+ * hoặc xóa các header này, nên client có gửi cũng không giả được người dùng.
+ */
+export function setIdentityHeadersProvider(fn) {
+  identityHeadersProvider = fn;
 }
 
 function buildUrl(path, query) {
@@ -121,6 +131,7 @@ export async function apiRequest(method, path, { query, body, signal } = {}) {
     throw new ApiError(401, "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.");
   }
   if (token) headers.Authorization = `Bearer ${token}`;
+  Object.assign(headers, identityHeadersProvider?.() ?? {});
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
   let response;

@@ -3,6 +3,7 @@ import {
   ApiError,
   apiGet,
   apiPost,
+  setIdentityHeadersProvider,
   setTokenProvider,
   setUnauthorizedHandler,
 } from "./client.js";
@@ -59,6 +60,15 @@ describe("apiRequest", () => {
     expect(init.method).toBe("POST");
     expect(headers.get("Content-Type")).toBe("application/json");
     expect(init.body).toBe('{"a":1}');
+  });
+
+  it("adds identity headers from provider (mock mode)", async () => {
+    const fetch = mockFetch(jsonResponse(200, {}));
+    setIdentityHeadersProvider(() => ({ "x-user-sub": "u1", "x-user-groups": "candidate" }));
+    await apiGet("/api/x");
+    const { headers } = lastCall(fetch);
+    expect(headers.get("x-user-sub")).toBe("u1");
+    expect(headers.get("x-user-groups")).toBe("candidate");
   });
 
   it("returns null on 204", async () => {
