@@ -1,0 +1,1 @@
+# Chỉ dùng thư viện chuẩn và boto3 (có sẵn trong Lambda runtime Python), không đóng gói thư viện ngoài.

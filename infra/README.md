@@ -117,11 +117,23 @@ chạy trong VPC, tạo user, database và đặt mật khẩu theo `terraform/m
 `terraform/modules/auth`: User Pool `recruitment-users` (gói Lite, miễn phí tới 10.000 MAU), đăng nhập bằng email + mật khẩu,
 xác minh email bằng mã (Cognito tự gửi, tối đa 50 email/ngày).
 
-- **Group** `candidate`, `employer`: vai trò gốc, xuất hiện trong claim `cognito:groups` của ID token.
+- **Group** `candidate`, `employer`: vai trò gốc, xuất hiện trong claim `cognito:groups` của ID token
+  và trong claim `groups` (do Pre Token Generation thêm, xem bên dưới).
 - **Thuộc tính `custom:role`**: vai trò người dùng chọn lúc đăng ký, **không sửa được** sau đó.
-  Đợt 2: Lambda Pre Sign-up từ chối đăng ký nếu giá trị không phải `candidate`/`employer`
-  (tài khoản sai vai trò sẽ kẹt mãi vì không sửa được); Lambda Post-Confirmation đọc thuộc tính này để gán group.
   Custom attribute không đổi tên hay xóa được: muốn đổi phải tạo lại User Pool (mất toàn bộ tài khoản).
+- **Lambda trigger** (`modules/auth/lambda.tf`, code ở `services/cognito-triggers/src`, Python 3.12 arm64,
+  mỗi function một IAM role, log giữ 7 ngày). `terraform apply` tự đóng gói thư mục `src` và cập nhật code.
+  - `recruitment-cognito-pre-sign-up`: từ chối đăng ký khi `custom:role` thiếu hoặc khác `candidate`/`employer`
+    (tài khoản sai vai trò sẽ kẹt mãi vì không sửa được). Lỗi trả về client dạng
+    `PreSignUp failed with error Vai trò không hợp lệ...`.
+  - `recruitment-cognito-post-confirmation`: gán group theo `custom:role` khi xác nhận đăng ký
+    (bỏ qua lúc xác nhận quên mật khẩu). Role chỉ có quyền `cognito-idp:AdminAddUserToGroup` trên User Pool này.
+  - `recruitment-cognito-pre-token-generation` (event V1, gói Lite chỉ hỗ trợ V1): thêm claim `groups`
+    = các group nối bằng dấu phẩy vào ID token. API Gateway ghi claim này vào header `x-user-groups`,
+    vì parameter mapping không đọc được claim có dấu hai chấm (`cognito:groups`). Không có group thì
+    claim là `none` (luôn có giá trị để header client tự gửi luôn bị ghi đè; service trả 403).
+  - Người đăng ký trước khi có trigger không có group: thêm tay bằng
+    `aws cognito-idp admin-add-user-to-group` hoặc xóa tài khoản rồi đăng ký lại.
 - **Đổi email**: email cũ giữ nguyên cho tới khi người dùng nhập mã gửi tới email mới
   (`attributes_require_verification_before_update`), nên claim `email` luôn là email đã xác minh.
 - **App client** `recruitment-frontend`: public client cho SPA (không secret), đăng nhập bằng SRP;

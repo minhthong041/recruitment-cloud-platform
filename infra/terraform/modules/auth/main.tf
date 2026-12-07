@@ -1,7 +1,7 @@
 data "aws_region" "current" {}
 
 # Đăng nhập bằng email + mật khẩu. Vai trò gốc nằm ở group candidate/employer;
-# Lambda Post-Confirmation (Đợt 2) đọc custom:role lúc đăng ký để gán group.
+# Lambda Post-Confirmation đọc custom:role lúc đăng ký để gán group (lambda.tf).
 resource "aws_cognito_user_pool" "main" {
   name = "${var.project_name}-users"
 
@@ -60,6 +60,14 @@ resource "aws_cognito_user_pool" "main" {
       min_length = 1
       max_length = 20
     }
+  }
+
+  # Trigger ở lambda.tf. Pre Token Generation không khai báo pre_token_generation_config nên dùng
+  # event V1_0 (gói Lite chỉ hỗ trợ V1: sửa được ID token, đủ vì frontend gửi ID token).
+  lambda_config {
+    pre_sign_up          = aws_lambda_function.trigger["pre_sign_up"].arn
+    post_confirmation    = aws_lambda_function.trigger["post_confirmation"].arn
+    pre_token_generation = aws_lambda_function.trigger["pre_token_generation"].arn
   }
 
   # Môi trường đồ án: cho phép terraform destroy.

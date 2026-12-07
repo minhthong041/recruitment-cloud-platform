@@ -21,7 +21,7 @@ Sơ đồ bám theo [project_overview.md](../project_overview.md) và module `in
 - Fargate gọi S3 và DynamoDB qua gateway endpoint, không đi qua Internet; các dịch vụ còn lại (ECR, Secrets Manager, CloudWatch) qua Internet Gateway, cổng 443.
 - Trình duyệt upload CV và ảnh thẳng lên S3 bằng Pre-signed POST, không đi qua API Gateway.
 - Hai bucket tách riêng: **CV** (private, pre-signed URL) và **ảnh** avatar/logo (chỉ CloudFront đọc qua OAC). Bucket thứ ba chứa bản build frontend.
-- Lambda Post-Confirmation chỉ gán nhóm `candidate` / `employer`, nằm ngoài VPC.
+- 3 Lambda trigger của Cognito (Pre Sign-up, Post-Confirmation, Pre Token Generation) nằm ngoài VPC, không ghi database.
 - Notification tách 2 Lambda dùng chung code: `notification-worker` (SQS → DynamoDB + SES) và `notification-api` (API Gateway → chỉ đọc/đánh dấu đã đọc), mỗi hàm một IAM role.
 - Security Group xếp chuỗi VPC Link → ALB → ECS (8000) → RDS (5432), nên task có public IP cũng không bị gọi thẳng.
 - Mười bước đánh số trong sơ đồ được giải thích ở khung bên phải.
