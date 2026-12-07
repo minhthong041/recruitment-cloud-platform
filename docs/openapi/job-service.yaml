@@ -10,7 +10,8 @@ info:
     - Danh sách có phân trang theo định dạng mặc định của DRF: `{ count, next, previous, results }`, tham số `page`, `page_size`.
     - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
     - Tiền là chuỗi số thập phân (ví dụ `"15000000.00"`) để không mất độ chính xác.
-    - Người dùng xác định bằng claim `sub` của JWT; vai trò lấy từ `cognito:groups` (`candidate` / `employer`).
+    - Người dùng xác định bằng claim `sub` của JWT (header `x-user-sub`); vai trò lấy từ header `x-user-groups`
+      (claim `groups`: các nhóm nối bằng dấu phẩy, ví dụ `employer`; không có nhóm thì `none` → 403).
       Claims chỉ có trên route có Cognito Authorizer; route công khai (`security: []`) không biết người gọi là ai
       và service không tự decode header `Authorization`.
     - Full-text Search (`q`) làm ở Đợt 3, chưa có trong bản này.
@@ -293,7 +294,8 @@ components:
       bearerFormat: JWT
       description: |
         ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
-        Service chỉ đọc `sub` và `cognito:groups` từ claims đã được API Gateway xác thực.
+        Service chỉ đọc `sub` và `groups` qua header `x-user-sub`, `x-user-groups` do API Gateway ghi
+        từ claims đã xác thực.
 
   parameters:
     JobId:

@@ -112,9 +112,9 @@ def test_post_confirmation_propagates_aws_error(cognito_stub):
 # ---------- Pre Token Generation ----------
 
 
-def token_event(groups):
+def token_event(groups, trigger="TokenGeneration_Authentication"):
     return {
-        "triggerSource": "TokenGeneration_Authentication",
+        "triggerSource": trigger,
         "userPoolId": POOL_ID,
         "userName": USERNAME,
         "request": {
@@ -142,6 +142,16 @@ def test_pre_token_adds_groups_claim(groups, claim):
     assert ":" not in next(
         iter(result["response"]["claimsOverrideDetails"]["claimsToAddOrOverride"])
     )
+
+
+def test_pre_token_refresh_token_also_has_groups_claim():
+    # Token cấp lại bằng refresh token cũng phải có claim, nếu không x-user-groups mất sau 60 phút.
+    result = pre_token_generation.handler(
+        token_event(["employer"], trigger="TokenGeneration_RefreshTokens"), None
+    )
+    assert result["response"]["claimsOverrideDetails"] == {
+        "claimsToAddOrOverride": {"groups": "employer"}
+    }
 
 
 @pytest.mark.parametrize("groups", [[], None])

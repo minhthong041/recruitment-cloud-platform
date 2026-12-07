@@ -35,7 +35,8 @@ def handler(event, context):
     role = (event.get("request", {}).get("userAttributes") or {}).get(ROLE_ATTRIBUTE)
     if role not in VALID_ROLES:
         # Pre Sign-up đã chặn, tới đây là cấu hình sai: báo lỗi để thấy trong CloudWatch.
-        raise ValueError(f"custom:role không hợp lệ: {role!r}")
+        # Thông điệp cố định vì Cognito trả nó về client.
+        raise ValueError("custom:role không hợp lệ")
 
     get_client().admin_add_user_to_group(
         UserPoolId=event["userPoolId"],

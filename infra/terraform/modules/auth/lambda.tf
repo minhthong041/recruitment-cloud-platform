@@ -22,10 +22,14 @@ locals {
 }
 
 data "archive_file" "triggers" {
-  type        = "zip"
-  source_dir  = local.triggers_src
-  excludes    = ["**/__pycache__/**"]
-  output_path = "${path.module}/.build/cognito-triggers.zip"
+  type       = "zip"
+  source_dir = local.triggers_src
+  excludes   = ["**/__pycache__/**"]
+  # Cố định quyền file trong zip: không đặt thì Windows ghi 0666, Linux/macOS ghi 0644, nên hash zip
+  # khác nhau theo máy chạy apply và Lambda bị cập nhật lại mỗi lần.
+  output_file_mode = "0644"
+  # Thư mục .terraform/ đã nằm trong .gitignore.
+  output_path = "${path.root}/.terraform/build/cognito-triggers.zip"
 }
 
 data "aws_iam_policy_document" "lambda_assume" {

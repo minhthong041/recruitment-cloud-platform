@@ -62,12 +62,16 @@ resource "aws_cognito_user_pool" "main" {
     }
   }
 
-  # Trigger ở lambda.tf. Pre Token Generation không khai báo pre_token_generation_config nên dùng
-  # event V1_0 (gói Lite chỉ hỗ trợ V1: sửa được ID token, đủ vì frontend gửi ID token).
+  # Trigger ở lambda.tf. Pre Token Generation dùng event V1_0: gói Lite chỉ hỗ trợ V1 (sửa được ID token,
+  # đủ vì frontend gửi ID token). Khai báo rõ phiên bản để plan không lệch với giá trị AWS trả về.
   lambda_config {
-    pre_sign_up          = aws_lambda_function.trigger["pre_sign_up"].arn
-    post_confirmation    = aws_lambda_function.trigger["post_confirmation"].arn
-    pre_token_generation = aws_lambda_function.trigger["pre_token_generation"].arn
+    pre_sign_up       = aws_lambda_function.trigger["pre_sign_up"].arn
+    post_confirmation = aws_lambda_function.trigger["post_confirmation"].arn
+
+    pre_token_generation_config {
+      lambda_arn     = aws_lambda_function.trigger["pre_token_generation"].arn
+      lambda_version = "V1_0"
+    }
   }
 
   # Môi trường đồ án: cho phép terraform destroy.
