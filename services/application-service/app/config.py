@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     media_base_url: str = ""
     job_service_url: str = "http://job-service:8000"  # Gọi nội bộ qua ECS Service Connect
     user_service_url: str = "http://user-service:8000"
+    # Thời gian chờ tối đa (giây) khi gọi Job/User Service; quá thì trả 503 thay vì treo request.
+    service_timeout_seconds: float = 3.0
     # Header X-Internal-Token khi gọi /api/users/internal/* (AWS: lấy từ Secrets Manager).
     internal_api_token: str = ""
 
