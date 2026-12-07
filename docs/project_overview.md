@@ -41,13 +41,13 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 ### A. Tầng Client & Edge (Giao tiếp & Định tuyến)
 * **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN. Request `/api/*` cũng đi qua CloudFront (không cache) tới API Gateway, nên web và API cùng domain, không cần CORS. CloudFront cũng phân phối ảnh avatar/logo từ bucket ảnh.
 * **Amazon API Gateway (HTTP API):** Cửa ngõ duy nhất (Single Entry Point) cho mọi request. Định tuyến theo URL tới các service trên Fargate (qua VPC Link + Application Load Balancer) hoặc tới Lambda.
-* **Amazon Cognito:** Quản lý Authentication và cấp JWT Token, với 2 nhóm người dùng `candidate` / `employer`. API Gateway dùng Cognito JWT Authorizer để chặn request không hợp lệ ngay tại cửa ngõ. Frontend gửi **ID token** (có claim `email`); Lambda Post-Confirmation gán nhóm cho người dùng mới.
+* **Amazon Cognito:** Quản lý Authentication và cấp JWT Token, với 2 nhóm người dùng `candidate` / `employer`. API Gateway dùng Cognito JWT Authorizer để chặn request không hợp lệ ngay tại cửa ngõ. Frontend gửi **ID token** (có claim `email`). Ba Lambda trigger của User Pool (code ở `services/cognito-triggers`): **Pre Sign-up** từ chối đăng ký khi `custom:role` không phải `candidate`/`employer`; **Post-Confirmation** gán nhóm theo `custom:role`; **Pre Token Generation** chép nhóm sang claim `groups` (không dấu hai chấm) để API Gateway ghi vào header `x-user-groups`.
 
 ### B. Tầng Compute (Xử Lý Logic)
 * **Amazon ECR (Elastic Container Registry):** Lưu trữ Docker Images của 4 microservices (User, Job, Application, Recommendation).
 * **Amazon ECS với AWS Fargate:** Chạy các container Django và FastAPI mà không cần quản lý máy chủ, có ECS Service Auto Scaling (target tracking theo CPU).
 * **ECS Service Connect (Cloud Map):** Cho các service gọi nhau nội bộ (ví dụ Application Service kiểm tra tin tuyển dụng ở Job Service).
-* **AWS Lambda:** Thực thi Notification Service và Cognito Post-Confirmation trigger (chỉ gán nhóm `candidate` / `employer`, không ghi database nên không cần vào VPC), chỉ tính tiền theo thời gian chạy thực tế.
+* **AWS Lambda:** Thực thi Notification Service và 3 Cognito trigger (Pre Sign-up, Post-Confirmation, Pre Token Generation; không ghi database nên không cần vào VPC), chỉ tính tiền theo thời gian chạy thực tế.
 
 ### C. Tầng Lưu Trữ (Storage & Databases)
 * **Amazon RDS (PostgreSQL):** Chứa các database có cấu trúc (`user_db`, `job_db`, `application_db`). Chạy Single-AZ khi phát triển để tiết kiệm chi phí; có thể bật Multi-AZ khi demo tính sẵn sàng cao (High Availability).
@@ -62,7 +62,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 * **Amazon VPC:** 2 Availability Zone, subnet public/private, Security Group theo nguyên tắc quyền tối thiểu.
 * **Truyền danh tính người dùng:** API Gateway ghi đè claims đã xác thực vào header ở route cần đăng nhập và xóa các header này ở route công khai; ALB là internal nên không ai gọi thẳng vào service được. Tên header (chốt ở PR #7):
   * `x-user-sub` ← claim `sub`: xác định người gọi.
-  * `x-user-groups`: phân quyền `candidate` / `employer`. **Chưa có:** API Gateway không nhận claim có dấu hai chấm (`cognito:groups`) trong parameter mapping. Việc 16 thêm một claim không dấu hai chấm vào ID token (Pre Token Generation trigger) rồi C nối vào header này; trước đó API Gateway luôn xóa `x-user-groups` client tự gửi, service chưa dựa vào header này được.
+  * `x-user-groups` ← claim `groups`: phân quyền `candidate` / `employer`, dạng `candidate` hoặc `candidate,employer` (service tách theo dấu phẩy). API Gateway không nhận claim có dấu hai chấm (`cognito:groups`) trong parameter mapping, nên Pre Token Generation trigger chép nhóm sang claim `groups`; không có nhóm thì giá trị là `none` (service trả 403).
   * `x-user-email` ← claim `email`: chỉ để log; email lưu vào dữ liệu luôn lấy từ User Service.
   * Service đọc danh tính từ các header này, không tự giải mã JWT. Riêng Notification Service (Lambda được API Gateway gọi trực tiếp) đọc `requestContext.authorizer.jwt.claims`.
 * **Route công khai và route cần đăng nhập:** mặc định mọi route cần ID token (gửi access token sẽ bị 401 vì không có `aud`). Route công khai là các API có `security: []` trong `docs/openapi`, liệt kê ở `infra/terraform/modules/api/routes.json`; CI kiểm hai nơi khớp nhau.

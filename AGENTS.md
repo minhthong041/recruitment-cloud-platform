@@ -20,6 +20,7 @@ Con người đọc [README.md](README.md) và [CONTRIBUTING.md](CONTRIBUTING.md
 | `services/application-service` | Nộp hồ sơ, Approve/Reject, phát sự kiện SQS — `application_db` | FastAPI (async) + SQLAlchemy |
 | `services/recommendation-service` | Ghi hành vi & gợi ý việc làm | FastAPI + DynamoDB |
 | `services/notification-service` | Lambda xử lý SQS → DynamoDB + SES; API đọc thông báo | AWS Lambda (Python) |
+| `services/cognito-triggers` | Lambda trigger Cognito: Pre Sign-up, Post-Confirmation, Pre Token Generation | AWS Lambda (Python) |
 | `frontend/` | Giao diện ứng viên & nhà tuyển dụng | React + Vite |
 | `infra/terraform/` | Toàn bộ hạ tầng AWS | Terraform |
 | `docs/` | ERD, DB design, OpenAPI, sơ đồ kiến trúc | — |
