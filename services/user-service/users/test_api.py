@@ -1,10 +1,13 @@
 """Test API /api/users/me/* (việc 18). Danh tính gửi qua header x-user-* như API Gateway ghi."""
 
+import contextlib
+import http.client
 import json
 import uuid
 from unittest import mock
 from urllib.error import URLError
 
+from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -18,12 +21,17 @@ from users.models import (
     Ward,
     WorkExperience,
 )
+from users.serializers import PHONE_TAKEN, CandidateProfileSerializer
 
 CATALOG = {
     1: {"name": "Python", "slug": "python"},
     2: {"name": "Django", "slug": "django"},
     3: {"name": "AWS", "slug": "aws"},
 }
+
+
+def avatar_key(sub, ext="png"):
+    return f"avatars/{sub}/{uuid.uuid4()}.{ext}"
 
 
 def fake_fetch_skills(ids):
@@ -129,18 +137,53 @@ class MeTests(ApiTestCase):
         self.make_candidate_profile(sub)
         self.assertTrue(self.client.get("/api/users/me").json()["has_profile"])
 
-    def test_other_endpoints_require_me_first(self):
+    @mock.patch("users.job_client.fetch_skills", side_effect=fake_fetch_skills)
+    def test_other_endpoints_require_me_first(self, fetch):
         self.as_user("candidate")
-        for method, url in (
-            ("put", "/api/users/me/candidate-profile"),
-            ("get", "/api/users/me/skills"),
-            ("get", "/api/users/me/experiences"),
-            ("get", "/api/users/me/addresses"),
+        for method, url, data in (
+            ("get", "/api/users/me/candidate-profile", None),
+            ("put", "/api/users/me/candidate-profile", {"full_name": "A"}),
+            ("get", "/api/users/me/skills", None),
+            ("put", "/api/users/me/skills", [{"skill_id": 1}]),
+            ("get", "/api/users/me/experiences", None),
+            ("post", "/api/users/me/experiences", {}),
+            ("patch", "/api/users/me/experiences/1", {}),
+            ("delete", "/api/users/me/experiences/1", None),
+            ("get", "/api/users/me/addresses", None),
+            ("post", "/api/users/me/addresses", {}),
+            ("patch", "/api/users/me/addresses/1", {}),
+            ("delete", "/api/users/me/addresses/1", None),
         ):
-            with self.subTest(url=url):
-                response = getattr(self.client, method)(url, {"full_name": "A"}, format="json")
+            with self.subTest(method=method, url=url):
+                response = getattr(self.client, method)(url, data, format="json")
                 self.assertEqual(response.status_code, 404)
                 self.assertIn("GET /api/users/me", response.json()["detail"])
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_email_too_long_returns_400(self):
+        self.as_user("candidate", email="a" * 90 + "@example.com")
+        response = self.client.get("/api/users/me")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("detail", response.json())
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_401_message_and_health_ignores_headers(self):
+        response = self.client.get("/api/users/me")
+        self.assertEqual(response.json(), {"detail": "Chưa đăng nhập."})
+        self.client.credentials(HTTP_X_USER_SUB="bad")
+        self.assertEqual(self.client.get("/api/users/health").status_code, 200)
+
+    def test_none_group_forbidden_everywhere(self):
+        sub = self.register("candidate")
+        self.as_user("none", sub=sub)
+        for url in (
+            "/api/users/me",
+            "/api/users/me/candidate-profile",
+            "/api/users/me/experiences",
+            "/api/users/me/addresses",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 403)
 
 
 class CandidateProfileTests(ApiTestCase):
@@ -150,17 +193,18 @@ class CandidateProfileTests(ApiTestCase):
 
     def test_put_creates_then_overwrites(self):
         sub = self.register()
+        key = avatar_key(sub)
         response = self.make_candidate_profile(
             sub,
             phone_number="+84901234567",
-            avatar_key=f"avatars/{sub}/a.png",
+            avatar_key=key,
             experience_years=3,
             bio="Xin chào",
         )
         body = response.json()
         self.assertEqual(body["user_id"], str(sub))
         self.assertEqual(body["phone_number"], "+84901234567")
-        self.assertEqual(body["avatar_key"], f"avatars/{sub}/a.png")
+        self.assertEqual(body["avatar_key"], key)
 
         # Ghi đè toàn bộ: trường không gửi thành null.
         body = self.make_candidate_profile(sub, full_name="Tên mới").json()
@@ -190,7 +234,18 @@ class CandidateProfileTests(ApiTestCase):
 
     def test_avatar_key_must_belong_to_caller(self):
         sub = self.register()
-        for key in (f"avatars/{uuid.uuid4()}/a.png", f"logos/{sub}/a.png", f"avatars/{sub}/"):
+        good = avatar_key(sub)
+        for key in (
+            avatar_key(uuid.uuid4()),
+            f"logos/{sub}/{uuid.uuid4()}.png",
+            f"avatars/{sub}/",
+            f"avatars/{sub}/a.png",
+            f"avatars/{sub}/../{uuid.uuid4()}/{uuid.uuid4()}.png",
+            f"avatars/{sub}/a/{uuid.uuid4()}.png",
+            f"avatars/{sub}/ {uuid.uuid4()}.png",
+            avatar_key(sub, "pdf"),
+            good.upper(),
+        ):
             with self.subTest(key=key):
                 response = self.client.put(
                     "/api/users/me/candidate-profile",
@@ -199,6 +254,55 @@ class CandidateProfileTests(ApiTestCase):
                 )
                 self.assertEqual(response.status_code, 400)
                 self.assertIn("avatar_key", response.json())
+
+    def test_avatar_key_accepts_upload_formats(self):
+        sub = self.register()
+        for ext in ("jpg", "png", "webp"):
+            with self.subTest(ext=ext):
+                self.make_candidate_profile(sub, avatar_key=avatar_key(sub, ext))
+
+    def test_concurrent_phone_conflict_returns_400(self):
+        first = self.register()
+        self.make_candidate_profile(first, phone_number="0901234567")
+        self.register()
+        # Giả lập request kia lưu cùng số ngay sau bước kiểm tra của serializer.
+        with mock.patch(
+            "users.serializers.CandidateProfileSerializer.validate_phone_number",
+            side_effect=lambda value: value,
+        ):
+            response = self.client.put(
+                "/api/users/me/candidate-profile",
+                {"full_name": "B", "phone_number": "0901234567"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"phone_number": [PHONE_TAKEN]})
+
+    def test_concurrent_first_put_retries_as_update(self):
+        sub = self.register()
+        original_save = CandidateProfileSerializer.save
+        calls = []
+
+        def save_once_conflicting(serializer, **kwargs):
+            calls.append(serializer.instance)
+            if len(calls) == 1:
+                # Request kia vừa tạo hồ sơ trước: INSERT của request này trùng khóa chính.
+                CandidateProfile.objects.create(user_id=sub, full_name="Request kia")
+                raise IntegrityError("duplicate key")
+            return original_save(serializer, **kwargs)
+
+        # Bỏ transaction.atomic của view để dòng "request kia" tạo không bị rollback theo lỗi.
+        with (
+            mock.patch.object(CandidateProfileSerializer, "save", save_once_conflicting),
+            mock.patch("users.views.transaction.atomic", contextlib.nullcontext),
+        ):
+            response = self.client.put(
+                "/api/users/me/candidate-profile", {"full_name": "Của tôi"}, format="json"
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(CandidateProfile.objects.get(pk=sub).full_name, "Của tôi")
+        self.assertIsNone(calls[0])
+        self.assertIsNotNone(calls[1])
 
     def test_phone_taken_by_other_user(self):
         first = self.register()
@@ -357,7 +461,15 @@ class JobClientTests(TestCase):
 
     @mock.patch("users.job_client.urlopen")
     def test_errors_become_unavailable(self, urlopen):
-        for effect in (URLError("down"), TimeoutError(), None):
+        for effect in (
+            URLError("down"),
+            TimeoutError(),
+            ConnectionResetError(),
+            http.client.IncompleteRead(b""),
+            http.client.BadStatusLine(""),
+            http.client.InvalidURL("bad"),
+            None,
+        ):
             with self.subTest(effect=effect):
                 if effect is None:
                     urlopen.side_effect = None
@@ -491,6 +603,21 @@ class AddressTests(ApiTestCase):
         self.assertEqual(
             response.json()["full_address_text"],
             f"Số 12 Nguyễn Trãi, {self.other_ward.name}, {self.other_ward.province.name}",
+        )
+
+    def test_patch_only_line2_keeps_line1_and_ward(self):
+        address_id = self.create(address_line_text2="Tầng 3").json()["id"]
+        url = f"/api/users/me/addresses/{address_id}"
+        body = self.client.patch(url, {"address_line_text2": "Tầng 5"}, format="json").json()
+        self.assertEqual(
+            body["full_address_text"],
+            f"Số 12 Nguyễn Trãi, Tầng 5, {self.ward.name}, {self.ward.province.name}",
+        )
+        body = self.client.patch(url, {"address_line_text2": None}, format="json").json()
+        self.assertIsNone(body["address_line_text2"])
+        self.assertEqual(
+            body["full_address_text"],
+            f"Số 12 Nguyễn Trãi, {self.ward.name}, {self.ward.province.name}",
         )
 
     def test_validation(self):

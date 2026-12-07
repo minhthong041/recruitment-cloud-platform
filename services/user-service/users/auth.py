@@ -64,13 +64,21 @@ class HeaderAuthentication(BaseAuthentication):
         return "Bearer"
 
 
+def current_role(request):
+    return getattr(request.user, "role", None)
+
+
 class HasRole(BasePermission):
-    """Token phải có đúng một nhóm candidate hoặc employer."""
+    """Token phải có đúng một nhóm candidate hoặc employer.
+
+    Người có cả hai nhóm bị 403. Post-Confirmation chỉ gán một nhóm nên không gặp trường hợp này
+    (application-service thì cho đi tiếp nếu có nhóm cần thiết).
+    """
 
     message = "Tài khoản chưa được gán vai trò ứng viên hoặc nhà tuyển dụng."
 
     def has_permission(self, request, view):
-        return request.user.role is not None
+        return current_role(request) is not None
 
 
 class _RolePermission(BasePermission):
@@ -81,7 +89,7 @@ class _RolePermission(BasePermission):
         return f"Chức năng này chỉ dành cho {ROLE_LABELS[self.role]}."
 
     def has_permission(self, request, view):
-        return request.user.role == self.role
+        return current_role(request) == self.role
 
 
 class IsCandidate(_RolePermission):

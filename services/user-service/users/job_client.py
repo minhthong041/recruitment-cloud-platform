@@ -3,9 +3,9 @@
 Trên AWS gọi qua ECS Service Connect, URL lấy từ biến môi trường JOB_SERVICE_URL.
 """
 
+import http.client
 import json
 import logging
-from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -33,7 +33,8 @@ def fetch_skills(ids):
             for item in data
             if int(item["id"]) in ids
         }
-    # URLError gồm cả HTTPError (4xx/5xx); TimeoutError khi đọc chậm; còn lại là JSON sai định dạng.
-    except (URLError, TimeoutError, OSError, ValueError, KeyError, TypeError) as exc:
+    # OSError gồm URLError/HTTPError (4xx/5xx), timeout, mất kết nối; http.client.HTTPException gồm
+    # IncompleteRead, BadStatusLine, InvalidURL; ValueError/KeyError/TypeError: JSON sai định dạng.
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:
         logger.warning("Không gọi được Job Service %s: %s", url, exc)
         raise JobServiceUnavailable from exc

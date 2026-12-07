@@ -1,7 +1,7 @@
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import exceptions, status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -19,12 +19,14 @@ from .serializers import (
     skills_output,
 )
 
+EMAIL_MAX_LENGTH = User._meta.get_field("email").max_length
 USER_NOT_REGISTERED = "Chưa có tài khoản trong hệ thống, gọi GET /api/users/me trước."
 PROFILE_REQUIRED = "Cần tạo hồ sơ ứng viên trước."
 JOB_SERVICE_DOWN = "Không lấy được danh mục kỹ năng, vui lòng thử lại sau."
 
 
 @api_view(["GET"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def health(request):
     """Health check cho ALB target group và kiểm tra nhanh khi deploy."""
@@ -52,6 +54,11 @@ class MeView(APIView):
         identity = request.user
         if not identity.email:
             raise exceptions.AuthenticationFailed("Thiếu header x-user-email.")
+        if len(identity.email) > EMAIL_MAX_LENGTH:
+            # Cột users.email là varchar(100); để tới database thì PostgreSQL báo lỗi 500.
+            raise exceptions.ValidationError(
+                {"detail": f"Email dài quá {EMAIL_MAX_LENGTH} ký tự, không lưu được."}
+            )
         role = Role.objects.get(name=identity.role)
         user, created = User.objects.select_related("role").get_or_create(
             pk=identity.sub, defaults={"email": identity.email, "role": role}
@@ -75,17 +82,30 @@ class CandidateProfileView(APIView):
 
     def put(self, request):
         user = current_user(request)
+        try:
+            return self._save(request, user)
+        except IntegrityError:
+            # Hai request đồng thời lọt qua bước kiểm tra của serializer:
+            # - cùng một số điện thoại của hai người: UNIQUE phone_number chặn một bên;
+            # - hai PUT đầu tiên của cùng người: cả hai INSERT cùng khóa chính user_id.
+            phone = request.data.get("phone_number") if isinstance(request.data, dict) else None
+            taken = (
+                phone
+                and CandidateProfile.objects.filter(phone_number=phone).exclude(pk=user.pk).exists()
+            )
+            if taken:
+                raise exceptions.ValidationError({"phone_number": [PHONE_TAKEN]}) from None
+            # Trường hợp còn lại: hồ sơ vừa được tạo, ghi đè lại một lần nữa.
+            return self._save(request, user)
+
+    def _save(self, request, user):
         profile = CandidateProfile.objects.filter(pk=user.pk).first()
         serializer = CandidateProfileSerializer(
             profile, data=request.data, context={"sub": request.user.sub}
         )
         serializer.is_valid(raise_exception=True)
-        try:
-            with transaction.atomic():
-                serializer.save(user=user)
-        except IntegrityError:
-            # Hai người cùng lưu một số điện thoại cùng lúc: một bên bị UNIQUE chặn.
-            raise exceptions.ValidationError({"phone_number": [PHONE_TAKEN]}) from None
+        with transaction.atomic():
+            serializer.save(user=user)
         return Response(serializer.data)
 
 
@@ -125,6 +145,9 @@ class SkillsView(APIView):
             raise exceptions.ValidationError(errors)
 
         with transaction.atomic():
+            # Khóa hồ sơ để hai PUT đồng thời (bấm lưu hai lần) chạy lần lượt; nếu không, request
+            # sau không thấy dòng request trước vừa thêm và INSERT bị trùng khóa chính kép.
+            CandidateProfile.objects.select_for_update().get(pk=profile.pk)
             profile.skills.all().delete()
             CandidateSkill.objects.bulk_create(
                 CandidateSkill(

@@ -1,5 +1,7 @@
 """Serializer cho API /api/users/me/* (docs/openapi/user-service.yaml)."""
 
+import re
+
 from django.core.validators import RegexValidator
 from rest_framework import serializers
 
@@ -7,6 +9,23 @@ from .models import CandidateProfile, UserAddress, Ward, WorkExperience
 
 PHONE_TAKEN = "Số điện thoại đã được dùng cho tài khoản khác."
 MAX_SKILLS = 30
+# Key ảnh do POST /api/applications/uploads sinh: <prefix>/<sub>/<uuid4>.<jpg|png|webp>.
+UUID_RE = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+IMAGE_EXT_RE = r"(jpg|png|webp)"
+
+
+def validate_media_key(value, prefix, sub, field):
+    """So khớp đúng dạng key đã cấp, không chỉ tiền tố (chặn `..`, thư mục con, đuôi khác)."""
+    if value is None:
+        return value
+    if not re.fullmatch(rf"{prefix}/{sub}/{UUID_RE}\.{IMAGE_EXT_RE}", value):
+        raise serializers.ValidationError(
+            f"{field} phải là key do POST /api/applications/uploads cấp, "
+            f"dạng {prefix}/{sub}/<uuid>.<jpg|png|webp>."
+        )
+    return value
+
+
 MAX_YEARS = 60
 ADDRESS_LINE2_MAX = 45
 
@@ -72,10 +91,7 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
         return value
 
     def validate_avatar_key(self, value):
-        prefix = f"avatars/{self.context['sub']}/"
-        if value is not None and (not value.startswith(prefix) or value == prefix):
-            raise serializers.ValidationError(f"avatar_key phải bắt đầu bằng {prefix}.")
-        return value
+        return validate_media_key(value, "avatars", self.context["sub"], "avatar_key")
 
 
 class CandidateSkillInputSerializer(serializers.Serializer):

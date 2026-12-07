@@ -97,10 +97,11 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["users.auth.HeaderAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "UNAUTHENTICATED_USER": None,
+    "EXCEPTION_HANDLER": "users.exceptions.exception_handler",
 }
 
-# Job Service (tên kỹ năng). Trên AWS là địa chỉ ECS Service Connect.
-JOB_SERVICE_URL = os.environ.get("JOB_SERVICE_URL", "http://localhost:8002")
+# Job Service (tên kỹ năng). Mặc định là tên ECS Service Connect, giống application-service.
+JOB_SERVICE_URL = os.environ.get("JOB_SERVICE_URL", "http://job-service:8000")
 JOB_SERVICE_TIMEOUT = float(os.environ.get("JOB_SERVICE_TIMEOUT", "3"))
 
 CORS_ALLOWED_ORIGINS = [

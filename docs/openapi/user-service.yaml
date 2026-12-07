@@ -15,7 +15,8 @@ info:
     - API `/api/users/internal/*` chỉ cho service khác gọi qua ECS Service Connect, bắt buộc header `X-Internal-Token`.
     - Tên kỹ năng lấy từ Job Service (`GET /api/jobs/skills?ids=`); User Service chỉ lưu `skill_id`.
     - `avatar_key`, `logo_key` là key S3 do `POST /api/applications/uploads` cấp; User Service chỉ nhận key
-      có đúng tiền tố của chính người gọi (`avatars/<sub>/`, `logos/<sub>/`), sai thì trả 400.
+      đúng dạng key đã cấp cho chính người gọi (`avatars/<sub>/<uuid>.<jpg|png|webp>`,
+      `logos/<sub>/<uuid>.<jpg|png|webp>`), sai thì trả 400.
     - Các API `/api/users/me/*` khác `GET /api/users/me` không tự tạo bản ghi `users`: chưa gọi `GET /api/users/me`
       thì trả 404 (`UserNotRegistered`). Frontend gọi `GET /api/users/me` ngay sau khi đăng nhập.
     - Phân quyền theo nhóm trong token (header `x-user-groups`), không theo `users.role_id` đang lưu.
@@ -82,6 +83,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Me" }
+        "400":
+          description: Email trong token dài quá 100 ký tự (cột `users.email` là `varchar(100)`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
