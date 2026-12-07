@@ -7,15 +7,30 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import job_client
-from .auth import HasRole, IsCandidate
-from .models import CandidateProfile, CandidateSkill, Role, User, UserAddress, WorkExperience
+from .auth import HasInternalToken, HasRole, IsCandidate, IsEmployer, current_role
+from .models import (
+    CandidateProfile,
+    CandidateSkill,
+    CompanyProfile,
+    Province,
+    Role,
+    User,
+    UserAddress,
+    WorkExperience,
+)
 from .serializers import (
     PHONE_TAKEN,
+    WEBSITE_TAKEN,
     AddressSerializer,
     CandidateProfileSerializer,
+    CompanyProfileSerializer,
     MeSerializer,
+    ProvinceSerializer,
+    WardSerializer,
     WorkExperienceSerializer,
+    candidate_profile_detail,
     candidate_skills_input,
+    internal_user,
     skills_output,
 )
 
@@ -71,6 +86,32 @@ class MeView(APIView):
         return Response(MeSerializer(user).data)
 
 
+def upsert_profile(request, user, model, serializer_class, unique_field, taken_message):
+    """PUT hồ sơ ứng viên/công ty: chưa có thì tạo, có rồi thì ghi đè toàn bộ."""
+
+    def save():
+        instance = model.objects.filter(pk=user.pk).first()
+        context = {"sub": request.user.sub}
+        serializer = serializer_class(instance, data=request.data, context=context)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            serializer.save(user=user)
+        return Response(serializer.data)
+
+    try:
+        return save()
+    except IntegrityError:
+        # Hai request đồng thời lọt qua bước kiểm tra của serializer:
+        # - cùng một giá trị UNIQUE (số điện thoại, website) của hai người: database chặn một bên;
+        # - hai PUT đầu tiên của cùng người: cả hai INSERT cùng khóa chính user_id.
+        value = request.data.get(unique_field) if isinstance(request.data, dict) else None
+        taken = value and model.objects.filter(**{unique_field: value}).exclude(pk=user.pk).exists()
+        if taken:
+            raise exceptions.ValidationError({unique_field: [taken_message]}) from None
+        # Trường hợp còn lại: hồ sơ vừa được tạo, ghi đè lại một lần nữa.
+        return save()
+
+
 class CandidateProfileView(APIView):
     permission_classes = [IsAuthenticated, IsCandidate]
 
@@ -82,31 +123,26 @@ class CandidateProfileView(APIView):
 
     def put(self, request):
         user = current_user(request)
-        try:
-            return self._save(request, user)
-        except IntegrityError:
-            # Hai request đồng thời lọt qua bước kiểm tra của serializer:
-            # - cùng một số điện thoại của hai người: UNIQUE phone_number chặn một bên;
-            # - hai PUT đầu tiên của cùng người: cả hai INSERT cùng khóa chính user_id.
-            phone = request.data.get("phone_number") if isinstance(request.data, dict) else None
-            taken = (
-                phone
-                and CandidateProfile.objects.filter(phone_number=phone).exclude(pk=user.pk).exists()
-            )
-            if taken:
-                raise exceptions.ValidationError({"phone_number": [PHONE_TAKEN]}) from None
-            # Trường hợp còn lại: hồ sơ vừa được tạo, ghi đè lại một lần nữa.
-            return self._save(request, user)
-
-    def _save(self, request, user):
-        profile = CandidateProfile.objects.filter(pk=user.pk).first()
-        serializer = CandidateProfileSerializer(
-            profile, data=request.data, context={"sub": request.user.sub}
+        return upsert_profile(
+            request, user, CandidateProfile, CandidateProfileSerializer, "phone_number", PHONE_TAKEN
         )
-        serializer.is_valid(raise_exception=True)
-        with transaction.atomic():
-            serializer.save(user=user)
-        return Response(serializer.data)
+
+
+class CompanyProfileView(APIView):
+    permission_classes = [IsAuthenticated, IsEmployer]
+
+    def get(self, request):
+        user = current_user(request)
+        profile = CompanyProfile.objects.filter(pk=user.pk).first()
+        if profile is None:
+            raise exceptions.NotFound("Chưa có hồ sơ công ty.")
+        return Response(CompanyProfileSerializer(profile).data)
+
+    def put(self, request):
+        user = current_user(request)
+        return upsert_profile(
+            request, user, CompanyProfile, CompanyProfileSerializer, "website", WEBSITE_TAKEN
+        )
 
 
 class SkillsView(APIView):
@@ -115,11 +151,7 @@ class SkillsView(APIView):
     def get(self, request):
         profile = current_candidate_profile(request)
         skills = list(profile.skills.order_by("skill_id")) if profile else []
-        try:
-            catalog = job_client.fetch_skills(s.skill_id for s in skills)
-        except job_client.JobServiceUnavailable:
-            catalog = None  # Vẫn trả danh sách, chỉ thiếu tên.
-        return Response(skills_output(skills, catalog))
+        return Response(skills_output(skills, fetch_skill_catalog(skills)))
 
     def put(self, request):
         profile = current_candidate_profile(request)
@@ -234,3 +266,84 @@ class AddressDetailView(APIView):
     def delete(self, request, pk):
         self.get_object(request, pk).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def fetch_skill_catalog(skills):
+    """Tên kỹ năng từ Job Service; None khi Job Service không trả lời (vẫn trả, chỉ thiếu tên)."""
+    try:
+        return job_client.fetch_skills(s.skill_id for s in skills)
+    except job_client.JobServiceUnavailable:
+        return None
+
+
+# --- Xem hồ sơ của người khác ---
+
+
+class PublicCompanyProfileView(APIView):
+    """Công khai: API Gateway xóa header x-user-* ở route này nên không đọc danh tính."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, user_id):
+        profile = get_object_or_404(CompanyProfile, pk=user_id)
+        return Response(CompanyProfileSerializer(profile).data)
+
+
+class CandidateProfileDetailView(APIView):
+    """Employer xem được mọi ứng viên; ứng viên chỉ xem được chính mình."""
+
+    permission_classes = [IsAuthenticated, HasRole]
+
+    def get(self, request, user_id):
+        if current_role(request) == Role.CANDIDATE and request.user.sub != user_id:
+            # Kiểm tra trước khi tìm hồ sơ để không lộ id nào có hồ sơ.
+            raise exceptions.PermissionDenied("Ứng viên chỉ xem được hồ sơ của chính mình.")
+        profile = get_object_or_404(CandidateProfile, pk=user_id)
+        skills = list(profile.skills.order_by("skill_id"))
+        return Response(candidate_profile_detail(profile, fetch_skill_catalog(skills)))
+
+
+# --- API nội bộ (chỉ gọi qua ECS Service Connect, API Gateway chặn /api/users/internal/*) ---
+
+
+class InternalUserView(APIView):
+    authentication_classes = []
+    permission_classes = [HasInternalToken]
+
+    def get(self, request, user_id):
+        user = get_object_or_404(
+            User.objects.select_related("role", "candidate_profile", "company_profile"), pk=user_id
+        )
+        return Response(internal_user(user))
+
+
+class InternalUserSkillsView(APIView):
+    authentication_classes = []
+    permission_classes = [HasInternalToken]
+
+    def get(self, request, user_id):
+        # Theo vai trò đang lưu (không có token người dùng ở lời gọi nội bộ).
+        user = get_object_or_404(User, pk=user_id, role__name=Role.CANDIDATE)
+        skills = list(CandidateSkill.objects.filter(candidate_id=user.pk).order_by("skill_id"))
+        return Response(skills_output(skills, fetch_skill_catalog(skills)))
+
+
+# --- Danh mục tỉnh/xã (công khai) ---
+
+
+class ProvinceListView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response(ProvinceSerializer(Province.objects.all(), many=True).data)
+
+
+class WardListView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, code):
+        province = get_object_or_404(Province, pk=code)
+        return Response(WardSerializer(province.wards.all(), many=True).data)

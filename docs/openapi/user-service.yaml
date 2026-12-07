@@ -134,7 +134,7 @@ paths:
       tags: [employer]
       summary: Hồ sơ công ty của tôi
       operationId: getMyCompanyProfile
-      description: Chỉ group `employer`. Chưa tạo hồ sơ thì trả 404.
+      description: Chỉ group `employer`. Chưa tạo hồ sơ (hoặc chưa gọi `GET /api/users/me`) thì trả 404.
       responses:
         "200":
           description: OK
@@ -149,8 +149,9 @@ paths:
       summary: Tạo hoặc cập nhật hồ sơ công ty
       operationId: upsertMyCompanyProfile
       description: |
-        Chỉ group `employer`. Chưa có thì tạo, có rồi thì ghi đè toàn bộ.
-        `logo_key` phải bắt đầu bằng `logos/<sub>/`, sai trả 400. `website` đã thuộc công ty khác trả 400.
+        Chỉ group `employer`. Chưa có thì tạo, có rồi thì ghi đè toàn bộ (trường tùy chọn không gửi thì thành `null`).
+        `logo_key` phải đúng dạng `logos/<sub>/<uuid>.<jpg|png|webp>` của chính người gọi, sai trả 400.
+        `website` phải là URL; chuỗi rỗng lưu thành `null`; đã thuộc công ty khác trả 400.
         Tin tuyển dụng đã đăng giữ bản sao `company_name` cũ cho tới lần sửa tin tiếp theo.
       requestBody:
         required: true
@@ -166,6 +167,7 @@ paths:
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
 
   /api/users/me/skills:
     get:
@@ -397,9 +399,10 @@ paths:
       description: |
         Application Service gọi qua ECS Service Connect lúc nộp hồ sơ để lấy email, tên của ứng viên
         (`candidate_email`, `candidate_name`) và email nhà tuyển dụng (`recipient_email` của sự kiện SQS).
+        `id` chưa có bản ghi `users` (chưa từng gọi `GET /api/users/me`) thì trả 404.
         Không dùng JWT vì lời gọi nội bộ không đi qua API Gateway. Hai lớp bảo vệ:
         1. Bắt buộc header `X-Internal-Token` khớp biến môi trường `INTERNAL_API_TOKEN` (so sánh hằng thời gian);
-           thiếu hoặc sai trả 403.
+           thiếu hoặc sai trả 403. Service chưa cấu hình `INTERNAL_API_TOKEN` thì mọi request đều 403.
         2. API Gateway có route chặn tường minh `ANY /api/users/internal/{proxy+}` (thành viên C cấu hình).
       security:
         - internalToken: []
@@ -422,7 +425,7 @@ paths:
       description: |
         Recommendation Service gọi cho trường hợp cold start (ứng viên chưa có hành vi nào).
         Bảo vệ giống `GET /api/users/internal/{id}`. Ứng viên chưa có hồ sơ hoặc chưa khai kỹ năng thì trả mảng rỗng;
-        `id` không phải ứng viên thì trả 404.
+        `id` không có bản ghi `users` hoặc vai trò đang lưu (`users.role_id`) không phải ứng viên thì trả 404.
         `name`, `slug` lấy từ Job Service; Job Service không trả lời thì hai trường này là `null`.
       security:
         - internalToken: []
@@ -464,8 +467,10 @@ paths:
       summary: Hồ sơ đầy đủ của một ứng viên
       operationId: getCandidateProfile
       description: |
-        Group `employer` hoặc chính ứng viên đó; ứng viên khác nhận 403.
-        Gồm kỹ năng và kinh nghiệm; không có số điện thoại và email.
+        Group `employer` hoặc chính ứng viên đó; ứng viên khác nhận 403 (kể cả `id` không tồn tại, để không lộ
+        id nào có hồ sơ). Không cần gọi `GET /api/users/me` trước.
+        Gồm kỹ năng và kinh nghiệm; không có số điện thoại và email. Job Service không trả lời thì `name`, `slug`
+        của kỹ năng là `null`.
         User Service không biết ai đã nộp vào tin nào (dữ liệu ở Application Service), nên Đợt 2 chưa giới hạn
         employer chỉ xem ứng viên đã nộp vào tin của mình; nếu cần sẽ bổ sung khi làm màn hình duyệt hồ sơ.
       parameters:
@@ -485,7 +490,7 @@ paths:
       tags: [catalog]
       summary: Danh mục tỉnh/thành
       operationId: listProvinces
-      description: Cùng bộ dữ liệu với `GET /api/jobs/provinces`.
+      description: Cùng bộ dữ liệu với `GET /api/jobs/provinces`. Sắp xếp theo `code`.
       security: []
       responses:
         "200":
@@ -501,6 +506,7 @@ paths:
       tags: [catalog]
       summary: Danh sách xã/phường của một tỉnh
       operationId: listWards
+      description: Sắp xếp theo `code`. Mã tỉnh không tồn tại trả 404.
       security: []
       parameters:
         - name: code
