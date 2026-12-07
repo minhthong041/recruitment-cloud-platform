@@ -117,11 +117,27 @@ chạy trong VPC, tạo user, database và đặt mật khẩu theo `terraform/m
 `terraform/modules/auth`: User Pool `recruitment-users` (gói Lite, miễn phí tới 10.000 MAU), đăng nhập bằng email + mật khẩu,
 xác minh email bằng mã (Cognito tự gửi, tối đa 50 email/ngày).
 
-- **Group** `candidate`, `employer`: vai trò gốc, xuất hiện trong claim `cognito:groups` của ID token.
+- **Group** `candidate`, `employer`: vai trò gốc, xuất hiện trong claim `cognito:groups` của ID token
+  và trong claim `groups` (do Pre Token Generation thêm, xem bên dưới).
 - **Thuộc tính `custom:role`**: vai trò người dùng chọn lúc đăng ký, **không sửa được** sau đó.
-  Đợt 2: Lambda Pre Sign-up từ chối đăng ký nếu giá trị không phải `candidate`/`employer`
-  (tài khoản sai vai trò sẽ kẹt mãi vì không sửa được); Lambda Post-Confirmation đọc thuộc tính này để gán group.
   Custom attribute không đổi tên hay xóa được: muốn đổi phải tạo lại User Pool (mất toàn bộ tài khoản).
+- **Lambda trigger** (`modules/auth/lambda.tf`, code ở `services/cognito-triggers/src`, Python 3.12 arm64,
+  mỗi function một IAM role, log giữ 7 ngày). `terraform apply` tự đóng gói thư mục `src` và cập nhật code.
+  - `recruitment-cognito-pre-sign-up`: từ chối đăng ký khi `custom:role` thiếu hoặc khác `candidate`/`employer`
+    (tài khoản sai vai trò sẽ kẹt mãi vì không sửa được). Lỗi trả về client dạng
+    `PreSignUp failed with error Vai trò không hợp lệ...`.
+  - `recruitment-cognito-post-confirmation`: gán group theo `custom:role` khi xác nhận đăng ký
+    (bỏ qua lúc xác nhận quên mật khẩu). Role chỉ có quyền `cognito-idp:AdminAddUserToGroup` trên User Pool này.
+  - `recruitment-cognito-pre-token-generation` (event V1, gói Lite chỉ hỗ trợ V1): thêm claim `groups`
+    = các group nối bằng dấu phẩy vào ID token. API Gateway ghi claim này vào header `x-user-groups`,
+    vì parameter mapping không đọc được claim có dấu hai chấm (`cognito:groups`). Không có group thì
+    claim là `none` (luôn có giá trị để header client tự gửi luôn bị ghi đè; service trả 403).
+  - Người đăng ký trước khi có trigger không có group: thêm tay bằng
+    `aws cognito-idp admin-add-user-to-group` hoặc xóa tài khoản rồi đăng ký lại.
+  - Tài khoản thử tạo bằng `aws cognito-idp admin-create-user` phải kèm `custom:role` (Pre Sign-up chặn nếu thiếu),
+    và Post-Confirmation không chạy cho tài khoản do admin tạo, nên thêm group bằng `admin-add-user-to-group`.
+  - Sau lần `apply` đầu có trigger: đăng nhập lại để lấy ID token mới có claim `groups`
+    (token cũ còn hạn tới 60 phút không có claim này).
 - **Đổi email**: email cũ giữ nguyên cho tới khi người dùng nhập mã gửi tới email mới
   (`attributes_require_verification_before_update`), nên claim `email` luôn là email đã xác minh.
 - **App client** `recruitment-frontend`: public client cho SPA (không secret), đăng nhập bằng SRP;
@@ -152,8 +168,8 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
   access log ở `/aws/apigateway/recruitment-api`. Mỗi service có 2 route `ANY /api/<tên>` và `ANY /api/<tên>/{proxy+}`;
   đường dẫn khác bị API Gateway trả 404. Đường dẫn được giữ nguyên khi chuyển tới service.
 - **Xác thực:** mặc định mọi route cần **ID token** Cognito (`Authorization: Bearer <id_token>`), thiếu hoặc sai thì
-  API Gateway trả 401, không tới service. API Gateway ghi đè `x-user-sub`, `x-user-email` từ claims và xóa
-  `x-user-groups` (chưa ghi được vì claim `cognito:groups` có dấu hai chấm, chờ việc 16); route công khai xóa cả ba. Route công khai liệt kê trong `terraform/modules/api/routes.json` (`public`),
+  API Gateway trả 401, không tới service. API Gateway ghi đè `x-user-sub`, `x-user-email` và `x-user-groups`
+  (từ claim `groups` do Pre Token Generation thêm, xem mục Xác thực) từ claims; route công khai xóa cả ba. Route công khai liệt kê trong `terraform/modules/api/routes.json` (`public`),
   lấy đúng các API có `security: []` trong `docs/openapi`.
 - **Thêm API công khai:** sửa OpenAPI (`security: []`) **và** thêm route vào `routes.json`. CI (job `terraform`) chạy
   `test_routes.py` để kiểm hai nơi khớp nhau. Nếu đường dẫn chữ cố định cần đăng nhập trùng chỗ `{biến}` của một route

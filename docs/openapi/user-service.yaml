@@ -9,8 +9,12 @@ info:
     Quy ước chung (giống Job Service):
     - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
     - Frontend gửi **ID token** Cognito (có claim `email`). Người dùng xác định bằng claim `sub` (= `users.id`);
-      vai trò lấy từ `cognito:groups` (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
-    - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ claims `sub`, `email`, `cognito:groups`.
+      vai trò lấy từ nhóm Cognito (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
+    - Service không tự giải mã JWT mà đọc header do API Gateway ghi từ claims: `x-user-sub` ← `sub`,
+      `x-user-email` ← `email`, `x-user-groups` ← `groups`. Claim `groups` do Lambda Pre Token Generation thêm vì
+      API Gateway không đọc được `cognito:groups`; giá trị là các nhóm nối bằng dấu phẩy (`candidate`,
+      `candidate,employer`), không có nhóm thì là `none`.
+    - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ các header trên.
       Lambda Cognito Post-Confirmation chỉ gán người dùng vào nhóm `candidate` / `employer`, không ghi vào `user_db`.
     - API `/api/users/internal/*` chỉ cho service khác gọi qua ECS Service Connect, bắt buộc header `X-Internal-Token`.
     - Tên kỹ năng lấy từ Job Service (`GET /api/jobs/skills?ids=`); User Service chỉ lưu `skill_id`.
@@ -67,12 +71,12 @@ paths:
       operationId: getMe
       description: |
         Frontend gọi ngay sau khi đăng nhập để biết vai trò và đã có hồ sơ hay chưa.
-        Chưa có bản ghi `users` cho `sub` thì tạo mới từ claims (`email`, vai trò từ `cognito:groups`);
+        Chưa có bản ghi `users` cho `sub` thì tạo mới từ claims (`email`, vai trò từ `x-user-groups`);
         gọi lại hoặc gọi đồng thời vẫn chỉ có một bản ghi (dùng `get_or_create` theo khóa chính).
         Lần sau, `email` trong claims khác bản ghi thì cập nhật theo claims.
         Email lưu dạng chữ thường và so sánh không phân biệt hoa/thường (`An@x.com` và `an@x.com` là một;
         database có index trên `lower(email)`).
-        Token không có đúng một group `candidate` hoặc `employer` thì trả 403.
+        Token không có đúng một group `candidate` hoặc `employer` (kể cả `x-user-groups: none`) thì trả 403.
         `email` không UNIQUE trong `user_db`: Cognito đã bảo đảm email không trùng giữa các tài khoản còn hoạt động.
         `email` trong claims trùng với bản ghi `users` của một `sub` khác (thường gặp khi xóa tài khoản Cognito
         rồi đăng ký lại cùng email, nên `sub` mới khác `sub` cũ) thì vẫn tạo hoặc cập nhật bình thường;
@@ -526,7 +530,8 @@ components:
       bearerFormat: JWT
       description: |
         ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
-        Service đọc `sub`, `email` và `cognito:groups` từ claims đã được API Gateway xác thực.
+        Service đọc `sub`, `email` và `groups` qua header `x-user-sub`, `x-user-email`, `x-user-groups`
+        do API Gateway ghi từ claims đã xác thực.
         Access token **không** dùng được vì không có claim `email`.
     internalToken:
       type: apiKey

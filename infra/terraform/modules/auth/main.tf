@@ -1,7 +1,7 @@
 data "aws_region" "current" {}
 
 # Đăng nhập bằng email + mật khẩu. Vai trò gốc nằm ở group candidate/employer;
-# Lambda Post-Confirmation (Đợt 2) đọc custom:role lúc đăng ký để gán group.
+# Lambda Post-Confirmation đọc custom:role lúc đăng ký để gán group (lambda.tf).
 resource "aws_cognito_user_pool" "main" {
   name = "${var.project_name}-users"
 
@@ -59,6 +59,18 @@ resource "aws_cognito_user_pool" "main" {
     string_attribute_constraints {
       min_length = 1
       max_length = 20
+    }
+  }
+
+  # Trigger ở lambda.tf. Pre Token Generation dùng event V1_0: gói Lite chỉ hỗ trợ V1 (sửa được ID token,
+  # đủ vì frontend gửi ID token). Khai báo rõ phiên bản để plan không lệch với giá trị AWS trả về.
+  lambda_config {
+    pre_sign_up       = aws_lambda_function.trigger["pre_sign_up"].arn
+    post_confirmation = aws_lambda_function.trigger["post_confirmation"].arn
+
+    pre_token_generation_config {
+      lambda_arn     = aws_lambda_function.trigger["pre_token_generation"].arn
+      lambda_version = "V1_0"
     }
   }
 
