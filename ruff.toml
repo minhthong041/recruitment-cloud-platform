@@ -7,4 +7,8 @@ select = ["E", "F", "I", "B", "UP"]
 
 [lint.isort]
 # Khai báo package nội bộ để thứ tự import giống nhau dù chạy ruff từ gốc repo hay trong từng service.
-known-first-party = ["app", "config", "users", "jobs", "api", "sqs_consumer"]
+known-first-party = [
+  "app", "config", "users", "jobs", "api", "sqs_consumer",
+  # services/cognito-triggers/src (thêm handler mới thì thêm tên vào đây; tests/test_ruff_config.py kiểm tra)
+  "roles", "pre_sign_up", "post_confirmation", "pre_token_generation",
+]

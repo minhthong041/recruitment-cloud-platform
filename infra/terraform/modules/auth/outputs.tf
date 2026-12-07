@@ -4,7 +4,7 @@ output "user_pool_id" {
 }
 
 output "user_pool_arn" {
-  description = "ARN User Pool, dùng cho quyền IAM của Lambda Post-Confirmation (Đợt 2)"
+  description = "ARN User Pool (IAM của Lambda Post-Confirmation dùng trong module, xem lambda.tf)"
   value       = aws_cognito_user_pool.main.arn
 }
 
