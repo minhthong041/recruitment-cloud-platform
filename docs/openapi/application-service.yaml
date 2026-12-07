@@ -19,16 +19,13 @@ info:
     | Header | Lấy từ claim | Dùng để |
     |---|---|---|
     | `x-user-sub` | `sub` | xác định người gọi (`candidate_id`, `employer_id`, `changed_by`) |
-    | `x-user-groups` | `cognito:groups` | phân quyền `candidate` / `employer` |
+    | `x-user-groups` | `groups` (Lambda Pre Token Generation chép từ `cognito:groups`) | phân quyền `candidate` / `employer` |
     | `x-user-email` | `email` | chỉ để log; email lưu vào hồ sơ vẫn lấy từ User Service |
 
     - API Gateway **ghi đè** các header này ở route cần đăng nhập và **xóa** chúng ở route công khai, ALB là internal,
       nên client không giả được header. Thiếu `x-user-sub` ở route cần đăng nhập thì service trả 401.
-    - `x-user-groups` được đọc theo cả ba dạng `candidate`, `candidate,employer` và `[candidate employer]`.
-      **Hiện API Gateway chưa ghi được header này** (claim `cognito:groups` có dấu hai chấm, xem PR #20) và luôn
-      xóa nó; việc 16 thêm claim vai trò không dấu hai chấm. Trước đó trên AWS các API giới hạn theo group
-      (`POST /uploads`, `POST /api/applications`, `/mine`, `/received`) trả 403; API chỉ kiểm tra chủ sở hữu
-      (`GET /{id}`, `PATCH /{id}/status`, `GET /{id}/cv`) vẫn chạy.
+    - `x-user-groups` trên AWS có dạng các nhóm nối bằng dấu phẩy (`candidate`, `candidate,employer`);
+      không có nhóm thì là `none` (service trả 403). Service vẫn đọc được dạng `[candidate employer]`.
     - Chạy local (không có API Gateway): gửi tay các header này, ví dụ
       `curl -H "x-user-sub: <uuid>" -H "x-user-groups: candidate" ...`.
     - Dữ liệu của service khác lấy qua API nội bộ (ECS Service Connect), không đọc database của service khác:

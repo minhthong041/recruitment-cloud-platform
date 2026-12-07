@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [application-service, recommendation-service, notification-service]
+        service: [application-service, recommendation-service, notification-service, cognito-triggers]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}

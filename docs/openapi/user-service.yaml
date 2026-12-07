@@ -9,13 +9,21 @@ info:
     Quy ước chung (giống Job Service):
     - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
     - Frontend gửi **ID token** Cognito (có claim `email`). Người dùng xác định bằng claim `sub` (= `users.id`);
-      vai trò lấy từ `cognito:groups` (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
-    - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ claims `sub`, `email`, `cognito:groups`.
+      vai trò lấy từ nhóm Cognito (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
+    - Service không tự giải mã JWT mà đọc header do API Gateway ghi từ claims: `x-user-sub` ← `sub`,
+      `x-user-email` ← `email`, `x-user-groups` ← `groups`. Claim `groups` do Lambda Pre Token Generation thêm vì
+      API Gateway không đọc được `cognito:groups`; giá trị là các nhóm nối bằng dấu phẩy (`candidate`,
+      `candidate,employer`), không có nhóm thì là `none`.
+    - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ các header trên.
       Lambda Cognito Post-Confirmation chỉ gán người dùng vào nhóm `candidate` / `employer`, không ghi vào `user_db`.
     - API `/api/users/internal/*` chỉ cho service khác gọi qua ECS Service Connect, bắt buộc header `X-Internal-Token`.
     - Tên kỹ năng lấy từ Job Service (`GET /api/jobs/skills?ids=`); User Service chỉ lưu `skill_id`.
     - `avatar_key`, `logo_key` là key S3 do `POST /api/applications/uploads` cấp; User Service chỉ nhận key
-      có đúng tiền tố của chính người gọi (`avatars/<sub>/`, `logos/<sub>/`), sai thì trả 400.
+      đúng dạng key đã cấp cho chính người gọi (`avatars/<sub>/<uuid>.<jpg|png|webp>`,
+      `logos/<sub>/<uuid>.<jpg|png|webp>`), sai thì trả 400.
+    - Các API `/api/users/me/*` khác `GET /api/users/me` không tự tạo bản ghi `users`: chưa gọi `GET /api/users/me`
+      thì trả 404 (`UserNotRegistered`). Frontend gọi `GET /api/users/me` ngay sau khi đăng nhập.
+    - Phân quyền theo nhóm trong token (header `x-user-groups`), không theo `users.role_id` đang lưu.
 servers:
   - url: http://localhost:8001
     description: Local (docker compose)
@@ -63,12 +71,12 @@ paths:
       operationId: getMe
       description: |
         Frontend gọi ngay sau khi đăng nhập để biết vai trò và đã có hồ sơ hay chưa.
-        Chưa có bản ghi `users` cho `sub` thì tạo mới từ claims (`email`, vai trò từ `cognito:groups`);
+        Chưa có bản ghi `users` cho `sub` thì tạo mới từ claims (`email`, vai trò từ `x-user-groups`);
         gọi lại hoặc gọi đồng thời vẫn chỉ có một bản ghi (dùng `get_or_create` theo khóa chính).
         Lần sau, `email` trong claims khác bản ghi thì cập nhật theo claims.
         Email lưu dạng chữ thường và so sánh không phân biệt hoa/thường (`An@x.com` và `an@x.com` là một;
         database có index trên `lower(email)`).
-        Token không có đúng một group `candidate` hoặc `employer` thì trả 403.
+        Token không có đúng một group `candidate` hoặc `employer` (kể cả `x-user-groups: none`) thì trả 403.
         `email` không UNIQUE trong `user_db`: Cognito đã bảo đảm email không trùng giữa các tài khoản còn hoạt động.
         `email` trong claims trùng với bản ghi `users` của một `sub` khác (thường gặp khi xóa tài khoản Cognito
         rồi đăng ký lại cùng email, nên `sub` mới khác `sub` cũ) thì vẫn tạo hoặc cập nhật bình thường;
@@ -79,6 +87,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Me" }
+        "400":
+          description: Email trong token dài quá 100 ký tự (cột `users.email` là `varchar(100)`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
@@ -118,6 +131,7 @@ paths:
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
 
   /api/users/me/company-profile:
     get:
@@ -162,7 +176,9 @@ paths:
       tags: [candidate]
       summary: Kỹ năng của tôi
       operationId: listMySkills
-      description: Chỉ group `candidate`. Tên kỹ năng được bổ sung từ Job Service.
+      description: |
+        Chỉ group `candidate`. Tên kỹ năng được bổ sung từ Job Service; Job Service không trả lời thì
+        `name`, `slug` là `null` (vẫn trả 200). Chưa có hồ sơ ứng viên thì trả mảng rỗng.
       responses:
         "200":
           description: OK
@@ -173,6 +189,7 @@ paths:
                 items: { $ref: "#/components/schemas/CandidateSkill" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
     put:
       tags: [candidate]
       summary: Thay toàn bộ danh sách kỹ năng
@@ -201,8 +218,10 @@ paths:
         "400":
           description: |
             Dữ liệu không hợp lệ. Body là mảng nên lỗi có hai dạng (mặc định của DRF `many=True`):
-            mảng cùng thứ tự với input, mỗi phần tử là lỗi của item đó (`{}` nếu item hợp lệ);
-            hoặc object `{ "non_field_errors": [...] }` cho lỗi của cả danh sách (trùng `skill_id`, không phải mảng, quá 30 item).
+            mảng cùng thứ tự với input, mỗi phần tử là lỗi của item đó (`{}` nếu item hợp lệ), gồm cả
+            `skill_id` không có trong danh mục của Job Service;
+            hoặc object `{ "non_field_errors": [...] }` cho lỗi của cả danh sách (trùng `skill_id`, không phải mảng,
+            quá 30 item, chưa có hồ sơ ứng viên).
           content:
             application/json:
               schema:
@@ -217,8 +236,12 @@ paths:
                 duplicate:
                   summary: Trùng skill_id
                   value: { non_field_errors: ["skill_id 1 bị lặp lại."] }
+                unknownSkill:
+                  summary: skill_id không có trong danh mục
+                  value: [{}, { skill_id: ["Kỹ năng 99 không có trong danh mục."] }]
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
   /api/users/me/experiences:
@@ -226,7 +249,7 @@ paths:
       tags: [candidate]
       summary: Kinh nghiệm làm việc của tôi
       operationId: listMyExperiences
-      description: Chỉ group `candidate`. Sắp xếp theo `start_date` giảm dần.
+      description: Chỉ group `candidate`. Sắp xếp theo `start_date` giảm dần. Chưa có hồ sơ ứng viên thì trả mảng rỗng.
       responses:
         "200":
           description: OK
@@ -237,6 +260,7 @@ paths:
                 items: { $ref: "#/components/schemas/WorkExperience" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
     post:
       tags: [candidate]
       summary: Thêm một kinh nghiệm
@@ -256,6 +280,7 @@ paths:
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
 
   /api/users/me/experiences/{id}:
     parameters:
@@ -264,7 +289,9 @@ paths:
       tags: [candidate]
       summary: Sửa một kinh nghiệm
       operationId: updateMyExperience
-      description: Chỉ sửa được bản ghi của chính mình; của người khác trả 404.
+      description: |
+        Chỉ group `candidate`. Chỉ sửa được bản ghi của chính mình; của người khác trả 404.
+        Chỉ gửi một trong hai ngày thì vẫn so với ngày còn lại đang lưu.
       requestBody:
         required: true
         content:
@@ -278,14 +305,17 @@ paths:
               schema: { $ref: "#/components/schemas/WorkExperience" }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       tags: [candidate]
       summary: Xóa một kinh nghiệm
       operationId: deleteMyExperience
+      description: Chỉ group `candidate`; bản ghi của người khác trả 404.
       responses:
         "204": { description: Đã xóa }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /api/users/me/addresses:
@@ -293,6 +323,7 @@ paths:
       tags: [me]
       summary: Địa chỉ của tôi
       operationId: listMyAddresses
+      description: Cả `candidate` và `employer`; token không có đúng một nhóm thì 403.
       responses:
         "200":
           description: OK
@@ -302,11 +333,15 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Address" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
     post:
       tags: [me]
       summary: Thêm địa chỉ
       operationId: createMyAddress
-      description: "`full_address_text` do server ghép từ hai dòng địa chỉ + tên xã + tên tỉnh."
+      description: |
+        `full_address_text` do server ghép từ hai dòng địa chỉ + tên xã + tên tỉnh, nối bằng ", ".
+        `address_line_text2` trống thì lưu `null` và bỏ khỏi chuỗi ghép. `ward_code` không tồn tại trả 400.
       requestBody:
         required: true
         content:
@@ -320,6 +355,8 @@ paths:
               schema: { $ref: "#/components/schemas/Address" }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotRegistered" }
 
   /api/users/me/addresses/{id}:
     parameters:
@@ -344,6 +381,7 @@ paths:
               schema: { $ref: "#/components/schemas/Address" }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       tags: [me]
@@ -352,6 +390,7 @@ paths:
       responses:
         "204": { description: Đã xóa }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /api/users/internal/{id}:
@@ -491,7 +530,8 @@ components:
       bearerFormat: JWT
       description: |
         ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
-        Service đọc `sub`, `email` và `cognito:groups` từ claims đã được API Gateway xác thực.
+        Service đọc `sub`, `email` và `groups` qua header `x-user-sub`, `x-user-email`, `x-user-groups`
+        do API Gateway ghi từ claims đã xác thực.
         Access token **không** dùng được vì không có claim `email`.
     internalToken:
       type: apiKey
@@ -541,6 +581,12 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    UserNotRegistered:
+      description: Chưa có bản ghi `users` vì chưa gọi `GET /api/users/me`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "Chưa có tài khoản trong hệ thống, gọi GET /api/users/me trước." }
     DependencyUnavailable:
       description: Job Service tạm thời không trả lời
       content:
@@ -573,7 +619,9 @@ components:
       properties:
         id: { type: string, format: uuid, description: Cognito sub }
         email: { type: string, format: email, maxLength: 100 }
-        role: { $ref: "#/components/schemas/Role" }
+        role:
+          allOf: [{ $ref: "#/components/schemas/Role" }]
+          description: Cập nhật theo nhóm trong token mỗi lần gọi `GET /api/users/me` (giống `email`)
         is_active: { type: boolean }
         has_profile:
           type: boolean
