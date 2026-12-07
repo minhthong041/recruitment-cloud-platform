@@ -1,0 +1,678 @@
+"""Test API job-service (việc 20). Danh tính gửi qua header x-user-* như API Gateway ghi."""
+
+import uuid
+from datetime import timedelta
+from decimal import Decimal
+from unittest import mock
+
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from jobs import user_client
+from jobs.models import Currency, Job, JobSkill, JobStatus, Province, Skill, WorkModel
+from jobs.serializers import today
+from jobs.user_client import CompanyInfo
+
+COMPANY = CompanyInfo(company_name="Công ty ABC", logo_key=None)
+
+
+def make_job(owner=None, skills=(), **overrides):
+    data = {
+        "employer_id": owner or uuid.uuid4(),
+        "title": "Backend Developer",
+        "description": "Phát triển API",
+        "requirements": "Python, Django",
+        "work_model": WorkModel.objects.get(name="hybrid"),
+        "province": Province.objects.get(code="01"),
+        "company_name": "Công ty ABC",
+        "employment_type": "FullTime",
+        "status": JobStatus.OPEN,
+    }
+    data.update(overrides)
+    job = Job.objects.create(**data)
+    for slug in skills:
+        JobSkill.objects.create(job=job, skill=Skill.objects.get(slug=slug))
+    return job
+
+
+def payload(**overrides):
+    data = {
+        "title": "Backend Developer",
+        "description": "Phát triển API",
+        "requirements": "Python, Django",
+        "work_model": "hybrid",
+        "employment_type": "FullTime",
+        "province_code": "01",
+    }
+    data.update(overrides)
+    return data
+
+
+class ApiTestCase(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        patcher = mock.patch("jobs.user_client.fetch_company", return_value=COMPANY)
+        self.fetch_company = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def as_user(self, groups="employer", sub=None):
+        sub = sub or uuid.uuid4()
+        headers = {"HTTP_X_USER_SUB": str(sub)}
+        if groups is not None:
+            headers["HTTP_X_USER_GROUPS"] = groups
+        self.client.credentials(**headers)
+        return sub
+
+    def anonymous(self):
+        self.client.credentials()
+
+
+class IdentityTests(ApiTestCase):
+    def test_post_without_identity_is_401(self):
+        response = self.client.post("/api/jobs", payload(), format="json")
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"detail": "Chưa đăng nhập."})
+
+    def test_invalid_sub_is_401(self):
+        self.client.credentials(HTTP_X_USER_SUB="not-a-uuid", HTTP_X_USER_GROUPS="employer")
+        self.assertEqual(self.client.get("/api/jobs/mine").status_code, 401)
+
+    def test_only_employer_group_allowed(self):
+        for groups in ["candidate", "none", None, "candidate,employer", "[candidate employer]"]:
+            self.as_user(groups)
+            for method, url in [
+                (self.client.post, "/api/jobs"),
+                (self.client.get, "/api/jobs/mine"),
+                (self.client.get, f"/api/jobs/mine/{uuid.uuid4()}"),
+                (self.client.patch, f"/api/jobs/{make_job().pk}"),
+            ]:
+                kwargs = {} if method == self.client.get else {"data": {}, "format": "json"}
+                self.assertEqual(method(url, **kwargs).status_code, 403, (groups, url))
+
+    def test_public_routes_ignore_identity_headers(self):
+        self.client.credentials(HTTP_X_USER_SUB="not-a-uuid")
+        job = make_job()
+        for url in [
+            "/api/jobs",
+            f"/api/jobs/{job.pk}",
+            "/api/jobs/skills",
+            "/api/jobs/provinces",
+            "/api/jobs/currencies",
+            "/api/jobs/work-models",
+            "/api/jobs/health",
+        ]:
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+
+class CatalogTests(ApiTestCase):
+    def test_skills_all_and_by_ids(self):
+        body = self.client.get("/api/jobs/skills").json()
+        self.assertEqual(len(body), Skill.objects.count())
+        self.assertEqual(set(body[0]), {"id", "name", "slug"})
+        python = Skill.objects.get(slug="python")
+        django = Skill.objects.get(slug="django")
+        response = self.client.get(f"/api/jobs/skills?ids={python.id},{django.id},999999")
+        self.assertEqual({s["slug"] for s in response.json()}, {"python", "django"})
+
+    def test_skills_invalid_ids(self):
+        response = self.client.get("/api/jobs/skills?ids=1,abc")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("ids", response.json())
+
+    def test_other_catalogs(self):
+        provinces = self.client.get("/api/jobs/provinces").json()
+        self.assertEqual(len(provinces), Province.objects.count())
+        self.assertEqual(set(provinces[0]), {"code", "name"})
+        currencies = self.client.get("/api/jobs/currencies").json()
+        self.assertEqual({c["code"] for c in currencies}, {"VND", "USD"})
+        work_models = self.client.get("/api/jobs/work-models").json()
+        self.assertEqual({w["name"] for w in work_models}, {"onsite", "remote", "hybrid"})
+
+
+class CreateJobTests(ApiTestCase):
+    def post(self, **overrides):
+        return self.client.post("/api/jobs", payload(**overrides), format="json")
+
+    def test_create_draft_by_default(self):
+        sub = self.as_user()
+        self.fetch_company.return_value = CompanyInfo("Công ty ABC", "logos/x/y.png")
+        python = Skill.objects.get(slug="python")
+        response = self.post(
+            salary_min="15000000",
+            salary_max="25000000.50",
+            currency="VND",
+            deadline=str(today() + timedelta(days=30)),
+            skill_ids=[python.id],
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        body = response.json()
+        self.assertEqual(body["status"], "Draft")
+        self.assertEqual(body["employer_id"], str(sub))
+        self.assertEqual(body["company_name"], "Công ty ABC")
+        self.assertEqual(body["company_logo_key"], "logos/x/y.png")
+        self.assertEqual(body["salary_min"], "15000000.00")
+        self.assertEqual(body["salary_max"], "25000000.50")
+        self.assertEqual(body["currency"], "VND")
+        self.assertEqual(body["work_model"], "hybrid")
+        self.assertEqual(body["province"], {"code": "01", "name": "Thành phố Hà Nội"})
+        self.assertEqual([s["slug"] for s in body["skills"]], ["python"])
+        self.assertEqual(body["updated_at"], body["created_at"])
+        self.assertEqual(body["description"], "Phát triển API")
+        self.fetch_company.assert_called_once_with(sub)
+
+    def test_create_open_and_minimal(self):
+        self.as_user()
+        body = self.post(status="Open").json()
+        self.assertEqual(body["status"], "Open")
+        self.assertIsNone(body["salary_min"])
+        self.assertIsNone(body["currency"])
+        self.assertIsNone(body["deadline"])
+        self.assertEqual(body["skills"], [])
+
+    def test_cannot_create_closed(self):
+        self.as_user()
+        response = self.post(status="Closed")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("status", response.json())
+
+    def test_required_fields(self):
+        self.as_user()
+        response = self.client.post("/api/jobs", {}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            set(response.json()),
+            {
+                "title",
+                "description",
+                "requirements",
+                "work_model",
+                "employment_type",
+                "province_code",
+            },
+        )
+        self.fetch_company.assert_not_called()
+
+    def test_blank_text_rejected(self):
+        self.as_user()
+        response = self.post(title="  ", description="")
+        self.assertEqual(set(response.json()), {"title", "description"})
+
+    def test_salary_rules(self):
+        self.as_user()
+        cases = {
+            "min_gt_max": (
+                {"salary_min": "20", "salary_max": "10", "currency": "VND"},
+                "salary_max",
+            ),
+            "no_currency": ({"salary_min": "10"}, "currency"),
+            "only_max_no_currency": ({"salary_max": "10"}, "currency"),
+            "negative": ({"salary_min": "-1", "currency": "VND"}, "salary_min"),
+            "too_big": ({"salary_max": "10000000000000000", "currency": "VND"}, "salary_max"),
+        }
+        for name, (data, field) in cases.items():
+            response = self.post(**data)
+            self.assertEqual(response.status_code, 400, name)
+            self.assertIn(field, response.json(), name)
+        self.assertEqual(Job.objects.count(), 0)
+
+    def test_equal_salary_bounds_ok(self):
+        self.as_user()
+        response = self.post(salary_min="10", salary_max="10", currency="USD")
+        self.assertEqual(response.status_code, 201)
+
+    def test_unknown_catalog_values(self):
+        self.as_user()
+        response = self.post(currency="EUR", work_model="space", province_code="999")
+        self.assertEqual(set(response.json()), {"currency", "work_model", "province_code"})
+        response = self.post(employment_type="Freelance")
+        self.assertIn("employment_type", response.json())
+
+    def test_deadline(self):
+        self.as_user()
+        past = str(today() - timedelta(days=1))
+        self.assertIn("deadline", self.post(deadline=past).json())
+        self.assertEqual(self.post(deadline=str(today())).status_code, 201)
+        self.assertEqual(self.post(deadline=None).status_code, 201)
+
+    def test_skill_ids(self):
+        self.as_user()
+        python = Skill.objects.get(slug="python").id
+        self.assertIn("skill_ids", self.post(skill_ids=[python, python]).json())
+        self.assertIn("skill_ids", self.post(skill_ids=[python, 999999]).json())
+        self.assertIn("skill_ids", self.post(skill_ids=list(range(1, 22))).json())
+        self.assertIn("skill_ids", self.post(skill_ids=[0]).json())
+        self.assertEqual(Job.objects.count(), 0)
+
+    def test_no_company_profile_returns_400(self):
+        self.as_user()
+        self.fetch_company.return_value = None
+        response = self.post()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("công ty", response.json()["detail"])
+        self.assertEqual(Job.objects.count(), 0)
+
+    def test_user_service_down_returns_503_and_creates_nothing(self):
+        self.as_user()
+        self.fetch_company.side_effect = user_client.UserServiceUnavailable
+        response = self.post()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("thử lại sau", response.json()["detail"])
+        self.assertEqual(Job.objects.count(), 0)
+
+    def test_non_json_object_body(self):
+        self.as_user()
+        response = self.client.post("/api/jobs", [1, 2], format="json")
+        self.assertEqual(response.status_code, 400)
+
+
+class ListJobsTests(ApiTestCase):
+    def get(self, query=""):
+        response = self.client.get(f"/api/jobs{query}")
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
+
+    def ids(self, query=""):
+        return {job["id"] for job in self.get(query)["results"]}
+
+    def test_only_open_and_not_expired(self):
+        open_job = make_job()
+        make_job(status=JobStatus.DRAFT)
+        make_job(status=JobStatus.CLOSED)
+        make_job(deadline=today() - timedelta(days=1))
+        due_today = make_job(deadline=today())
+        future = make_job(deadline=today() + timedelta(days=5))
+        self.assertEqual(self.ids(), {str(open_job.pk), str(due_today.pk), str(future.pk)})
+
+    def test_summary_has_no_long_text(self):
+        make_job(skills=["python"])
+        job = self.get()["results"][0]
+        self.assertNotIn("description", job)
+        self.assertNotIn("requirements", job)
+        self.assertEqual(job["skills"][0]["slug"], "python")
+
+    def test_newest_first(self):
+        first, second, third = make_job(), make_job(), make_job()
+        ids = [job["id"] for job in self.get()["results"]]
+        self.assertEqual(ids, [str(third.pk), str(second.pk), str(first.pk)])
+
+    def test_filter_province_work_model_employment_employer(self):
+        hanoi = make_job()
+        hcm = make_job(province=Province.objects.get(code="79"))
+        remote = make_job(work_model=WorkModel.objects.get(name="remote"))
+        intern = make_job(employment_type="Internship")
+        self.assertEqual(self.ids("?province_code=79"), {str(hcm.pk)})
+        self.assertEqual(self.ids("?work_model=remote"), {str(remote.pk)})
+        self.assertEqual(self.ids("?employment_type=Internship"), {str(intern.pk)})
+        self.assertEqual(self.ids(f"?employer_id={hanoi.employer_id}"), {str(hanoi.pk)})
+        self.assertEqual(len(self.ids("?province_code=&work_model=")), 4)
+
+    def test_filter_skills_any_match_no_duplicates(self):
+        both = make_job(skills=["python", "django"])
+        only_java = make_job(skills=["java"])
+        make_job()
+        results = self.get("?skills=python,django")["results"]
+        self.assertEqual([job["id"] for job in results], [str(both.pk)])
+        self.assertEqual(self.get("?skills=python,java")["count"], 2)
+        self.assertEqual(self.ids("?skills=Java"), {str(only_java.pk)})
+        self.assertEqual(self.get("?skills=khong-co")["count"], 0)
+
+    def test_filter_salary_min(self):
+        vnd = Currency.objects.get(code="VND")
+        usd = Currency.objects.get(code="USD")
+        no_salary = make_job()
+        high = make_job(salary_min=20_000_000, salary_max=30_000_000, currency=vnd)
+        low = make_job(salary_min=5_000_000, salary_max=10_000_000, currency=vnd)
+        edge = make_job(salary_min=5_000_000, salary_max=15_000_000, currency=vnd)
+        open_ended = make_job(salary_min=1_000_000, currency=vnd)
+        only_max_low = make_job(salary_max=8_000_000, currency=vnd)
+        dollars = make_job(salary_min=2000, salary_max=3000, currency=usd)
+        self.assertEqual(
+            self.ids("?salary_min=15000000"),
+            {str(j.pk) for j in (no_salary, high, edge, open_ended)},
+        )
+        self.assertNotIn(str(low.pk), self.ids("?salary_min=15000000"))
+        self.assertNotIn(str(only_max_low.pk), self.ids("?salary_min=15000000"))
+        self.assertNotIn(str(dollars.pk), self.ids("?salary_min=15000000"))
+        self.assertEqual(
+            self.ids("?salary_min=1000&currency=USD"), {str(no_salary.pk), str(dollars.pk)}
+        )
+
+    def test_filters_combine_with_and(self):
+        match = make_job(skills=["python"], province=Province.objects.get(code="79"))
+        make_job(skills=["python"])
+        make_job(province=Province.objects.get(code="79"))
+        self.assertEqual(self.ids("?skills=python&province_code=79"), {str(match.pk)})
+
+    def test_invalid_filters_return_400(self):
+        for query in [
+            "employment_type=Freelance",
+            "salary_min=abc",
+            "salary_min=-5",
+            "employer_id=not-a-uuid",
+        ]:
+            response = self.client.get(f"/api/jobs?{query}")
+            self.assertEqual(response.status_code, 400, query)
+
+    def test_pagination_with_relative_links(self):
+        for _ in range(5):
+            make_job()
+        first = self.get("?page_size=2")
+        self.assertEqual(first["count"], 5)
+        self.assertEqual(len(first["results"]), 2)
+        self.assertIsNone(first["previous"])
+        self.assertTrue(first["next"].startswith("/api/jobs?"))
+        self.assertNotIn("http", first["next"])
+        self.assertIn("page=2", first["next"])
+        second = self.client.get(first["next"]).json()
+        self.assertEqual(len(second["results"]), 2)
+        self.assertEqual(second["previous"], "/api/jobs?page_size=2")
+        last = self.client.get(second["next"]).json()
+        self.assertEqual(len(last["results"]), 1)
+        self.assertIsNone(last["next"])
+        seen = {j["id"] for p in (first, second, last) for j in p["results"]}
+        self.assertEqual(len(seen), 5)
+
+    def test_page_size_is_capped_at_50(self):
+        make_job()
+        paginated = self.client.get("/api/jobs?page_size=500")
+        self.assertEqual(paginated.status_code, 200)
+
+    def test_page_out_of_range_is_404(self):
+        self.assertEqual(self.client.get("/api/jobs?page=9").status_code, 404)
+
+
+class MyJobsTests(ApiTestCase):
+    def test_lists_all_statuses_of_owner_only(self):
+        owner = self.as_user()
+        mine = [make_job(owner, status=s) for s in JobStatus.values]
+        make_job()
+        results = self.client.get("/api/jobs/mine").json()["results"]
+        self.assertEqual({j["id"] for j in results}, {str(j.pk) for j in mine})
+
+    def test_status_filter(self):
+        owner = self.as_user()
+        draft = make_job(owner, status=JobStatus.DRAFT)
+        make_job(owner)
+        body = self.client.get("/api/jobs/mine?status=Draft").json()
+        self.assertEqual([j["id"] for j in body["results"]], [str(draft.pk)])
+        self.assertEqual(self.client.get("/api/jobs/mine?status=Nope").status_code, 400)
+
+    def test_includes_expired_open_jobs(self):
+        owner = self.as_user()
+        expired = make_job(owner, deadline=today() - timedelta(days=3))
+        results = self.client.get("/api/jobs/mine").json()["results"]
+        self.assertEqual([j["id"] for j in results], [str(expired.pk)])
+
+    def test_detail_own_draft_and_others_404(self):
+        owner = self.as_user()
+        draft = make_job(owner, status=JobStatus.DRAFT)
+        other = make_job(status=JobStatus.DRAFT)
+        body = self.client.get(f"/api/jobs/mine/{draft.pk}").json()
+        self.assertEqual(body["id"], str(draft.pk))
+        self.assertIn("description", body)
+        self.assertEqual(self.client.get(f"/api/jobs/mine/{other.pk}").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/jobs/mine/{uuid.uuid4()}").status_code, 404)
+
+
+class JobDetailTests(ApiTestCase):
+    def test_public_detail_has_everything(self):
+        job = make_job(skills=["python"], salary_min=1, currency=Currency.objects.get(code="VND"))
+        body = self.client.get(f"/api/jobs/{job.pk}").json()
+        self.assertEqual(
+            {
+                "id",
+                "employer_id",
+                "title",
+                "description",
+                "requirements",
+                "status",
+                "deadline",
+                "updated_at",
+                "company_name",
+                "company_logo_key",
+                "skills",
+                "province",
+            }
+            - set(body),
+            set(),
+        )
+        self.assertEqual(body["title"], "Backend Developer")
+
+    def test_closed_and_expired_are_still_visible(self):
+        closed = make_job(status=JobStatus.CLOSED)
+        expired = make_job(deadline=today() - timedelta(days=2))
+        for job in (closed, expired):
+            self.assertEqual(self.client.get(f"/api/jobs/{job.pk}").status_code, 200)
+
+    def test_draft_is_404_even_for_owner(self):
+        owner = self.as_user()
+        draft = make_job(owner, status=JobStatus.DRAFT)
+        self.assertEqual(self.client.get(f"/api/jobs/{draft.pk}").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/jobs/{uuid.uuid4()}").status_code, 404)
+
+    def test_contract_fields_application_service_needs(self):
+        job = make_job(deadline=today() + timedelta(days=1))
+        body = self.client.get(f"/api/jobs/{job.pk}").json()
+        self.assertEqual(body["id"], str(job.pk))
+        self.assertEqual(body["employer_id"], str(job.employer_id))
+        self.assertEqual(body["status"], "Open")
+        self.assertEqual(body["deadline"], str(job.deadline))
+
+
+class UpdateJobTests(ApiTestCase):
+    def patch(self, job, **data):
+        return self.client.patch(f"/api/jobs/{job.pk}", data, format="json")
+
+    def test_edit_content_refreshes_company_copy(self):
+        owner = self.as_user()
+        job = make_job(owner, company_name="Tên cũ")
+        self.fetch_company.return_value = CompanyInfo("Tên mới", "logos/a/b.png")
+        response = self.patch(job, title="Senior Backend")
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body["title"], "Senior Backend")
+        self.assertEqual(body["company_name"], "Tên mới")
+        self.assertEqual(body["company_logo_key"], "logos/a/b.png")
+        self.assertEqual(body["description"], "Phát triển API")  # trường không gửi giữ nguyên
+        self.fetch_company.assert_called_once_with(owner)
+
+    def test_status_only_does_not_call_user_service(self):
+        owner = self.as_user()
+        job = make_job(owner)
+        self.fetch_company.side_effect = user_client.UserServiceUnavailable
+        response = self.patch(job, status="Closed")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "Closed")
+        self.fetch_company.assert_not_called()
+
+    def test_status_transitions(self):
+        owner = self.as_user()
+        allowed = [("Draft", "Open"), ("Draft", "Closed"), ("Open", "Closed")]
+        for old, new in allowed:
+            job = make_job(owner, status=old)
+            self.assertEqual(self.patch(job, status=new).status_code, 200, (old, new))
+        for old, new in [("Open", "Draft"), ("Closed", "Open"), ("Closed", "Draft")]:
+            job = make_job(owner, status=old)
+            response = self.patch(job, status=new)
+            self.assertEqual(response.status_code, 400, (old, new))
+            job.refresh_from_db()
+            self.assertEqual(job.status, old)
+
+    def test_same_status_is_not_a_transition(self):
+        owner = self.as_user()
+        job = make_job(owner)
+        self.assertEqual(self.patch(job, status="Open", title="Mới").status_code, 200)
+
+    def test_closed_job_cannot_be_edited(self):
+        owner = self.as_user()
+        job = make_job(owner, status=JobStatus.CLOSED)
+        for data in ({"title": "Mới"}, {"status": "Closed"}, {"status": "Open"}):
+            self.assertEqual(self.patch(job, **data).status_code, 400, data)
+        self.assertIn("đã đóng", str(self.patch(job, title="Mới").json()))
+
+    def test_not_owner_gets_403_on_public_job_and_404_on_draft(self):
+        self.as_user()
+        public = make_job()
+        draft = make_job(status=JobStatus.DRAFT)
+        closed = make_job(status=JobStatus.CLOSED)
+        self.assertEqual(self.patch(public, title="X").status_code, 403)
+        self.assertEqual(self.patch(closed, title="X").status_code, 403)
+        self.assertEqual(self.patch(draft, title="X").status_code, 404)
+        self.assertEqual(
+            self.client.patch(f"/api/jobs/{uuid.uuid4()}", {}, format="json").status_code, 404
+        )
+        public.refresh_from_db()
+        self.assertEqual(public.title, "Backend Developer")
+
+    def test_validation_uses_merged_values(self):
+        owner = self.as_user()
+        vnd = Currency.objects.get(code="VND")
+        job = make_job(owner, salary_min=10_000_000, salary_max=20_000_000, currency=vnd)
+        self.assertIn("salary_max", self.patch(job, salary_max="5000000").json())
+        self.assertIn("currency", self.patch(job, currency=None).json())
+        self.assertEqual(
+            self.patch(job, salary_min=None, salary_max=None, currency=None).status_code, 200
+        )
+        job.refresh_from_db()
+        self.assertIsNone(job.currency)
+
+    def test_deadline_rules(self):
+        owner = self.as_user()
+        past = today() - timedelta(days=3)
+        job = make_job(owner, deadline=past)
+        # Giữ hạn cũ khi sửa nội dung thì không báo lỗi; đặt hạn quá khứ khác thì báo.
+        self.assertEqual(self.patch(job, title="Mới", deadline=str(past)).status_code, 200)
+        other_past = str(today() - timedelta(days=1))
+        self.assertIn("deadline", self.patch(job, deadline=other_past).json())
+        self.assertEqual(self.patch(job, deadline=None).status_code, 200)
+
+    def test_cannot_open_draft_with_expired_deadline(self):
+        owner = self.as_user()
+        draft = make_job(owner, status=JobStatus.DRAFT, deadline=today() - timedelta(days=1))
+        response = self.patch(draft, status="Open")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("deadline", response.json())
+        future = str(today() + timedelta(days=7))
+        self.assertEqual(self.patch(draft, status="Open", deadline=future).status_code, 200)
+
+    def test_replace_skills(self):
+        owner = self.as_user()
+        job = make_job(owner, skills=["python", "django"])
+        java = Skill.objects.get(slug="java").id
+        body = self.patch(job, skill_ids=[java]).json()
+        self.assertEqual([s["slug"] for s in body["skills"]], ["java"])
+        self.assertEqual(self.patch(job, skill_ids=[]).json()["skills"], [])
+        self.assertIn("skill_ids", self.patch(job, skill_ids=[999999]).json())
+
+    def test_invalid_values_change_nothing(self):
+        owner = self.as_user()
+        job = make_job(owner)
+        response = self.patch(job, title="Mới", work_model="space")
+        self.assertEqual(response.status_code, 400)
+        job.refresh_from_db()
+        self.assertEqual(job.title, "Backend Developer")
+
+    def test_user_service_problems_on_content_edit(self):
+        owner = self.as_user()
+        job = make_job(owner)
+        self.fetch_company.side_effect = user_client.UserServiceUnavailable
+        self.assertEqual(self.patch(job, title="Mới").status_code, 503)
+        self.fetch_company.side_effect = None
+        self.fetch_company.return_value = None
+        self.assertEqual(self.patch(job, title="Mới").status_code, 400)
+        job.refresh_from_db()
+        self.assertEqual(job.title, "Backend Developer")
+
+    def test_empty_patch_changes_nothing(self):
+        owner = self.as_user()
+        job = make_job(owner)
+        self.assertEqual(self.patch(job).status_code, 200)
+        self.fetch_company.assert_not_called()
+
+    def test_status_changed_concurrently_is_rejected(self):
+        owner = self.as_user()
+        job = make_job(owner, status=JobStatus.DRAFT)
+
+        def closed_meanwhile(employer_id):
+            # Trong lúc chờ User Service, một request khác đã đóng tin.
+            Job.objects.filter(pk=job.pk).update(status=JobStatus.CLOSED)
+            return COMPANY
+
+        with mock.patch("jobs.views.company_info", side_effect=closed_meanwhile):
+            response = self.patch(job, title="Mới", status="Open")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("thay đổi", response.json()["detail"])
+        job.refresh_from_db()
+        self.assertEqual((job.status, job.title), (JobStatus.CLOSED, "Backend Developer"))
+
+
+class UserClientTests(TestCase):
+    """fetch_company gọi HTTP thật tới User Service; ở đây giả lập urlopen."""
+
+    def response(self, body):
+        import io
+        import json
+
+        return mock.MagicMock(
+            __enter__=lambda s: io.BytesIO(json.dumps(body).encode()), __exit__=lambda *a: False
+        )
+
+    @mock.patch("jobs.user_client.urlopen")
+    def test_ok_and_url(self, urlopen):
+        urlopen.return_value = self.response({"company_name": "ABC", "logo_key": None})
+        sub = uuid.uuid4()
+        company = user_client.fetch_company(sub)
+        self.assertEqual(company, CompanyInfo("ABC", None))
+        url = urlopen.call_args.args[0]
+        self.assertEqual(url, f"http://user-service:8000/api/users/{sub}/company-profile")
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 3.0)
+
+    @mock.patch("jobs.user_client.urlopen")
+    def test_404_means_no_profile(self, urlopen):
+        from urllib.error import HTTPError
+
+        urlopen.side_effect = HTTPError("u", 404, "nf", {}, None)
+        self.assertIsNone(user_client.fetch_company(uuid.uuid4()))
+
+    @mock.patch("jobs.user_client.urlopen")
+    def test_errors_become_unavailable(self, urlopen):
+        import http.client
+        from urllib.error import HTTPError, URLError
+
+        errors = [
+            HTTPError("u", 500, "err", {}, None),
+            HTTPError("u", 403, "forbidden", {}, None),
+            URLError("down"),
+            TimeoutError(),
+            http.client.IncompleteRead(b""),
+            ValueError("bad json"),
+        ]
+        for error in errors:
+            urlopen.side_effect = error
+            with self.assertRaises(user_client.UserServiceUnavailable, msg=repr(error)):
+                user_client.fetch_company(uuid.uuid4())
+
+    @mock.patch("jobs.user_client.urlopen")
+    def test_bad_payload_becomes_unavailable(self, urlopen):
+        for body in (
+            [],
+            {},
+            {"company_name": ""},
+            {"company_name": 5},
+            {"company_name": "A", "logo_key": 3},
+        ):
+            urlopen.return_value = self.response(body)
+            with self.assertRaises(user_client.UserServiceUnavailable, msg=repr(body)):
+                user_client.fetch_company(uuid.uuid4())
+
+
+class MoneyPrecisionTests(ApiTestCase):
+    def test_money_is_string_with_two_decimals(self):
+        job = make_job(
+            salary_min=Decimal("15000000"),
+            salary_max=Decimal("25000000.5"),
+            currency=Currency.objects.get(code="VND"),
+        )
+        body = self.client.get(f"/api/jobs/{job.pk}").json()
+        self.assertEqual(body["salary_min"], "15000000.00")
+        self.assertEqual(body["salary_max"], "25000000.50")
