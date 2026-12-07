@@ -114,6 +114,12 @@ class CatalogTests(ApiTestCase):
         response = self.client.get(f"/api/jobs/skills?ids={python.id},{django.id},999999")
         self.assertEqual({s["slug"] for s in response.json()}, {"python", "django"})
 
+    def test_skills_huge_ids_do_not_crash(self):
+        python = Skill.objects.get(slug="python")
+        response = self.client.get(f"/api/jobs/skills?ids={python.id},99999999999999999999,0,-3")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([s["slug"] for s in response.json()], ["python"])
+
     def test_skills_invalid_ids(self):
         response = self.client.get("/api/jobs/skills?ids=1,abc")
         self.assertEqual(response.status_code, 400)
@@ -241,6 +247,8 @@ class CreateJobTests(ApiTestCase):
         self.assertIn("skill_ids", self.post(skill_ids=[python, 999999]).json())
         self.assertIn("skill_ids", self.post(skill_ids=list(range(1, 22))).json())
         self.assertIn("skill_ids", self.post(skill_ids=[0]).json())
+        self.assertIn("skill_ids", self.post(skill_ids=[99999999999999999999]).json())
+        self.assertIn("skill_ids", self.post(skill_ids=[2**31]).json())
         self.assertEqual(Job.objects.count(), 0)
 
     def test_no_company_profile_returns_400(self):
@@ -583,6 +591,29 @@ class UpdateJobTests(ApiTestCase):
         job.refresh_from_db()
         self.assertEqual(job.title, "Backend Developer")
 
+    def test_status_and_content_in_one_request(self):
+        owner = self.as_user()
+        job = make_job(owner, status=JobStatus.DRAFT)
+        self.fetch_company.return_value = CompanyInfo("Tên mới", None)
+        body = self.patch(job, status="Closed", title="Mới").json()
+        self.assertEqual((body["status"], body["title"]), ("Closed", "Mới"))
+        self.assertEqual(body["company_name"], "Tên mới")
+
+    def test_concurrent_salary_conflict_returns_400_not_500(self):
+        owner = self.as_user()
+        vnd = Currency.objects.get(code="VND")
+        job = make_job(owner, salary_min=10, salary_max=20, currency=vnd)
+
+        def raise_min_meanwhile(employer_id):
+            # PATCH khác (cùng chủ tin) đã nâng salary_min lên 50 trong lúc chờ User Service.
+            Job.objects.filter(pk=job.pk).update(salary_min=50, salary_max=60)
+            return COMPANY
+
+        with mock.patch("jobs.views.company_info", side_effect=raise_min_meanwhile):
+            response = self.patch(job, title="Mới", salary_max=30)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("thay đổi", response.json()["detail"])
+
     def test_empty_patch_changes_nothing(self):
         owner = self.as_user()
         job = make_job(owner)
@@ -629,9 +660,22 @@ class UserClientTests(TestCase):
 
     @mock.patch("jobs.user_client.urlopen")
     def test_404_means_no_profile(self, urlopen):
+        import io
         from urllib.error import HTTPError
 
-        urlopen.side_effect = HTTPError("u", 404, "nf", {}, None)
+        urlopen.side_effect = HTTPError("u", 404, "nf", {}, io.BytesIO(b'{"detail": "Not found."}'))
+        self.assertIsNone(user_client.fetch_company(uuid.uuid4()))
+
+    @mock.patch("jobs.user_client.urlopen")
+    def test_infrastructure_404_is_not_missing_profile(self, urlopen):
+        import io
+        from urllib.error import HTTPError
+
+        for body in (b"<html>Not Found</html>", b"", b"[]"):
+            urlopen.side_effect = HTTPError("u", 404, "nf", {}, io.BytesIO(body))
+            with self.assertRaises(user_client.UserServiceUnavailable, msg=body):
+                user_client.fetch_company(uuid.uuid4())
+        urlopen.side_effect = HTTPError("u", 404, "nf", {}, io.BytesIO(b'{"detail": "x"}'))
         self.assertIsNone(user_client.fetch_company(uuid.uuid4()))
 
     @mock.patch("jobs.user_client.urlopen")

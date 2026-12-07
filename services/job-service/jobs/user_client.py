@@ -27,6 +27,16 @@ class CompanyInfo:
     logo_key: str | None
 
 
+def _is_profile_not_found(error: HTTPError) -> bool:
+    """404 của User Service có body `{"detail": ...}` (DRF). 404 khác (sai URL, proxy, Service
+    Connect cấu hình lệch) là lỗi hạ tầng, không được coi là "chưa có hồ sơ công ty"."""
+    try:
+        body = json.load(error)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    return isinstance(body, dict) and "detail" in body
+
+
 def fetch_company(employer_id: uuid.UUID) -> CompanyInfo | None:
     """Hồ sơ công ty của nhà tuyển dụng; chưa tạo hồ sơ (User Service trả 404) thì None."""
     url = f"{settings.USER_SERVICE_URL.rstrip('/')}/api/users/{employer_id}/company-profile"
@@ -41,7 +51,7 @@ def fetch_company(employer_id: uuid.UUID) -> CompanyInfo | None:
             raise ValueError("logo_key sai kiểu")
         return CompanyInfo(company_name=company_name, logo_key=logo_key)
     except HTTPError as exc:
-        if exc.code == 404:
+        if exc.code == 404 and _is_profile_not_found(exc):
             return None
         logger.warning("User Service trả %s cho %s", exc.code, url)
         raise UserServiceUnavailable from exc

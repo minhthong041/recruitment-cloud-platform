@@ -6,6 +6,7 @@ from rest_framework import serializers
 from .models import Currency, EmploymentType, Job, JobStatus, Province, Skill, WorkModel
 
 MAX_SKILLS = 20
+MAX_ID = 2**31 - 1  # skills.id là int4 (AutoField); lớn hơn thì PostgreSQL báo lỗi 500
 
 # Chuyển trạng thái hợp lệ của tin (đứng yên cùng trạng thái không phải là chuyển).
 ALLOWED_TRANSITIONS = {
@@ -131,7 +132,9 @@ class JobWriteSerializer(serializers.Serializer):
     province_code = serializers.CharField()
     deadline = serializers.DateField(allow_null=True, required=False)
     skill_ids = serializers.ListField(
-        child=serializers.IntegerField(min_value=1), max_length=MAX_SKILLS, required=False
+        child=serializers.IntegerField(min_value=1, max_value=MAX_ID),
+        max_length=MAX_SKILLS,
+        required=False,
     )
     status = serializers.ChoiceField(choices=JobStatus.choices, required=False)
 

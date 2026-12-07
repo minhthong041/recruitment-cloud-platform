@@ -251,7 +251,7 @@ paths:
       operationId: listSkills
       description: |
         User Service gọi với `ids` để hiện tên kỹ năng của ứng viên.
-        Không truyền `ids` thì trả toàn bộ danh mục. Id không tồn tại thì bỏ qua; `ids` không phải số nguyên trả 400.
+        Không truyền `ids` thì trả toàn bộ danh mục. Id không tồn tại thì bỏ qua; `ids` không phải số nguyên trả 400 (id ngoài khoảng 1..2147483647 bị bỏ qua như id không tồn tại).
         Sắp xếp theo tên.
       security: []
       parameters:
@@ -509,7 +509,7 @@ components:
         deadline: { type: [string, "null"], format: date, description: Không được ở quá khứ }
         skill_ids:
           type: array
-          items: { type: integer }
+          items: { type: integer, minimum: 1, maximum: 2147483647 }
           uniqueItems: true
           maxItems: 20
           example: [1, 2]

@@ -1,6 +1,6 @@
 from urllib.parse import urlsplit
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import exceptions, status
@@ -14,6 +14,7 @@ from . import user_client
 from .auth import IsEmployer
 from .models import Currency, Job, JobSkill, JobStatus, Province, Skill, WorkModel
 from .serializers import (
+    MAX_ID,
     CurrencySerializer,
     JobFilterSerializer,
     JobSerializer,
@@ -224,17 +225,21 @@ class JobDetailView(APIView):
         content_changed = any(name != "status" for name in data)
         company = company_info(job.employer_id) if content_changed else None
 
-        with transaction.atomic():
-            locked = Job.objects.select_for_update().get(pk=job.pk)
-            if locked.status != job.status:
-                raise exceptions.ValidationError({"detail": JOB_CHANGED})
-            if company is not None:
-                locked.company_name = company.company_name
-                locked.company_logo_key = company.logo_key
-            apply_fields(locked, data)
-            locked.save()
-            if "skill_ids" in data:
-                set_skills(locked, data["skill_ids"])
+        try:
+            with transaction.atomic():
+                locked = Job.objects.select_for_update().get(pk=job.pk)
+                if locked.status != job.status:
+                    raise exceptions.ValidationError({"detail": JOB_CHANGED})
+                if company is not None:
+                    locked.company_name = company.company_name
+                    locked.company_logo_key = company.logo_key
+                apply_fields(locked, data)
+                locked.save()
+                if "skill_ids" in data:
+                    set_skills(locked, data["skill_ids"])
+        except IntegrityError:
+            # Hai PATCH đồng thời của cùng chủ tin gộp thành lương không hợp lệ (CHECK ở database).
+            raise exceptions.ValidationError({"detail": JOB_CHANGED}) from None
         return Response(JobSerializer(job_queryset().get(pk=job.pk)).data)
 
 
@@ -268,7 +273,9 @@ class SkillListView(CatalogView):
                 raise exceptions.ValidationError(
                     {"ids": ["ids phải là danh sách số nguyên phân tách bằng dấu phẩy."]}
                 ) from None
-            skills = skills.filter(id__in=ids)  # Id không tồn tại thì bỏ qua.
+            # Id không tồn tại thì bỏ qua; id ngoài khoảng của cột int4 chắc chắn không tồn tại
+            # (đưa vào truy vấn sẽ gây lỗi 500).
+            skills = skills.filter(id__in=[i for i in ids if 1 <= i <= MAX_ID])
         return skills
 
 
