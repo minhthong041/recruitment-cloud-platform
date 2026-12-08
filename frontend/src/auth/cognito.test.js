@@ -87,9 +87,20 @@ describe("login", () => {
     await expect(cognito.login("a@example.com", "Abcdefg1")).resolves.toBe("confirmSignUp");
   });
 
-  it("treats an existing Amplify session as signed in", async () => {
-    amplifyAuth.signIn.mockRejectedValue(named("UserAlreadyAuthenticatedException"));
+  it("signs out a leftover Amplify session and checks the typed credentials", async () => {
+    amplifyAuth.signIn
+      .mockRejectedValueOnce(named("UserAlreadyAuthenticatedException"))
+      .mockResolvedValueOnce({ isSignedIn: true, nextStep: { signInStep: "DONE" } });
     await expect(cognito.login("a@example.com", "Abcdefg1")).resolves.toBe("signedIn");
+    expect(amplifyAuth.signOut).toHaveBeenCalledTimes(1);
+    expect(amplifyAuth.signIn).toHaveBeenCalledTimes(2);
+  });
+
+  it("a wrong password after a leftover session is still rejected", async () => {
+    amplifyAuth.signIn
+      .mockRejectedValueOnce(named("UserAlreadyAuthenticatedException"))
+      .mockRejectedValueOnce(named("NotAuthorizedException"));
+    await expect(cognito.login("b@example.com", "sai")).rejects.toMatchObject({ name: "NotAuthorizedException" });
   });
 
   it("rejects unsupported steps", async () => {

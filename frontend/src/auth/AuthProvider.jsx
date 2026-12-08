@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { apiGet, setIdentityHeadersProvider, setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
+import { ApiError, apiGet, setIdentityHeadersProvider, setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
 import * as cognito from "./cognito.js";
 import { isMockMode, ROLE_LABELS } from "./mode.js";
 
@@ -143,10 +143,16 @@ export function AuthProvider({ children }) {
       setTokenProvider(() => null);
       setIdentityHeadersProvider(() => mockIdentityHeaders(userRef.current));
     } else {
-      // Khách không gửi token. Có phiên mà không lấy được token (refresh token hết hạn) → client coi là hết phiên.
+      // Khách không gửi token. Có phiên mà không còn token (refresh token hết hạn) → client coi là hết phiên.
+      // Lỗi tạm thời khi làm mới (mạng chập chờn) → lỗi kết nối, giữ phiên để thử lại sau.
       setTokenProvider(async () => {
         if (!userRef.current) return null;
-        const token = await cognito.getIdToken();
+        let token;
+        try {
+          token = await cognito.getIdToken();
+        } catch {
+          throw new ApiError(0, "Không kết nối được máy chủ đăng nhập, vui lòng thử lại.");
+        }
         if (!token) throw new Error("Không lấy được ID token.");
         return token;
       });

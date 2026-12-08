@@ -53,9 +53,11 @@ export async function login(email, password) {
   try {
     result = await signIn({ username: email, password });
   } catch (error) {
-    // Amplify còn giữ phiên cũ (ví dụ app mất state): coi như đã đăng nhập, AuthProvider đọc lại phiên.
-    if (error?.name === "UserAlreadyAuthenticatedException") return "signedIn";
-    throw error;
+    if (error?.name !== "UserAlreadyAuthenticatedException") throw error;
+    // Amplify còn giữ phiên cũ (có thể của người khác trên cùng máy): đăng xuất rồi kiểm tra đúng email,
+    // mật khẩu vừa nhập, không dùng lại phiên cũ.
+    await signOut();
+    result = await signIn({ username: email, password });
   }
   const step = result?.nextStep?.signInStep;
   if (step === "DONE") return "signedIn";
@@ -77,7 +79,11 @@ export async function currentClaims() {
   }
 }
 
-/** ID token (chuỗi JWT) cho header Authorization; lỗi làm mới token thì ném ra để client coi là hết phiên. */
+/**
+ * ID token (chuỗi JWT) cho header Authorization.
+ * - `null`: không còn phiên (refresh token hết hạn/bị thu hồi: Amplify xóa token, không ném lỗi).
+ * - Ném lỗi: lỗi tạm thời (mạng, Cognito 5xx, throttling); Amplify vẫn giữ token, phiên còn dùng được.
+ */
 export async function getIdToken() {
   const session = await fetchAuthSession();
   return session?.tokens?.idToken?.toString() ?? null;

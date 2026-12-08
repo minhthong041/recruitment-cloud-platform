@@ -283,9 +283,25 @@ describe("Cognito mode", () => {
     expect(headers.has("x-user-groups")).toBe(false);
   });
 
+  it("transient token error keeps the session", async () => {
+    vi.mocked(cognito.currentClaims).mockResolvedValue(CANDIDATE);
+    vi.mocked(cognito.getIdToken).mockRejectedValue(named("NetworkError"));
+    renderApp();
+    await waitFor(() => expect(auth.isAuthenticated).toBe(true));
+    const fetch = mockApi({});
+    await act(async () => {
+      await expect(apiGet("/api/a")).rejects.toMatchObject({ status: 0 });
+    });
+    expect(auth.isAuthenticated).toBe(true);
+    expect(auth.sessionExpired).toBe(false);
+    expect(cognito.logout).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("token refresh failure expires the session once", async () => {
     vi.mocked(cognito.currentClaims).mockResolvedValue(CANDIDATE);
-    vi.mocked(cognito.getIdToken).mockRejectedValue(new Error("refresh failed"));
+    // Refresh token hết hạn/bị thu hồi: Amplify xóa token và fetchAuthSession trả tokens undefined.
+    vi.mocked(cognito.getIdToken).mockResolvedValue(null);
     renderApp();
     await waitFor(() => expect(auth.isAuthenticated).toBe(true));
     const fetch = mockApi({});
