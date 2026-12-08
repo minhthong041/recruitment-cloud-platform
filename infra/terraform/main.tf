@@ -107,7 +107,8 @@ module "database" {
 module "storage" {
   source = "./modules/storage"
 
-  project_name = var.project_name
+  project_name         = var.project_name
+  cors_allowed_origins = [module.cdn.frontend_url, "http://localhost:5173"]
 }
 
 module "compute" {
@@ -128,6 +129,7 @@ module "compute" {
   media_bucket_name      = module.storage.bucket_names["media"]
   cv_bucket_arn          = module.storage.bucket_arns["cv"]
   media_bucket_arn       = module.storage.bucket_arns["media"]
+  media_base_url         = module.cdn.media_base_url
   desired_count          = var.service_desired_count
   enable_execute_command = var.enable_ecs_exec
 }
@@ -157,6 +159,9 @@ module "cdn" {
   frontend_bucket_name                 = module.storage.bucket_names["frontend"]
   frontend_bucket_arn                  = module.storage.bucket_arns["frontend"]
   frontend_bucket_regional_domain_name = module.storage.bucket_regional_domain_names["frontend"]
+  media_bucket_name                    = module.storage.bucket_names["media"]
+  media_bucket_arn                     = module.storage.bucket_arns["media"]
+  media_bucket_regional_domain_name    = module.storage.bucket_regional_domain_names["media"]
   api_endpoint                         = module.api.api_endpoint
 }
 

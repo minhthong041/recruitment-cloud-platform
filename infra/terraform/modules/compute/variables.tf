@@ -89,3 +89,8 @@ variable "enable_execute_command" {
   type        = bool
   default     = false
 }
+
+variable "media_base_url" {
+  description = "URL gốc xem ảnh qua CloudFront (https://<domain>/media), điền vào MEDIA_BASE_URL của application-service"
+  type        = string
+}

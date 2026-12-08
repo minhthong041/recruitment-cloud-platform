@@ -39,7 +39,7 @@ Hệ thống tuân thủ nguyên tắc **Database-per-service** và **Polyglot P
 Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến trúc Cloud Native:
 
 ### A. Tầng Client & Edge (Giao tiếp & Định tuyến)
-* **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN. Request `/api/*` cũng đi qua CloudFront (không cache) tới API Gateway, nên web và API cùng domain, không cần CORS. CloudFront cũng phân phối ảnh avatar/logo từ bucket ảnh.
+* **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN. Request `/api/*` cũng đi qua CloudFront (không cache) tới API Gateway, nên web và API cùng domain, không cần CORS. CloudFront cũng phân phối ảnh avatar/logo từ bucket ảnh qua đường `/media/*` của cùng distribution (CloudFront Function bỏ tiền tố `/media` trước khi đọc S3).
 * **Amazon API Gateway (HTTP API):** Cửa ngõ duy nhất (Single Entry Point) cho mọi request. Định tuyến theo URL tới các service trên Fargate (qua VPC Link + Application Load Balancer) hoặc tới Lambda.
 * **Amazon Cognito:** Quản lý Authentication và cấp JWT Token, với 2 nhóm người dùng `candidate` / `employer`. API Gateway dùng Cognito JWT Authorizer để chặn request không hợp lệ ngay tại cửa ngõ. Frontend gửi **ID token** (có claim `email`). Ba Lambda trigger của User Pool (code ở `services/cognito-triggers`): **Pre Sign-up** từ chối đăng ký khi `custom:role` không phải `candidate`/`employer`; **Post-Confirmation** gán nhóm theo `custom:role`; **Pre Token Generation** chép nhóm sang claim `groups` (không dấu hai chấm) để API Gateway ghi vào header `x-user-groups`.
 
@@ -52,7 +52,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 ### C. Tầng Lưu Trữ (Storage & Databases)
 * **Amazon RDS (PostgreSQL):** Chứa các database có cấu trúc (`user_db`, `job_db`, `application_db`). Chạy Single-AZ khi phát triển để tiết kiệm chi phí; có thể bật Multi-AZ khi demo tính sẵn sàng cao (High Availability).
 * **Amazon DynamoDB:** NoSQL serverless cho dữ liệu hành vi (Recommendation) và thông báo (Notification).
-* **Amazon S3 (File Storage):** Hai bucket tách biệt: bucket **CV** private, chỉ đọc qua Pre-signed URL ngắn hạn; bucket **ảnh** (avatar, logo) chỉ cho CloudFront đọc qua Origin Access Control. Client upload trực tiếp bằng **Pre-signed POST**, giảm tải cho backend.
+* **Amazon S3 (File Storage):** Hai bucket tách biệt: bucket **CV** private, chỉ đọc qua Pre-signed URL ngắn hạn; bucket **ảnh** (avatar, logo) chỉ cho CloudFront đọc qua Origin Access Control. Client upload trực tiếp bằng **Pre-signed POST**, giảm tải cho backend. Hai bucket nhận upload bật CORS chỉ cho domain web (và `http://localhost:5173` khi phát triển).
 
 ### D. Tầng Giao Tiếp Bất Đồng Bộ (Integration & Decoupling)
 * **Amazon SQS (Simple Queue Service):** Khi ứng viên nộp hồ sơ hoặc nhà tuyển dụng đổi trạng thái hồ sơ, Application Service gửi sự kiện vào SQS; sự kiện này tự động kích hoạt Lambda (Notification Service). Có **Dead-Letter Queue** để giữ lại message xử lý lỗi.
