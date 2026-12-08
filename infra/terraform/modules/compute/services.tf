@@ -1,8 +1,19 @@
 # 4 service chạy trên Fargate Spot ở subnet public (có public IP để kéo image và gọi API AWS, không cần NAT).
+# Gọi nhau nội bộ qua ECS Service Connect (namespace trong main.tf), không đi qua ALB.
 # Tên ECS service và ECR repository là "<khóa>-service", khớp với workflow deploy-ecs.yml.
 
 locals {
   container_port = 8000
+
+  # Gọi nội bộ qua ECS Service Connect: tên "<khóa>-service" cổng 8000, giống tên trong docker compose.
+  internal_urls = {
+    JOB_SERVICE_URL  = "http://job-service:${local.container_port}"
+    USER_SERVICE_URL = "http://user-service:${local.container_port}"
+  }
+
+  internal_api_token_secret = {
+    INTERNAL_API_TOKEN = aws_secretsmanager_secret.internal_api_token.arn
+  }
 
   django_environment = {
     DJANGO_DEBUG         = "false"
@@ -23,35 +34,41 @@ locals {
 
   services = {
     user = {
-      path        = "users"
-      priority    = 10
-      environment = local.django_environment
-      secrets     = local.django_db_secrets["user"]
+      path     = "users"
+      priority = 10
+      environment = merge(local.django_environment, {
+        JOB_SERVICE_URL = local.internal_urls.JOB_SERVICE_URL
+      })
+      secrets = merge(local.django_db_secrets["user"], local.internal_api_token_secret)
     }
     job = {
-      path        = "jobs"
-      priority    = 20
-      environment = local.django_environment
-      secrets     = local.django_db_secrets["job"]
+      path     = "jobs"
+      priority = 20
+      environment = merge(local.django_environment, {
+        USER_SERVICE_URL = local.internal_urls.USER_SERVICE_URL
+      })
+      secrets = local.django_db_secrets["job"]
     }
     application = {
       path     = "applications"
       priority = 30
-      environment = {
-        AWS_REGION = data.aws_region.current.region
-      }
-      secrets = {
+      environment = merge(local.internal_urls, {
+        AWS_REGION        = data.aws_region.current.region
+        CV_BUCKET_NAME    = var.cv_bucket_name
+        MEDIA_BUCKET_NAME = var.media_bucket_name
+      })
+      secrets = merge(local.internal_api_token_secret, {
         DATABASE_URL = "${var.db_secret_arns["application"]}:url::"
-      }
+      })
     }
     recommendation = {
       path     = "recommendations"
       priority = 40
-      environment = {
+      environment = merge(local.internal_urls, {
         AWS_REGION        = data.aws_region.current.region
         EVENTS_TABLE_NAME = var.events_table_name
-      }
-      secrets = {}
+      })
+      secrets = local.internal_api_token_secret
     }
   }
 }
@@ -85,7 +102,13 @@ resource "aws_ecs_task_definition" "service" {
       image     = "${var.ecr_repository_urls["${each.key}-service"]}:latest"
       essential = true
 
-      portMappings = [{ containerPort = local.container_port, protocol = "tcp" }]
+      # Service Connect (việc 26) tham chiếu cổng theo tên "http".
+      portMappings = [{
+        name          = "http"
+        containerPort = local.container_port
+        protocol      = "tcp"
+        appProtocol   = "http"
+      }]
 
       environment = [for name, value in each.value.environment : { name = name, value = value }]
 
@@ -98,7 +121,7 @@ resource "aws_ecs_task_definition" "service" {
         }
       }
     },
-    # Bỏ hẳn khóa "secrets" khi rỗng (recommendation) để plan sau không báo thay đổi giả.
+    # Bỏ hẳn khóa "secrets" khi rỗng để plan sau không báo thay đổi giả.
     length(each.value.secrets) > 0 ? {
       secrets = [for name, arn in each.value.secrets : { name = name, valueFrom = arn }]
     } : {},
@@ -130,6 +153,32 @@ resource "aws_ecs_service" "service" {
     container_port   = local.container_port
   }
 
+  # Đăng ký tên "<khóa>" trong namespace; task khác gọi bằng http://<khóa>-service:8000.
+  service_connect_configuration {
+    enabled   = true
+    namespace = aws_service_discovery_http_namespace.main.arn
+
+    service {
+      port_name      = "http" # tên cổng trong task definition
+      discovery_name = each.key
+
+      client_alias {
+        port     = local.container_port
+        dns_name = "${each.key}-service"
+      }
+    }
+
+    # Log của proxy Service Connect, cùng log group với service.
+    log_configuration {
+      log_driver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.service[each.key].name
+        awslogs-region        = data.aws_region.current.region
+        awslogs-stream-prefix = "service-connect"
+      }
+    }
+  }
+
   # Cho container khởi động trước khi ALB bắt đầu tính health check.
   health_check_grace_period_seconds = 60
 
@@ -140,6 +189,9 @@ resource "aws_ecs_service" "service" {
   }
 
   propagate_tags = "SERVICE"
+
+  # Chỉ có hiệu lực với task chạy sau khi bật; task đang chạy cần deploy lại.
+  enable_execute_command = var.enable_execute_command
 
   # Workflow deploy-ecs.yml đăng ký revision mới (image tag = commit SHA) và trỏ service sang đó.
   # Bỏ qua để `terraform apply` không kéo service về revision image :latest của Terraform.

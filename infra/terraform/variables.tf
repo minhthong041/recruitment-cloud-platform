@@ -44,6 +44,12 @@ variable "service_desired_count" {
   default     = 1
 }
 
+variable "enable_ecs_exec" {
+  description = "Bật ECS Exec cho 4 service để mở shell trong container (kiểm tra gọi nội bộ, gỡ lỗi). Tắt khi không dùng"
+  type        = bool
+  default     = false
+}
+
 variable "github_repository" {
   description = "Repo GitHub được deploy lên AWS qua OIDC, dạng owner/repo"
   type        = string

@@ -33,6 +33,7 @@ data "aws_iam_policy_document" "execution_secrets" {
     resources = concat(
       values(var.db_secret_arns),
       [for s in aws_secretsmanager_secret.django : s.arn],
+      [aws_secretsmanager_secret.internal_api_token.arn],
     )
   }
 }
@@ -72,4 +73,25 @@ resource "aws_iam_role_policy" "recommendation_dynamodb" {
   name   = "events-table"
   role   = aws_iam_role.task["recommendation"].id
   policy = data.aws_iam_policy_document.recommendation_dynamodb.json
+}
+
+# ECS Exec: SSM agent trong task mở kênh tới Session Manager. Chỉ tạo khi bật enable_execute_command.
+data "aws_iam_policy_document" "ecs_exec" {
+  statement {
+    actions = [
+      "ssmmessages:CreateControlChannel",
+      "ssmmessages:CreateDataChannel",
+      "ssmmessages:OpenControlChannel",
+      "ssmmessages:OpenDataChannel",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ecs_exec" {
+  for_each = var.enable_execute_command ? aws_iam_role.task : {}
+
+  name   = "ecs-exec"
+  role   = each.value.id
+  policy = data.aws_iam_policy_document.ecs_exec.json
 }

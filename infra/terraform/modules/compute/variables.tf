@@ -53,6 +53,16 @@ variable "events_table_arn" {
   type        = string
 }
 
+variable "cv_bucket_name" {
+  description = "Bucket private chứa CV, điền vào CV_BUCKET_NAME của application-service"
+  type        = string
+}
+
+variable "media_bucket_name" {
+  description = "Bucket ảnh avatar/logo, điền vào MEDIA_BUCKET_NAME của application-service"
+  type        = string
+}
+
 variable "desired_count" {
   description = "Số task mỗi service. Đặt 0 khi không làm việc để không tốn tiền Fargate (ALB vẫn tính phí)"
   type        = number
@@ -62,4 +72,10 @@ variable "desired_count" {
     condition     = var.desired_count >= 0 && var.desired_count <= 2
     error_message = "desired_count phải từ 0 đến 2 để giữ chi phí thấp."
   }
+}
+
+variable "enable_execute_command" {
+  description = "Bật ECS Exec (aws ecs execute-command) để mở shell trong container khi kiểm tra, gỡ lỗi"
+  type        = bool
+  default     = false
 }
