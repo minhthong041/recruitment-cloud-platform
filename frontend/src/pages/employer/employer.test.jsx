@@ -173,8 +173,22 @@ describe("Tin của tôi", () => {
 });
 
 describe("Đăng / sửa tin", () => {
+  it("warns and blocks submit when the employer has no company profile", async () => {
+    const fetch = mockApi({
+      ...CATALOG,
+      "GET /api/users/me/company-profile": () => jsonResponse(404, { detail: "Chưa có hồ sơ công ty." }),
+    });
+    renderAt("/employer/jobs/new");
+
+    expect(await screen.findByText("Chưa có hồ sơ công ty")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Tạo hồ sơ công ty" })).toHaveAttribute("href", "/employer/company");
+    expect(screen.getByRole("button", { name: "Lưu nháp" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Đăng tin" })).toBeDisabled();
+    expect(callsTo(fetch, "POST", "/api/jobs")).toHaveLength(0);
+  });
+
   it("validates required fields before calling the API", async () => {
-    const fetch = mockApi({ ...CATALOG });
+    const fetch = mockApi({ ...CATALOG, "GET /api/users/me/company-profile": COMPANY });
     renderAt("/employer/jobs/new");
     const user = userEvent.setup();
 
@@ -188,6 +202,7 @@ describe("Đăng / sửa tin", () => {
     let attempt = 0;
     const fetch = mockApi({
       ...CATALOG,
+      "GET /api/users/me/company-profile": COMPANY,
       "POST /api/jobs": ({ body }) => {
         attempt += 1;
         return attempt === 1 ? jsonResponse(400, { deadline: ["Hạn nộp không được ở quá khứ."] }) : { ...JOB, ...body };

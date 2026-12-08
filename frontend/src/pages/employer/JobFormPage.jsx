@@ -1,9 +1,9 @@
-import { Alert, Button, Card, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
+import { Alert, Anchor, Button, Card, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { IconInfoCircle } from "@tabler/icons-react";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { apiGet, apiPatch, apiPost } from "../../api/client.js";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
@@ -74,14 +74,25 @@ async function loadFormData(jobId, signal) {
     apiGet("/api/jobs/work-models", { signal }),
     jobId ? apiGet(`/api/jobs/mine/${jobId}`, { signal }) : null,
   ]);
-  return { skills, provinces, currencies, workModels, job };
+  // Job Service sao chép tên/logo công ty khi tạo tin và trả 400 nếu chưa có hồ sơ công ty: báo trước khi nhập form.
+  // Chỉ 404 mới coi là chưa có; lỗi khác (503...) không chặn, để API quyết định khi gửi.
+  let needCompany = false;
+  if (!jobId) {
+    try {
+      await apiGet("/api/users/me/company-profile", { signal });
+    } catch (error) {
+      needCompany = error.status === 404;
+    }
+  }
+  return { skills, provinces, currencies, workModels, job, needCompany };
 }
 
-function JobForm({ catalog, job }) {
+function JobForm({ catalog, job, needCompany }) {
   const navigate = useNavigate();
   const isEdit = Boolean(job);
   const isDraft = !isEdit || job.status === "Draft";
   const closed = isEdit && job.status === "Closed";
+  const blocked = needCompany && !isEdit;
   const [saving, setSaving] = useState(false);
 
   const form = useForm({
@@ -129,6 +140,11 @@ function JobForm({ catalog, job }) {
     <form onSubmit={submitAs(isDraft ? "Draft" : undefined)} noValidate>
       <Card withBorder padding="lg">
         <Stack maw={760}>
+          {blocked && (
+            <Alert icon={<IconInfoCircle />} color="yellow" variant="light" title="Chưa có hồ sơ công ty">
+              Cần tạo hồ sơ công ty trước khi đăng tin. <Anchor component={Link} to="/employer/company">Tạo hồ sơ công ty</Anchor>
+            </Alert>
+          )}
           {closed && (
             <Alert icon={<IconInfoCircle />} color="gray" variant="light">
               Tin đã đóng nên không sửa được nữa.
@@ -166,12 +182,12 @@ function JobForm({ catalog, job }) {
               Hủy
             </Button>
             {!closed && isDraft && (
-              <Button type="submit" variant="light" loading={saving}>
+              <Button type="submit" variant="light" loading={saving} disabled={blocked}>
                 Lưu nháp
               </Button>
             )}
             {!closed && isDraft && (
-              <Button onClick={submitAs("Open")} loading={saving}>
+              <Button onClick={submitAs("Open")} loading={saving} disabled={blocked}>
                 Đăng tin
               </Button>
             )}
@@ -194,7 +210,7 @@ export default function JobFormPage() {
   let content;
   if (loading) content = <LoadingState />;
   else if (error) content = <ErrorState error={error} onRetry={reload} />;
-  else content = <JobForm key={id ?? "new"} catalog={data} job={data.job} />;
+  else content = <JobForm key={id ?? "new"} catalog={data} job={data.job} needCompany={data.needCompany} />;
 
   return (
     <>
