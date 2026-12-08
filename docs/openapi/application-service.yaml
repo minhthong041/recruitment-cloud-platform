@@ -425,7 +425,7 @@ components:
           description: |
             URL CloudFront để xem ảnh ngay sau khi upload (`<MEDIA_BASE_URL>/<key>`).
             Luôn `null` với `purpose = cv` vì CV không có link công khai.
-          example: "https://d1234abcd.cloudfront.net/avatars/2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d.png"
+          example: "https://d1234abcd.cloudfront.net/media/avatars/2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d.png"
         fields:
           type: object
           description: Các trường form phải gửi kèm (key, Content-Type, policy, chữ ký...)

@@ -83,6 +83,8 @@ terraform destroy
 - **DynamoDB** (`dynamodb.tf`): `notifications` (GSI `unread-index`) và `recommendation-events`, on-demand, TTL `expires_at`.
   Thiết kế bảng: `docs/db/notification-db.md`, `docs/db/recommendation-db.md`.
 - **S3** (`terraform/modules/storage`): `recruitment-{cv,frontend,media}-<account_id>`, chặn truy cập public, mã hóa SSE-S3.
+  Bucket `cv` và `media` có CORS (`POST`, `GET`, `HEAD` từ domain CloudFront của web và `http://localhost:5173`)
+  để trình duyệt upload thẳng bằng Pre-signed POST; origin khác bị S3 trả 403 ở preflight.
 - **ECS cluster** (`terraform/modules/compute`): `recruitment-cluster`, chạy 4 service (xem [Chạy service](#chạy-service-ecs-alb-api-gateway)) và task db-init.
 
 Mỗi service dùng một database và user riêng trên cùng instance RDS (database-per-service):
@@ -186,7 +188,7 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
 |---|---|---|---|
 | user-service | `/api/users` | `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS=*`, `DB_PORT`, `JOB_SERVICE_URL` | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DJANGO_SECRET_KEY`, `INTERNAL_API_TOKEN` |
 | job-service | `/api/jobs` | như user-service, nhưng `USER_SERVICE_URL` thay cho `JOB_SERVICE_URL` | như user-service, trừ `INTERNAL_API_TOKEN` |
-| application-service | `/api/applications` | `AWS_REGION`, `JOB_SERVICE_URL`, `USER_SERVICE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME` | `DATABASE_URL` (key `url`), `INTERNAL_API_TOKEN` |
+| application-service | `/api/applications` | `AWS_REGION`, `JOB_SERVICE_URL`, `USER_SERVICE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME`, `MEDIA_BASE_URL` | `DATABASE_URL` (key `url`), `INTERNAL_API_TOKEN` |
 | recommendation-service | `/api/recommendations` | `AWS_REGION`, `EVENTS_TABLE_NAME`, `JOB_SERVICE_URL`, `USER_SERVICE_URL` | `INTERNAL_API_TOKEN` |
 
 `DJANGO_SECRET_KEY` do Terraform sinh ngẫu nhiên, lưu ở `recruitment/app/<service>/django-secret-key`; `INTERNAL_API_TOKEN`
@@ -296,6 +298,7 @@ Dùng để kiểm tra gọi nội bộ hoặc gỡ lỗi trên AWS. Mặc đị
 | Đường dẫn | Đi tới | Cache |
 |---|---|---|
 | `/api/*` | API Gateway (giữ nguyên `Authorization`, query string) | Không |
+| `/media/*` | bucket `recruitment-media-*` (ảnh avatar, logo), đọc qua Origin Access Control riêng | Có (key chứa UUID, ảnh mới luôn có key mới) |
 | còn lại | bucket `recruitment-frontend-*`, đọc qua Origin Access Control | Có (`assets/` 1 năm, `index.html` luôn hỏi lại) |
 
 - Web và API cùng domain nên **không cần CORS**; bản build để trống `VITE_API_BASE_URL`, giống chạy local với Vite proxy.
@@ -303,12 +306,17 @@ Dùng để kiểm tra gọi nội bộ hoặc gỡ lỗi trên AWS. Mặc đị
   để F5 vẫn ra app. Không dùng trang lỗi 403/404 → `index.html` vì sẽ biến lỗi JSON của `/api/*` thành HTML.
   Test: `node --test terraform/modules/cdn/*.test.mjs` (chạy trong CI).
 - Bucket vẫn chặn truy cập công khai; bucket policy chỉ cho đúng distribution này đọc.
-- Bucket ảnh (avatar, logo) chưa có CloudFront: làm ở Đợt 2.
+- **Ảnh avatar, logo** đi qua `/media/*` của cùng distribution. Key trong bucket là `avatars/<sub>/...`, `logos/<sub>/...`
+  (không có tiền tố `media/`), nên CloudFront Function `recruitment-media-strip-prefix` bỏ `/media` trước khi gửi sang S3
+  (`/media/avatars/a.png` → key `avatars/a.png`). Bucket ảnh cũng chặn truy cập công khai, chỉ distribution này được `GetObject`;
+  key không tồn tại trả 403 (CloudFront không có `ListBucket`).
+- `MEDIA_BASE_URL` của application-service là `https://<domain>/media` (output `cdn.media_base_url`, dùng tạo `public_url` khi upload);
+  bản build frontend đặt `VITE_MEDIA_BASE_URL=/media` (cùng domain, trong `deploy-frontend.yml`).
 
 URL web và ID distribution:
 
 ```powershell
-terraform output -json cdn | ConvertFrom-Json | Select-Object frontend_url, distribution_id
+terraform output -json cdn | ConvertFrom-Json | Select-Object frontend_url, media_base_url, distribution_id
 ```
 
 ### Deploy tự động (GitHub Actions)

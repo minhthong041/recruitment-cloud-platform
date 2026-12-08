@@ -22,3 +22,18 @@ variable "api_endpoint" {
   description = "URL gốc của API Gateway, dạng https://<id>.execute-api.<region>.amazonaws.com"
   type        = string
 }
+
+variable "media_bucket_name" {
+  description = "Tên bucket ảnh avatar, logo"
+  type        = string
+}
+
+variable "media_bucket_arn" {
+  description = "ARN bucket ảnh, dùng trong bucket policy"
+  type        = string
+}
+
+variable "media_bucket_regional_domain_name" {
+  description = "Domain theo region của bucket ảnh (origin của /media/*)"
+  type        = string
+}
