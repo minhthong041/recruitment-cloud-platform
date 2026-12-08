@@ -104,6 +104,10 @@ REST_FRAMEWORK = {
 JOB_SERVICE_URL = os.environ.get("JOB_SERVICE_URL", "http://job-service:8000")
 JOB_SERVICE_TIMEOUT = float(os.environ.get("JOB_SERVICE_TIMEOUT", "3"))
 
+# Bí mật dùng chung cho /api/users/internal/* (header X-Internal-Token).
+# Để trống thì API nội bộ luôn trả 403.
+INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "")
+
 CORS_ALLOWED_ORIGINS = [
     o for o in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o
 ]

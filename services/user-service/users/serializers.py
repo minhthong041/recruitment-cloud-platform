@@ -1,14 +1,26 @@
-"""Serializer cho API /api/users/me/* (docs/openapi/user-service.yaml)."""
+"""Serializer cho API của user-service (docs/openapi/user-service.yaml)."""
 
 import re
+from urllib.parse import urlsplit, urlunsplit
 
-from django.core.validators import RegexValidator
+from django.core.validators import RegexValidator, URLValidator
 from rest_framework import serializers
 
-from .models import CandidateProfile, UserAddress, Ward, WorkExperience
+from .models import (
+    CandidateProfile,
+    CompanyProfile,
+    Province,
+    Role,
+    UserAddress,
+    Ward,
+    WorkExperience,
+)
 
 PHONE_TAKEN = "Số điện thoại đã được dùng cho tài khoản khác."
+WEBSITE_TAKEN = "Website đã thuộc công ty khác."
 MAX_SKILLS = 30
+MAX_YEARS = 60
+ADDRESS_LINE2_MAX = 45
 # Key ảnh do POST /api/applications/uploads sinh: <prefix>/<sub>/<uuid4>.<jpg|png|webp>.
 UUID_RE = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 IMAGE_EXT_RE = r"(jpg|png|webp)"
@@ -24,10 +36,6 @@ def validate_media_key(value, prefix, sub, field):
             f"dạng {prefix}/{sub}/<uuid>.<jpg|png|webp>."
         )
     return value
-
-
-MAX_YEARS = 60
-ADDRESS_LINE2_MAX = 45
 
 
 class MeSerializer(serializers.Serializer):
@@ -94,6 +102,55 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
         return validate_media_key(value, "avatars", self.context["sub"], "avatar_key")
 
 
+def normalize_website(url):
+    """Chuẩn hóa để so trùng: scheme và tên miền viết thường, bỏ `/` khi chỉ có tên miền.
+
+    `https://ABC.vn/` và `https://abc.vn` là một website; đường dẫn và query giữ nguyên.
+    """
+    parts = urlsplit(url)
+    path = "" if parts.path == "/" else parts.path
+    return urlunsplit(
+        (parts.scheme.lower(), parts.netloc.lower(), path, parts.query, parts.fragment)
+    )
+
+
+class CompanyProfileSerializer(serializers.ModelSerializer):
+    """PUT ghi đè toàn bộ: trường tùy chọn không gửi thì thành null."""
+
+    description = serializers.CharField(
+        allow_null=True, allow_blank=True, required=False, default=None, trim_whitespace=False
+    )
+    website = serializers.URLField(
+        max_length=255,
+        allow_null=True,
+        allow_blank=True,
+        required=False,
+        default=None,
+        validators=[URLValidator(schemes=["http", "https"])],
+    )
+    logo_key = serializers.CharField(max_length=255, allow_null=True, required=False, default=None)
+
+    class Meta:
+        model = CompanyProfile
+        fields = ["user_id", "company_name", "description", "website", "logo_key", "updated_at"]
+        read_only_fields = ["user_id", "updated_at"]
+
+    def validate_website(self, value):
+        # Cột UNIQUE + CHECK website <> '': trống thì lưu null. Kiểm tra trùng giống phone_number.
+        if not value:
+            return None
+        value = normalize_website(value)
+        others = CompanyProfile.objects.filter(website=value)
+        if self.instance is not None:
+            others = others.exclude(pk=self.instance.pk)
+        if others.exists():
+            raise serializers.ValidationError(WEBSITE_TAKEN)
+        return value
+
+    def validate_logo_key(self, value):
+        return validate_media_key(value, "logos", self.context["sub"], "logo_key")
+
+
 class CandidateSkillInputSerializer(serializers.Serializer):
     skill_id = serializers.IntegerField(min_value=1)
     years_of_experience = serializers.IntegerField(
@@ -155,6 +212,12 @@ class WorkExperienceSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class ProvinceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Province
+        fields = ["code", "name"]
+
+
 class WardSerializer(serializers.ModelSerializer):
     province_code = serializers.CharField(source="province_id")
 
@@ -209,3 +272,33 @@ class AddressSerializer(serializers.ModelSerializer):
         parts = [line1, line2, ward.name, ward.province.name]
         kwargs["full_address_text"] = ", ".join(p for p in parts if p)
         return super().save(**kwargs)
+
+
+def candidate_profile_detail(profile, skills, catalog):
+    """Hồ sơ ứng viên cho người khác xem: không có số điện thoại, email."""
+    return {
+        "user_id": str(profile.pk),
+        "full_name": profile.full_name,
+        "avatar_key": profile.avatar_key,
+        "experience_years": profile.experience_years,
+        "bio": profile.bio,
+        "skills": skills_output(skills, catalog),
+        "experiences": WorkExperienceSerializer(profile.work_experiences.all(), many=True).data,
+    }
+
+
+def internal_user(user):
+    """InternalUser: display_name lấy theo vai trò đang lưu, null nếu chưa có hồ sơ."""
+    if user.role.name == Role.CANDIDATE:
+        profile = getattr(user, "candidate_profile", None)
+        display_name = profile.full_name if profile else None
+    else:
+        profile = getattr(user, "company_profile", None)
+        display_name = profile.company_name if profile else None
+    return {
+        "id": str(user.pk),
+        "email": user.email,
+        "role": user.role.name,
+        "is_active": user.is_active,
+        "display_name": display_name,
+    }
