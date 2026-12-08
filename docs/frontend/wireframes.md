@@ -129,6 +129,8 @@ Tin tuyển dụng                                        [+ Đăng tin]
 └──────────────────────────────┴─────────────┴────────┴───────────┘
 ```
 
+Ghi chú triển khai: bảng hiện có cột Tiêu đề, Trạng thái, Hạn nộp, Ngày đăng; cột **Hồ sơ** (số hồ sơ mỗi tin) chưa làm vì `JobSummary` không trả số hồ sơ, sẽ thêm khi Application Service có API đếm. [⋯] gồm Đăng tin (tin nháp) và Đóng tin (có xác nhận); tin đã đóng không sửa được. Đăng tin mới: chưa có hồ sơ công ty thì hiện cảnh báo kèm link tới `/employer/company` và khóa nút gửi.
+
 ## Hồ sơ nhận được (`/employer/applications`) và chi tiết
 
 ```
@@ -147,7 +149,9 @@ Chi tiết hồ sơ                         [Tải CV] [Từ chối] [Duyệt]
 └──────────────────────────────┘ └──────────────────────────────┘
 ```
 
-Đổi trạng thái: `PATCH /api/applications/{id}/status` (Reviewed, Interviewing, Approved, Rejected), có `Modal` xác nhận. Ứng viên xem danh sách tương tự ở `/candidate/applications` (lọc trạng thái, bấm [Chi tiết] mở `Modal` có lịch sử trạng thái và [Xem CV đã nộp]; không có nút duyệt).
+Đổi trạng thái: `PATCH /api/applications/{id}/status` (Reviewed, Interviewing, Approved, Rejected), có `Modal` xác nhận.
+
+Ghi chú triển khai: ô lọc tin lấy 50 tin đầu của `GET /api/jobs/mine`; bộ lọc `job_id`, `status`, `page` nằm trên URL nên trang khác có thể link sẵn `?job_id=`. Trang chi tiết chỉ hiện các nút chuyển trạng thái hợp lệ ([Đánh dấu đã xem], [Mời phỏng vấn], [Từ chối], [Duyệt]); hộp xác nhận có ô lời nhắn tùy chọn (lưu vào lịch sử, tối đa 1000 ký tự); gặp 409 thì tải lại hồ sơ. Kỹ năng và kinh nghiệm lấy từ `GET /api/users/{candidate_id}/candidate-profile`; tên và email ứng viên là bản sao lúc nộp trong hồ sơ. Ứng viên xem danh sách tương tự ở `/candidate/applications` (lọc trạng thái, bấm [Chi tiết] mở `Modal` có lịch sử trạng thái và [Xem CV đã nộp]; không có nút duyệt).
 
 ## Thông báo (`/notifications`)
 
