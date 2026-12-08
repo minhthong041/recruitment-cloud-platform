@@ -1,0 +1,224 @@
+"""Serializer cho API job-service (docs/openapi/job-service.yaml)."""
+
+from django.utils import timezone
+from rest_framework import serializers
+
+from .models import Currency, EmploymentType, Job, JobStatus, Province, Skill, WorkModel
+
+MAX_SKILLS = 20
+MAX_ID = 2**31 - 1  # skills.id là int4 (AutoField); lớn hơn thì PostgreSQL báo lỗi 500
+
+# Chuyển trạng thái hợp lệ của tin (đứng yên cùng trạng thái không phải là chuyển).
+ALLOWED_TRANSITIONS = {
+    JobStatus.DRAFT: {JobStatus.OPEN, JobStatus.CLOSED},
+    JobStatus.OPEN: {JobStatus.CLOSED},
+    JobStatus.CLOSED: set(),
+}
+
+
+def today():
+    """Ngày hôm nay theo giờ Việt Nam (TIME_ZONE của settings)."""
+    return timezone.localdate()
+
+
+# ---------- Đầu ra ----------
+
+
+class SkillSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Skill
+        fields = ["id", "name", "slug"]
+
+
+class ProvinceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Province
+        fields = ["code", "name"]
+
+
+class CurrencySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Currency
+        fields = ["id", "code", "name"]
+
+
+class WorkModelSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkModel
+        fields = ["id", "name"]
+
+
+class JobSummarySerializer(serializers.ModelSerializer):
+    """Dạng rút gọn dùng trong danh sách (không có `description`, `requirements`)."""
+
+    province = ProvinceSerializer(read_only=True)
+    currency = serializers.SlugRelatedField(slug_field="code", read_only=True)
+    work_model = serializers.SlugRelatedField(slug_field="name", read_only=True)
+    skills = SkillSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Job
+        fields = [
+            "id",
+            "employer_id",
+            "title",
+            "salary_min",
+            "salary_max",
+            "currency",
+            "work_model",
+            "employment_type",
+            "status",
+            "province",
+            "deadline",
+            "company_name",
+            "company_logo_key",
+            "skills",
+            "created_at",
+        ]
+
+
+class JobSerializer(JobSummarySerializer):
+    class Meta(JobSummarySerializer.Meta):
+        fields = [*JobSummarySerializer.Meta.fields, "description", "requirements", "updated_at"]
+
+
+# ---------- Tham số lọc của GET /api/jobs ----------
+
+
+class JobFilterSerializer(serializers.Serializer):
+    province_code = serializers.CharField(required=False, allow_blank=True)
+    skills = serializers.CharField(required=False, allow_blank=True)
+    work_model = serializers.CharField(required=False, allow_blank=True)
+    employment_type = serializers.ChoiceField(
+        choices=EmploymentType.choices, required=False, allow_blank=True
+    )
+    salary_min = serializers.DecimalField(
+        max_digits=15, decimal_places=2, min_value=0, required=False, allow_null=True
+    )
+    currency = serializers.CharField(required=False, allow_blank=True)
+    employer_id = serializers.UUIDField(required=False)
+
+    def validate_skills(self, value):
+        """Chuỗi slug phân tách bằng dấu phẩy → danh sách slug viết thường, bỏ phần tử rỗng."""
+        return [slug.strip().lower() for slug in value.split(",") if slug.strip()]
+
+
+class MyJobFilterSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=JobStatus.choices, required=False, allow_blank=True)
+
+
+# ---------- Đầu vào của POST /api/jobs và PATCH /api/jobs/{id} ----------
+
+
+class JobWriteSerializer(serializers.Serializer):
+    """Tạo tin (mọi trường bắt buộc phải có) hoặc sửa một phần (`partial=True`, có `instance`).
+
+    Sau khi kiểm tra, `validated_data` chứa đối tượng thật: `currency` (Currency hoặc None),
+    `work_model`, `province` và `skill_ids` đã được xác nhận tồn tại.
+    """
+
+    title = serializers.CharField(max_length=255)
+    description = serializers.CharField()
+    requirements = serializers.CharField()
+    salary_min = serializers.DecimalField(
+        max_digits=15, decimal_places=2, min_value=0, allow_null=True, required=False
+    )
+    salary_max = serializers.DecimalField(
+        max_digits=15, decimal_places=2, min_value=0, allow_null=True, required=False
+    )
+    currency = serializers.CharField(allow_null=True, required=False)
+    work_model = serializers.CharField()
+    employment_type = serializers.ChoiceField(choices=EmploymentType.choices)
+    province_code = serializers.CharField()
+    deadline = serializers.DateField(allow_null=True, required=False)
+    skill_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1, max_value=MAX_ID),
+        max_length=MAX_SKILLS,
+        required=False,
+    )
+    status = serializers.ChoiceField(choices=JobStatus.choices, required=False)
+
+    # --- Từng trường ---
+
+    def validate_currency(self, value):
+        if value is None:
+            return None
+        try:
+            return Currency.objects.get(code=value)
+        except Currency.DoesNotExist:
+            raise serializers.ValidationError(f"Tiền tệ {value} không có trong danh mục.") from None
+
+    def validate_work_model(self, value):
+        try:
+            return WorkModel.objects.get(name=value)
+        except WorkModel.DoesNotExist:
+            raise serializers.ValidationError(
+                f"Hình thức làm việc {value} không có trong danh mục."
+            ) from None
+
+    def validate_province_code(self, value):
+        try:
+            return Province.objects.get(code=value)
+        except Province.DoesNotExist:
+            raise serializers.ValidationError(f"Mã tỉnh {value} không có trong danh mục.") from None
+
+    def validate_deadline(self, value):
+        # Giữ nguyên hạn đã lưu thì không báo lỗi (sửa tin có hạn đã qua, ví dụ để sửa mô tả).
+        unchanged = self.instance is not None and value == self.instance.deadline
+        if value is not None and value < today() and not unchanged:
+            raise serializers.ValidationError("Hạn nộp không được ở quá khứ.")
+        return value
+
+    def validate_skill_ids(self, value):
+        if len(set(value)) != len(value):
+            raise serializers.ValidationError("skill_ids có phần tử bị lặp lại.")
+        found = set(Skill.objects.filter(id__in=value).values_list("id", flat=True))
+        missing = sorted(set(value) - found)
+        if missing:
+            raise serializers.ValidationError(
+                f"Kỹ năng không có trong danh mục: {', '.join(map(str, missing))}."
+            )
+        return value
+
+    def validate_status(self, value):
+        if self.instance is None:
+            if value == JobStatus.CLOSED:
+                raise serializers.ValidationError("Khi tạo, status chỉ được là Draft hoặc Open.")
+        elif (
+            value != self.instance.status
+            and value not in ALLOWED_TRANSITIONS[JobStatus(self.instance.status)]
+        ):
+            raise serializers.ValidationError(
+                f"Không đổi được trạng thái từ {self.instance.status} sang {value}."
+            )
+        return value
+
+    # --- Nhiều trường ---
+
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is not None and instance.status == JobStatus.CLOSED:
+            raise serializers.ValidationError("Tin đã đóng, không sửa được nữa.")
+
+        def effective(name):
+            return attrs[name] if name in attrs else getattr(instance, name, None)
+
+        salary_min, salary_max = effective("salary_min"), effective("salary_max")
+        if salary_min is not None and salary_max is not None and salary_min > salary_max:
+            raise serializers.ValidationError(
+                {"salary_max": ["Lương tối đa phải lớn hơn hoặc bằng lương tối thiểu."]}
+            )
+        has_salary = salary_min is not None or salary_max is not None
+        if has_salary and effective("currency") is None:
+            raise serializers.ValidationError({"currency": ["Có mức lương thì phải chọn tiền tệ."]})
+
+        # Mở một tin Draft đã quá hạn thì không có ý nghĩa: tin sẽ không hiện ở danh sách.
+        deadline = effective("deadline")
+        opening = attrs.get("status") == JobStatus.OPEN and (
+            instance is None or instance.status != JobStatus.OPEN
+        )
+        if opening and deadline is not None and deadline < today():
+            raise serializers.ValidationError(
+                {"deadline": ["Hạn nộp đã qua, hãy đặt hạn mới trước khi mở tin."]}
+            )
+        return attrs

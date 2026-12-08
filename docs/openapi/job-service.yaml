@@ -8,12 +8,19 @@ info:
 
     Quy ước chung:
     - Danh sách có phân trang theo định dạng mặc định của DRF: `{ count, next, previous, results }`, tham số `page`, `page_size`.
+      `page_size` lớn hơn 50 được hạ xuống 50; `page` vượt số trang thì trả 404. `next`/`previous` là **đường dẫn tương đối**
+      (không có host) vì service nằm sau CloudFront → API Gateway → ALB nội bộ, host service nhìn thấy không phải domain web;
+      frontend gọi cùng domain nên dùng trực tiếp được (giống Application Service).
     - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
     - Tiền là chuỗi số thập phân (ví dụ `"15000000.00"`) để không mất độ chính xác.
     - Người dùng xác định bằng claim `sub` của JWT (header `x-user-sub`); vai trò lấy từ header `x-user-groups`
       (claim `groups`: các nhóm nối bằng dấu phẩy, ví dụ `employer`; không có nhóm thì `none` → 403).
       Claims chỉ có trên route có Cognito Authorizer; route công khai (`security: []`) không biết người gọi là ai
       và service không tự decode header `Authorization`.
+    - API dành cho nhà tuyển dụng yêu cầu token có **đúng một** nhóm và đó là `employer`; không có nhóm, nhóm khác hoặc
+      có cả hai nhóm đều trả 403 (giống User Service).
+    - Tên và logo công ty trong tin là bản sao từ User Service (`GET /api/users/{id}/company-profile`, API công khai
+      nên không cần token); cấu hình bằng `USER_SERVICE_URL`, timeout `USER_SERVICE_TIMEOUT` (mặc định 3 giây).
     - Full-text Search (`q`) làm ở Đợt 3, chưa có trong bản này.
 servers:
   - url: http://localhost:8002
@@ -57,6 +64,9 @@ paths:
         Chỉ trả tin có `status = Open` và chưa quá hạn (`deadline` để trống hoặc `>=` ngày hôm nay theo giờ Việt Nam).
         Tin quá hạn vẫn giữ `status = Open` trong database cho tới khi nhà tuyển dụng đóng, nhưng không hiện ở đây.
         Sắp xếp mới nhất trước (`created_at` giảm dần, trùng thì `id` giảm dần để phân trang ổn định). Các bộ lọc kết hợp với nhau bằng AND.
+        Tham số lọc để trống (`?province_code=`) coi như không lọc; `employment_type`, `salary_min`, `employer_id`
+        sai định dạng trả 400. `province_code`, `work_model`, `skills` không có trong danh mục thì kết quả rỗng (không lỗi).
+        Slug trong `skills` không phân biệt hoa/thường.
       security: []
       parameters:
         - name: province_code
@@ -95,6 +105,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/JobPage" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "404":
+          description: "`page` vượt số trang"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
     post:
       tags: [jobs]
@@ -105,6 +121,9 @@ paths:
         `company_name`, `company_logo_key` được Job Service sao chép từ User Service
         (`GET /api/users/{id}/company-profile`); nhà tuyển dụng chưa có hồ sơ công ty thì trả 400.
         `status` khi tạo chỉ được là `Draft` (mặc định) hoặc `Open`.
+        `currency`, `work_model`, `province_code`, `skill_ids` phải có trong danh mục (sai trả 400 ở đúng trường đó);
+        `skill_ids` không được lặp. `deadline` là ngày theo giờ Việt Nam, không được ở quá khứ (hôm nay vẫn hợp lệ).
+        Dữ liệu được kiểm tra trước khi gọi User Service. `updated_at` lúc mới tạo bằng `created_at`.
         User Service không trả lời thì trả 503 và không tạo tin.
       requestBody:
         required: true
@@ -129,7 +148,8 @@ paths:
       operationId: listMyJobs
       description: |
         Chỉ group `employer`. Trả mọi trạng thái, kể cả `Draft` và `Closed`.
-        Sắp xếp như `GET /api/jobs` (`created_at` giảm dần, trùng thì `id` giảm dần).
+        Sắp xếp như `GET /api/jobs` (`created_at` giảm dần, trùng thì `id` giảm dần). Kể cả tin `Open` đã quá hạn.
+        `status` sai giá trị trả 400.
       parameters:
         - name: status
           in: query
@@ -142,6 +162,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/JobPage" }
+        "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
@@ -192,9 +213,15 @@ paths:
       summary: Sửa hoặc đổi trạng thái tin
       operationId: updateJob
       description: |
-        Chỉ chủ tin (`employer_id = sub`). Gửi trường nào sửa trường đó.
-        Đổi trạng thái hợp lệ: `Draft → Open`, `Draft → Closed`, `Open → Closed`.
-        Tin `Closed` không sửa được nữa (400).
+        Chỉ chủ tin (`employer_id = sub`). Gửi trường nào sửa trường đó; body rỗng không đổi gì.
+        Đổi trạng thái hợp lệ: `Draft → Open`, `Draft → Closed`, `Open → Closed`; chuyển khác trả 400 ở trường `status`.
+        Tin `Closed` không sửa được nữa (400, mọi request, kể cả chỉ gửi `status`).
+        Không phải chủ tin: tin `Draft` hoặc không tồn tại trả 404 (không lộ bản nháp của người khác), tin đã công khai
+        (`Open`, `Closed`) trả 403.
+        `deadline` giữ nguyên giá trị đang lưu thì không bị coi là "ở quá khứ" (sửa mô tả tin đã quá hạn vẫn được); đặt
+        giá trị quá khứ khác trả 400. Mở (`Draft → Open`) tin có `deadline` đã qua trả 400 ở trường `deadline`.
+        Kiểm tra lương dùng giá trị sau khi gộp với dữ liệu đang lưu (ví dụ chỉ gửi `salary_max` nhỏ hơn `salary_min` đang có
+        trả 400). Trạng thái tin bị đổi bởi request khác trong lúc đang xử lý thì trả 400, tải lại rồi thử lại.
         Khi sửa nội dung tin, `company_name`, `company_logo_key` được lấy lại từ User Service; User Service không trả lời
         thì trả 503 và không lưu gì. Request **chỉ đổi `status`** không gọi User Service, để vẫn đóng được tin khi
         User Service gặp sự cố.
@@ -224,7 +251,8 @@ paths:
       operationId: listSkills
       description: |
         User Service gọi với `ids` để hiện tên kỹ năng của ứng viên.
-        Không truyền `ids` thì trả toàn bộ danh mục. Id không tồn tại thì bỏ qua.
+        Không truyền `ids` thì trả toàn bộ danh mục. Id không tồn tại thì bỏ qua; `ids` không phải số nguyên trả 400 (id ngoài khoảng 1..2147483647 bị bỏ qua như id không tồn tại).
+        Sắp xếp theo tên.
       security: []
       parameters:
         - name: ids
@@ -240,6 +268,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Skill" }
+        "400": { $ref: "#/components/responses/ValidationError" }
 
   /api/jobs/provinces:
     get:
@@ -449,8 +478,15 @@ components:
       required: [count, results]
       properties:
         count: { type: integer, example: 42 }
-        next: { type: [string, "null"], format: uri, example: "http://localhost:8002/api/jobs?page=3" }
-        previous: { type: [string, "null"], format: uri, example: "http://localhost:8002/api/jobs?page=1" }
+        next:
+          type: [string, "null"]
+          format: uri-reference
+          description: Đường dẫn tương đối (không có host), xem quy ước chung.
+          example: "/api/jobs?page=3"
+        previous:
+          type: [string, "null"]
+          format: uri-reference
+          example: "/api/jobs?page=1"
         results:
           type: array
           items: { $ref: "#/components/schemas/JobSummary" }
@@ -473,7 +509,7 @@ components:
         deadline: { type: [string, "null"], format: date, description: Không được ở quá khứ }
         skill_ids:
           type: array
-          items: { type: integer }
+          items: { type: integer, minimum: 1, maximum: 2147483647 }
           uniqueItems: true
           maxItems: 20
           example: [1, 2]
