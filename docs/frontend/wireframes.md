@@ -48,10 +48,12 @@ Mobile: menu thu vào nút [≡], mở `Drawer` bên trái; nút [Đăng ký] �
 
 ```
 Việc làm
-Tìm kiếm và lọc tin tuyển dụng theo từ khóa, kỹ năng, địa điểm.
+Tìm việc theo địa điểm, kỹ năng, mức lương và hình thức làm việc.
 
 ┌─────────────────────────────────────────────────────────────────┐
-│ [🔍 Từ khóa............] [Tỉnh/thành ▾] [Kỹ năng ▾] [Hình thức ▾] │
+│ [Tỉnh/thành ▾]        [Kỹ năng ▾▾]          [Hình thức làm việc ▾] │
+│ [Loại hình ▾]         [Lương tối thiểu....][VND ▾]                │
+│                                                   [Xóa bộ lọc]   │
 └─────────────────────────────────────────────────────────────────┘
 42 việc làm
 ┌──────────────────────────┐ ┌──────────────────────────┐ ┌───────
@@ -64,6 +66,10 @@ Tìm kiếm và lọc tin tuyển dụng theo từ khóa, kỹ năng, địa đi
 └──────────────────────────┘ └──────────────────────────┘
                   [‹] 1 2 3 [›]   (phân trang theo JobPage: count, next, previous)
 ```
+
+- Bộ lọc nằm trên URL (`?province_code=01&skills=python,sql&page=2`) để chia sẻ link và dùng nút Back; đổi bộ lọc thì về trang 1.
+  Lương lọc khi rời ô hoặc nhấn Enter; `currency` chỉ gửi kèm `salary_min`.
+- Chưa có ô từ khóa: `GET /api/jobs` chưa có tham số tìm theo chữ (Full-text Search làm ở Đợt 3).
 
 Không có kết quả: `EmptyState` "Không tìm thấy việc làm phù hợp". Ứng viên đã đăng nhập: ghi sự kiện `CLICK` khi bấm thẻ (`POST /api/recommendations/events`).
 
@@ -83,6 +89,26 @@ Công ty ABC (link /companies/:employer_id) · Hà Nội · Hạn nộp 31/12
 
 - [Nộp hồ sơ] (B, component `ApplyButton`): chỉ ứng viên; khách bấm thì về `/login` rồi quay lại; nhà tuyển dụng không thấy nút. Đã nộp (`GET /api/applications/mine?job_id=`) thì hiện [Đã nộp hồ sơ]. Mở `Modal`: chọn CV (upload qua `POST /api/applications/uploads`), thư giới thiệu, ô đồng ý chia sẻ email với nhà tuyển dụng, gửi `POST /api/applications`.
 - Ứng viên mở trang: ghi sự kiện `VIEW`.
+- Tin `Closed` hoặc quá hạn (theo giờ Việt Nam) vẫn xem được, có thông báo và nút nộp hồ sơ bị khóa. Tin không có / `Draft`: "Không tìm thấy tin tuyển dụng".
+- Khung "Về công ty" lấy `GET /api/users/{employer_id}/company-profile`; lỗi thì dùng `company_name` sao chép trong tin. Kỹ năng bấm được, về `/?skills=<slug>`.
+- Sự kiện `VIEW`/`CLICK`: chưa gửi vì Recommendation Service chưa có `POST /api/recommendations/events`.
+
+## Hồ sơ công ty (`/companies/:id`)
+
+```
+[Logo] Công ty ABC
+       https://abc.vn
+┌──────────────────────────────────────────────────────────────┐
+│ Giới thiệu                                                   │
+│ ...                                                          │
+└──────────────────────────────────────────────────────────────┘
+Việc đang tuyển (3)
+[JobCard] [JobCard] [JobCard]
+              [‹] 1 2 [›]
+```
+
+- `:id` là Cognito sub của nhà tuyển dụng. Hồ sơ: `GET /api/users/{id}/company-profile` (404 → "Không tìm thấy công ty");
+  tin: `GET /api/jobs?employer_id={id}` (chỉ tin đang tuyển, chưa quá hạn).
 
 ## Hồ sơ ứng viên (`/candidate/profile`)
 

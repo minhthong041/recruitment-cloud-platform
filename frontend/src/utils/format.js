@@ -22,3 +22,8 @@ export function blankToNull(value) {
   if (typeof value === "string") return value.trim() === "" ? null : value.trim();
   return value;
 }
+
+/** Chỉ nhận link http(s); giá trị khác (ví dụ `javascript:`) → null, để không gắn vào href. */
+export function safeHttpUrl(url) {
+  return typeof url === "string" && /^https?:\/\//i.test(url) ? url : null;
+}

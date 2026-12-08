@@ -266,23 +266,47 @@ describe("Việc đã nộp", () => {
   });
 });
 
+// Trang chi tiết tin (việc 30) tải tin trước khi hiện nút nộp hồ sơ.
+const JOB_ROUTE = {
+  [`GET /api/jobs/${JOB_ID}`]: {
+    id: JOB_ID,
+    employer_id: MOCK_SUBS.employer,
+    title: "Backend Developer",
+    description: "Làm API",
+    requirements: "Python",
+    salary_min: null,
+    salary_max: null,
+    currency: null,
+    work_model: "hybrid",
+    employment_type: "FullTime",
+    status: "Open",
+    province: { code: "01", name: "Hà Nội" },
+    deadline: null,
+    company_name: "Công ty ABC",
+    company_logo_key: null,
+    skills: [],
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+  },
+};
+
 describe("Nộp hồ sơ", () => {
   it("guest is asked to log in", async () => {
-    mockApi({});
+    mockApi({ ...JOB_ROUTE });
     renderAt(`/jobs/${JOB_ID}`, null);
     expect(await screen.findByRole("button", { name: "Đăng nhập để nộp hồ sơ" })).toBeInTheDocument();
   });
 
   it("employer does not see the button", async () => {
-    const fetch = mockApi({});
+    const fetch = mockApi({ ...JOB_ROUTE });
     renderAt(`/jobs/${JOB_ID}`, "employer");
-    await screen.findByRole("heading", { name: "Chi tiết tin tuyển dụng" });
+    await screen.findByRole("heading", { name: "Backend Developer" });
     expect(screen.queryByRole("button", { name: /nộp hồ sơ/i })).toBeNull();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(callsTo(fetch, "GET", "/api/applications/mine")).toHaveLength(0);
   });
 
   it("shows already applied", async () => {
-    const fetch = mockApi({ "GET /api/applications/mine": { count: 1, next: null, previous: null, results: [APPLICATION] } });
+    const fetch = mockApi({ ...JOB_ROUTE, "GET /api/applications/mine": { count: 1, next: null, previous: null, results: [APPLICATION] } });
     renderAt(`/jobs/${JOB_ID}`);
     expect(await screen.findByRole("link", { name: "Đã nộp hồ sơ" })).toHaveAttribute("href", "/candidate/applications");
     expect(callsTo(fetch, "GET", "/api/applications/mine")[0].url).toContain(`job_id=${JOB_ID}`);
@@ -292,6 +316,7 @@ describe("Nộp hồ sơ", () => {
     const s3 = "https://cv.s3.ap-southeast-1.amazonaws.com/";
     const key = `cv/${SUB}/b2b2b2b2-0000-4000-8000-000000000001.pdf`;
     const fetch = mockApi({
+      ...JOB_ROUTE,
       "GET /api/applications/mine": { count: 0, next: null, previous: null, results: [] },
       "POST /api/applications/uploads": { key, url: s3, fields: { key }, max_size_bytes: 5242880, expires_in: 300, public_url: null },
       [`POST ${s3}`]: new Response(null, { status: 204 }),
@@ -323,6 +348,7 @@ describe("Nộp hồ sơ", () => {
     const s3 = "https://cv.s3.ap-southeast-1.amazonaws.com/";
     const key = `cv/${SUB}/c3c3c3c3-0000-4000-8000-000000000001.pdf`;
     const fetch = mockApi({
+      ...JOB_ROUTE,
       "GET /api/applications/mine": { count: 0, next: null, previous: null, results: [] },
       "POST /api/applications/uploads": { key, url: s3, fields: { key }, max_size_bytes: 5242880, expires_in: 300, public_url: null },
       [`POST ${s3}`]: () => new Response(null, { status: 204 }),

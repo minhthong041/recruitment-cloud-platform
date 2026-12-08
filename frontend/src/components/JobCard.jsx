@@ -1,9 +1,7 @@
 import { Badge, Card, Group, Stack, Text } from "@mantine/core";
 import { IconMapPin } from "@tabler/icons-react";
 import { Link } from "react-router";
-
-const EMPLOYMENT_TYPES = { FullTime: "Toàn thời gian", PartTime: "Bán thời gian", Internship: "Thực tập" };
-const WORK_MODELS = { onsite: "Tại văn phòng", remote: "Từ xa", hybrid: "Kết hợp" };
+import { EMPLOYMENT_TYPE_LABELS as EMPLOYMENT_TYPES, WORK_MODEL_LABELS as WORK_MODELS } from "../utils/jobs.js";
 
 function formatMoney(value) {
   return Number(value).toLocaleString("vi-VN");
