@@ -9,10 +9,12 @@ Chạy local không có API Gateway: gửi tay header, ví dụ
 `-H "x-user-sub: <uuid>" -H "x-user-email: an@example.com" -H "x-user-groups: candidate"`.
 """
 
+import hmac
 import re
 import uuid
 from dataclasses import dataclass
 
+from django.conf import settings
 from rest_framework import exceptions
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.permissions import BasePermission
@@ -98,3 +100,20 @@ class IsCandidate(_RolePermission):
 
 class IsEmployer(_RolePermission):
     role = Role.EMPLOYER
+
+
+class HasInternalToken(BasePermission):
+    """API /internal/*: header X-Internal-Token phải khớp INTERNAL_API_TOKEN.
+
+    So sánh bằng hmac.compare_digest (hằng thời gian).
+
+    Chưa cấu hình INTERNAL_API_TOKEN thì từ chối mọi request (không mở API nội bộ do quên cấu hình).
+    View dùng `authentication_classes = []` nên DRF trả 403, không phải 401.
+    """
+
+    message = "Thiếu hoặc sai header X-Internal-Token."
+
+    def has_permission(self, request, view):
+        expected = settings.INTERNAL_API_TOKEN
+        given = request.headers.get("x-internal-token") or ""
+        return bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
