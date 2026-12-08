@@ -99,3 +99,97 @@ describe("Đăng nhập (Cognito)", () => {
     expect(await screen.findByRole("link", { name: /Chưa có tài khoản/ })).toHaveAttribute("href", "/register");
   });
 });
+
+async function fillRegister(user, { role, email = "hr@example.com", password = "Abcdefg1", again = password } = {}) {
+  if (role) await user.click(await screen.findByText(role));
+  await user.type(await screen.findByRole("textbox", { name: "Email" }), email);
+  await user.type(screen.getByLabelText(/^Mật khẩu/), password);
+  await user.type(screen.getByLabelText(/^Nhập lại mật khẩu/), again);
+  await user.click(screen.getByRole("button", { name: "Đăng ký" }));
+}
+
+async function enterCode(user, code = "123456") {
+  await user.type(await screen.findByRole("textbox", { name: "Mã xác nhận" }), code);
+  await user.click(screen.getByRole("button", { name: "Xác nhận" }));
+}
+
+describe("Đăng ký (Cognito)", () => {
+  it("register sends the chosen role then confirms and signs in", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.register).mockResolvedValue(undefined);
+    vi.mocked(cognito.confirmRegistration).mockResolvedValue({ signedIn: true });
+    const router = renderAt("/register");
+    await fillRegister(user, { role: "Nhà tuyển dụng" });
+    expect(cognito.register).toHaveBeenCalledWith({ email: "hr@example.com", password: "Abcdefg1", role: "employer" });
+    expect(await screen.findByText(/hr@example\.com/)).toBeInTheDocument();
+    vi.mocked(cognito.currentClaims).mockResolvedValue(EMPLOYER);
+    await enterCode(user);
+    expect(cognito.confirmRegistration).toHaveBeenCalledWith("hr@example.com", "123456");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/employer/jobs"));
+  });
+
+  it("defaults to the candidate role", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.register).mockResolvedValue(undefined);
+    renderAt("/register");
+    await fillRegister(user, { email: "c@example.com" });
+    expect(cognito.register).toHaveBeenCalledWith(expect.objectContaining({ role: "candidate" }));
+  });
+
+  it("weak password is rejected before calling Cognito", async () => {
+    const user = userEvent.setup();
+    renderAt("/register");
+    await fillRegister(user, { password: "abcdefgh" });
+    expect(await screen.findByText("Mật khẩu chưa đủ mạnh: tối thiểu 8 ký tự, có chữ thường, chữ hoa và số.")).toBeInTheDocument();
+    expect(cognito.register).not.toHaveBeenCalled();
+  });
+
+  it("password mismatch", async () => {
+    const user = userEvent.setup();
+    renderAt("/register");
+    await fillRegister(user, { again: "Abcdefg2" });
+    expect(await screen.findByText("Mật khẩu nhập lại không khớp.")).toBeInTheDocument();
+    expect(cognito.register).not.toHaveBeenCalled();
+  });
+
+  it("existing email shows the message", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.register).mockRejectedValue(named("UsernameExistsException"));
+    renderAt("/register");
+    await fillRegister(user);
+    expect(await screen.findByText("Email này đã được đăng ký.")).toBeInTheDocument();
+  });
+
+  it("opens the code step from login state and resends the code", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.resendCode).mockResolvedValue(undefined);
+    renderAt("/register", { confirmEmail: "new@example.com" });
+    expect(await screen.findByRole("textbox", { name: "Mã xác nhận" })).toBeInTheDocument();
+    expect(screen.getByText(/new@example\.com/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Gửi lại mã" }));
+    expect(cognito.resendCode).toHaveBeenCalledWith("new@example.com");
+    expect(await screen.findByText("Đã gửi lại mã.")).toBeInTheDocument();
+  });
+
+  it("wrong code shows the message", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.confirmRegistration).mockRejectedValue(named("CodeMismatchException"));
+    renderAt("/register", { confirmEmail: "new@example.com" });
+    await enterCode(user, "000000");
+    expect(await screen.findByText("Mã xác nhận không đúng.")).toBeInTheDocument();
+  });
+
+  it("auto sign-in failure goes to login", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.confirmRegistration).mockResolvedValue({ signedIn: false });
+    const router = renderAt("/register", { confirmEmail: "new@example.com" });
+    await enterCode(user);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  });
+
+  it("mock mode shows the hint", async () => {
+    vi.stubEnv("VITE_AUTH_MODE", "mock");
+    renderAt("/register");
+    expect(await screen.findByText(/Chế độ thử không cần đăng ký/)).toBeInTheDocument();
+  });
+});
