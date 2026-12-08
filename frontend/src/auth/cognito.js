@@ -1,0 +1,101 @@
+/**
+ * Lớp mỏng bọc `aws-amplify/auth` (User Pool, đăng nhập SRP). Các trang và AuthProvider chỉ gọi qua đây,
+ * nên test chỉ cần mock file này. Amplify lưu phiên ở localStorage và tự làm mới token khi sắp hết hạn.
+ */
+import { Amplify } from "aws-amplify";
+import {
+  autoSignIn,
+  confirmSignUp,
+  fetchAuthSession,
+  resendSignUpCode,
+  signIn,
+  signOut,
+  signUp,
+} from "aws-amplify/auth";
+
+/** Cấu hình Amplify từ biến môi trường; thiếu biến thì trả false (trang báo chưa cấu hình). */
+export function configureCognito(env = import.meta.env) {
+  const userPoolId = env.VITE_COGNITO_USER_POOL_ID;
+  const userPoolClientId = env.VITE_COGNITO_CLIENT_ID;
+  if (!userPoolId || !userPoolClientId) return false;
+  Amplify.configure({ Auth: { Cognito: { userPoolId, userPoolClientId } } });
+  return true;
+}
+
+/** Đăng ký; Cognito gửi mã xác nhận tới email. `role` ghi vào `custom:role` (Lambda Post-Confirmation gán group). */
+export async function register({ email, password, role }) {
+  await signUp({
+    username: email,
+    password,
+    options: { userAttributes: { email, "custom:role": role }, autoSignIn: true },
+  });
+}
+
+/** Xác nhận mã; tự đăng nhập nếu được. `signedIn: false` thì người dùng đăng nhập lại bằng tay. */
+export async function confirmRegistration(email, code) {
+  const { nextStep } = await confirmSignUp({ username: email, confirmationCode: code });
+  if (nextStep?.signUpStep !== "COMPLETE_AUTO_SIGN_IN") return { signedIn: false };
+  try {
+    await autoSignIn();
+    return { signedIn: true };
+  } catch {
+    return { signedIn: false };
+  }
+}
+
+export async function resendCode(email) {
+  await resendSignUpCode({ username: email });
+}
+
+/** Đăng nhập: "signedIn" hoặc "confirmSignUp" (tài khoản chưa xác nhận email). */
+export async function login(email, password) {
+  let result;
+  try {
+    result = await signIn({ username: email, password });
+  } catch (error) {
+    // Amplify còn giữ phiên cũ (ví dụ app mất state): coi như đã đăng nhập, AuthProvider đọc lại phiên.
+    if (error?.name === "UserAlreadyAuthenticatedException") return "signedIn";
+    throw error;
+  }
+  const step = result?.nextStep?.signInStep;
+  if (step === "DONE") return "signedIn";
+  if (step === "CONFIRM_SIGN_UP") return "confirmSignUp";
+  throw new Error(`Bước đăng nhập chưa hỗ trợ: ${step}`);
+}
+
+export async function logout() {
+  await signOut();
+}
+
+/** Claims của ID token đang có (sub, email, cognito:groups...), hoặc null nếu chưa đăng nhập/không đọc được. */
+export async function currentClaims() {
+  try {
+    const session = await fetchAuthSession();
+    return session?.tokens?.idToken?.payload ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** ID token (chuỗi JWT) cho header Authorization; lỗi làm mới token thì ném ra để client coi là hết phiên. */
+export async function getIdToken() {
+  const session = await fetchAuthSession();
+  return session?.tokens?.idToken?.toString() ?? null;
+}
+
+const MESSAGES = {
+  UsernameExistsException: "Email này đã được đăng ký.",
+  InvalidPasswordException: "Mật khẩu chưa đủ mạnh: tối thiểu 8 ký tự, có chữ thường, chữ hoa và số.",
+  CodeMismatchException: "Mã xác nhận không đúng.",
+  ExpiredCodeException: "Mã xác nhận đã hết hạn, hãy gửi lại mã.",
+  LimitExceededException: "Thử quá nhiều lần, vui lòng đợi vài phút rồi thử lại.",
+  TooManyRequestsException: "Thử quá nhiều lần, vui lòng đợi vài phút rồi thử lại.",
+  NotAuthorizedException: "Email hoặc mật khẩu không đúng.",
+  UserNotFoundException: "Email hoặc mật khẩu không đúng.",
+  NetworkError: "Không kết nối được tới máy chủ đăng nhập, vui lòng thử lại.",
+};
+
+/** Lỗi Cognito/Amplify → câu tiếng Việt cho người dùng. */
+export function cognitoErrorMessage(error) {
+  return MESSAGES[error?.name] ?? "Có lỗi xảy ra, vui lòng thử lại.";
+}
