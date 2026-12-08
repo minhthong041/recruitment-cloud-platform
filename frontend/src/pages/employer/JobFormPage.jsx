@@ -1,14 +1,199 @@
-import { useParams } from "react-router";
-import { PlaceholderPage } from "../../components/PlaceholderPage.jsx";
+import { Alert, Button, Card, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
+import { useForm } from "@mantine/form";
+import { notifications } from "@mantine/notifications";
+import { IconInfoCircle } from "@tabler/icons-react";
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { apiGet, apiPatch, apiPost } from "../../api/client.js";
+import { ErrorState } from "../../components/ErrorState.jsx";
+import { LoadingState } from "../../components/LoadingState.jsx";
+import { PageHeader } from "../../components/PageHeader.jsx";
+import { useApiData } from "../../hooks/useApiData.js";
+import { blankToNull } from "../../utils/format.js";
 
-/** Dùng chung cho /employer/jobs/new và /employer/jobs/:id/edit. */
+const MAX_SKILLS = 20;
+const EMPLOYMENT_TYPES = [
+  { value: "FullTime", label: "Toàn thời gian" },
+  { value: "PartTime", label: "Bán thời gian" },
+  { value: "Internship", label: "Thực tập" },
+];
+const WORK_MODEL_LABELS = { onsite: "Tại văn phòng", remote: "Từ xa", hybrid: "Kết hợp" };
+
+function toFormValues(job) {
+  return {
+    title: job?.title ?? "",
+    employment_type: job?.employment_type ?? null,
+    work_model: job?.work_model ?? null,
+    province_code: job?.province?.code ?? null,
+    salary_min: job?.salary_min != null ? Number(job.salary_min) : "",
+    salary_max: job?.salary_max != null ? Number(job.salary_max) : "",
+    currency: job?.currency ?? null,
+    deadline: job?.deadline ?? "",
+    skill_ids: (job?.skills ?? []).map((skill) => String(skill.id)),
+    description: job?.description ?? "",
+    requirements: job?.requirements ?? "",
+  };
+}
+
+const money = (value) => (value === "" || value == null ? null : String(value));
+
+/**
+ * Body POST/PATCH theo docs/openapi/job-service.yaml (JobWritable). Trường tùy chọn bỏ trống gửi null,
+ * lương gửi chuỗi số. `status` chỉ kèm khi có (đăng tin: "Open").
+ */
+export function toJobPayload(values, status) {
+  const payload = {
+    title: values.title.trim(),
+    description: values.description.trim(),
+    requirements: values.requirements.trim(),
+    employment_type: values.employment_type,
+    work_model: values.work_model,
+    province_code: values.province_code,
+    salary_min: money(values.salary_min),
+    salary_max: money(values.salary_max),
+    currency: values.currency ?? null,
+    deadline: blankToNull(values.deadline),
+    skill_ids: values.skill_ids.map(Number),
+  };
+  if (status) payload.status = status;
+  return payload;
+}
+
+/** Danh mục (công khai) và, khi sửa, tin của tôi — GET /api/jobs/mine/{id} vì tin Draft không có ở route công khai. */
+async function loadFormData(jobId, signal) {
+  const [skills, provinces, currencies, workModels, job] = await Promise.all([
+    apiGet("/api/jobs/skills", { signal }),
+    apiGet("/api/jobs/provinces", { signal }),
+    apiGet("/api/jobs/currencies", { signal }),
+    apiGet("/api/jobs/work-models", { signal }),
+    jobId ? apiGet(`/api/jobs/mine/${jobId}`, { signal }) : null,
+  ]);
+  return { skills, provinces, currencies, workModels, job };
+}
+
+function JobForm({ catalog, job }) {
+  const navigate = useNavigate();
+  const isEdit = Boolean(job);
+  const isDraft = !isEdit || job.status === "Draft";
+  const closed = isEdit && job.status === "Closed";
+  const [saving, setSaving] = useState(false);
+
+  const form = useForm({
+    initialValues: toFormValues(job),
+    validate: {
+      title: (v) => (v.trim() ? null : "Nhập tiêu đề."),
+      employment_type: (v) => (v ? null : "Chọn loại công việc."),
+      work_model: (v) => (v ? null : "Chọn hình thức làm việc."),
+      province_code: (v) => (v ? null : "Chọn tỉnh/thành."),
+      description: (v) => (v.trim() ? null : "Nhập mô tả công việc."),
+      requirements: (v) => (v.trim() ? null : "Nhập yêu cầu."),
+      salary_max: (v, values) =>
+        v !== "" && values.salary_min !== "" && Number(v) < Number(values.salary_min) ? "Lương tối đa phải lớn hơn hoặc bằng lương tối thiểu." : null,
+      currency: (v, values) => (!v && (values.salary_min !== "" || values.salary_max !== "") ? "Chọn đơn vị tiền tệ khi có mức lương." : null),
+    },
+  });
+
+  /** `status`: "Draft" lưu nháp, "Open" đăng tin, bỏ trống thì giữ trạng thái hiện tại (tin đang tuyển). */
+  async function save(values, status) {
+    setSaving(true);
+    try {
+      if (isEdit) {
+        // Chỉ gửi status khi đăng tin nháp; lưu nháp hay sửa tin đang tuyển giữ nguyên trạng thái.
+        await apiPatch(`/api/jobs/${job.id}`, toJobPayload(values, status === "Open" ? "Open" : undefined));
+      } else {
+        await apiPost("/api/jobs", toJobPayload(values, status));
+      }
+      notifications.show({ color: "green", message: status === "Open" && isDraft ? "Đã đăng tin." : "Đã lưu tin." });
+      navigate("/employer/jobs");
+    } catch (error) {
+      if (error.fieldErrors) form.setErrors(error.fieldErrors);
+      notifications.show({ color: "red", message: error.message });
+      setSaving(false);
+    }
+  }
+
+  const submitAs = (status) => form.onSubmit((values) => save(values, status));
+
+  const workModelOptions = catalog.workModels.map((m) => ({ value: m.name, label: WORK_MODEL_LABELS[m.name] ?? m.name }));
+  const provinceOptions = catalog.provinces.map((p) => ({ value: p.code, label: p.name }));
+  const currencyOptions = catalog.currencies.map((c) => ({ value: c.code, label: c.code }));
+  const skillOptions = catalog.skills.map((s) => ({ value: String(s.id), label: s.name }));
+
+  return (
+    <form onSubmit={submitAs(isDraft ? "Draft" : undefined)} noValidate>
+      <Card withBorder padding="lg">
+        <Stack maw={760}>
+          {closed && (
+            <Alert icon={<IconInfoCircle />} color="gray" variant="light">
+              Tin đã đóng nên không sửa được nữa.
+            </Alert>
+          )}
+          <fieldset disabled={closed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <Stack>
+              <TextInput label="Tiêu đề" withAsterisk maxLength={255} {...form.getInputProps("title")} />
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                <Select label="Loại công việc" withAsterisk data={EMPLOYMENT_TYPES} {...form.getInputProps("employment_type")} />
+                <Select label="Hình thức làm việc" withAsterisk data={workModelOptions} {...form.getInputProps("work_model")} />
+                <Select label="Tỉnh/thành" withAsterisk searchable data={provinceOptions} {...form.getInputProps("province_code")} />
+                <TextInput label="Hạn nộp" type="date" {...form.getInputProps("deadline")} />
+              </SimpleGrid>
+              <SimpleGrid cols={{ base: 1, sm: 3 }}>
+                <NumberInput label="Lương tối thiểu" min={0} decimalScale={2} hideControls thousandSeparator="." decimalSeparator="," {...form.getInputProps("salary_min")} />
+                <NumberInput label="Lương tối đa" min={0} decimalScale={2} hideControls thousandSeparator="." decimalSeparator="," {...form.getInputProps("salary_max")} />
+                <Select label="Tiền tệ" clearable data={currencyOptions} {...form.getInputProps("currency")} />
+              </SimpleGrid>
+              <MultiSelect
+                label="Kỹ năng"
+                searchable
+                maxValues={MAX_SKILLS}
+                description={`Tối đa ${MAX_SKILLS} kỹ năng.`}
+                data={skillOptions}
+                {...form.getInputProps("skill_ids")}
+              />
+              <Textarea label="Mô tả công việc" withAsterisk autosize minRows={5} maxRows={16} {...form.getInputProps("description")} />
+              <Textarea label="Yêu cầu" withAsterisk autosize minRows={4} maxRows={16} {...form.getInputProps("requirements")} />
+            </Stack>
+          </fieldset>
+
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => navigate("/employer/jobs")} disabled={saving}>
+              Hủy
+            </Button>
+            {!closed && isDraft && (
+              <Button type="submit" variant="light" loading={saving}>
+                Lưu nháp
+              </Button>
+            )}
+            {!closed && isDraft && (
+              <Button onClick={submitAs("Open")} loading={saving}>
+                Đăng tin
+              </Button>
+            )}
+            {!closed && !isDraft && (
+              <Button type="submit" loading={saving}>
+                Lưu
+              </Button>
+            )}
+          </Group>
+        </Stack>
+      </Card>
+    </form>
+  );
+}
+
 export default function JobFormPage() {
   const { id } = useParams();
+  const { data, error, loading, reload } = useApiData((signal) => loadFormData(id, signal), [id]);
+
+  let content;
+  if (loading) content = <LoadingState />;
+  else if (error) content = <ErrorState error={error} onRetry={reload} />;
+  else content = <JobForm key={id ?? "new"} catalog={data} job={data.job} />;
+
   return (
-    <PlaceholderPage
-      title={id ? "Sửa tin tuyển dụng" : "Đăng tin mới"}
-      description="Tiêu đề, mô tả, yêu cầu, mức lương, kỹ năng, địa điểm và hạn nộp."
-      owner="A – Thủy"
-    />
+    <>
+      <PageHeader title={id ? "Sửa tin tuyển dụng" : "Đăng tin mới"} description="Tin nháp chỉ bạn thấy; đăng tin để ứng viên tìm và nộp hồ sơ." />
+      {content}
+    </>
   );
 }
