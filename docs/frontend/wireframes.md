@@ -129,6 +129,8 @@ Tin tuyển dụng                                        [+ Đăng tin]
 └──────────────────────────────┴─────────────┴────────┴───────────┘
 ```
 
+Ghi chú triển khai: bảng hiện có cột Tiêu đề, Trạng thái, Hạn nộp, Ngày đăng; cột **Hồ sơ** (số hồ sơ mỗi tin) chưa làm vì `JobSummary` không trả số hồ sơ, sẽ thêm khi Application Service có API đếm. [⋯] gồm Đăng tin (tin nháp) và Đóng tin (có xác nhận); tin đã đóng không sửa được. Đăng tin mới: chưa có hồ sơ công ty thì hiện cảnh báo kèm link tới `/employer/company` và khóa nút gửi.
+
 ## Hồ sơ nhận được (`/employer/applications`) và chi tiết
 
 ```
