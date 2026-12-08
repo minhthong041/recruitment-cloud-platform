@@ -258,7 +258,7 @@ describe("Đăng / sửa tin", () => {
       deadline: null,
       skill_ids: [],
     });
-    expect(await screen.findByText("Tin tuyển dụng")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Tin tuyển dụng" })).toBeInTheDocument();
   });
 
   it("publishes a draft from the edit page with status Open", async () => {
