@@ -1,7 +1,7 @@
 import { ActionIcon, Anchor, Button, Card, Group, Menu, Pagination, SegmentedControl, Table, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconDots, IconPlus } from "@tabler/icons-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { apiGet, apiPatch } from "../../api/client.js";
 import { ConfirmModal } from "../../components/ConfirmModal.jsx";
@@ -32,6 +32,11 @@ export default function JobsPage() {
     (signal) => apiGet("/api/jobs/mine", { query: { status, page, page_size: PAGE_SIZE }, signal }),
     [status, page],
   );
+
+  // Đóng/đăng tin cuối cùng của một trang (khi đang lọc) làm trang đó vượt số trang → API trả 404: lùi một trang.
+  useEffect(() => {
+    if (error?.status === 404 && page > 1) setPage((p) => p - 1);
+  }, [error, page]);
 
   async function changeStatus(job, nextStatus, doneMessage) {
     setBusy(true);

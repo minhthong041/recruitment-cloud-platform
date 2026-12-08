@@ -35,6 +35,12 @@ function toFormValues(job) {
   };
 }
 
+/** Hôm nay (giờ máy) dạng YYYY-MM-DD, dùng làm `min` của ô hạn nộp. */
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 const money = (value) => (value === "" || value == null ? null : String(value));
 
 /**
@@ -135,7 +141,7 @@ function JobForm({ catalog, job }) {
                 <Select label="Loại công việc" withAsterisk data={EMPLOYMENT_TYPES} {...form.getInputProps("employment_type")} />
                 <Select label="Hình thức làm việc" withAsterisk data={workModelOptions} {...form.getInputProps("work_model")} />
                 <Select label="Tỉnh/thành" withAsterisk searchable data={provinceOptions} {...form.getInputProps("province_code")} />
-                <TextInput label="Hạn nộp" type="date" {...form.getInputProps("deadline")} />
+                <TextInput label="Hạn nộp" type="date" min={job?.deadline && job.deadline < today() ? job.deadline : today()} {...form.getInputProps("deadline")} />
               </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 3 }}>
                 <NumberInput label="Lương tối thiểu" min={0} decimalScale={2} hideControls thousandSeparator="." decimalSeparator="," {...form.getInputProps("salary_min")} />

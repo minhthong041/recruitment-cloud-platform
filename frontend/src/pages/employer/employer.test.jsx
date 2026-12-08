@@ -155,7 +155,7 @@ describe("Tin của tôi", () => {
     expect(callsTo(fetch, "GET", "/api/jobs/mine").at(-1).url).toContain("status=Open");
 
     await user.click(screen.getByRole("button", { name: /Thao tác với tin Frontend Developer/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "Đóng tin" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Đóng tin", hidden: true }));
     const dialog = await screen.findByRole("dialog");
     expect(callsTo(fetch, "PATCH", "/api/jobs/5f0c6a52-0000-4000-8000-000000000002")).toHaveLength(0);
     await user.click(within(dialog).getByRole("button", { name: "Đóng tin" }));
@@ -256,5 +256,35 @@ describe("Đăng / sửa tin", () => {
     expect(await screen.findByText(/Tin đã đóng nên không sửa được nữa/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Tiêu đề/)).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Đăng tin" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Tin của tôi: phân trang", () => {
+  it("steps back a page when the current page no longer exists", async () => {
+    const many = Array.from({ length: 21 }, (_, i) => ({ ...JOB, id: `id-${i}`, title: `Tin ${i}`, status: "Open" }));
+    let closed = false;
+    mockApi({
+      "GET /api/jobs/mine": ({ query }) => {
+        const p = Number(query.get("page") ?? 1);
+        if (closed) return p === 1 ? { count: 20, next: null, previous: null, results: many.slice(0, 20) } : jsonResponse(404, { detail: "Trang không tồn tại." });
+        return { count: 21, next: null, previous: null, results: p === 1 ? many.slice(0, 20) : many.slice(20) };
+      },
+      "PATCH /api/jobs/id-20": () => {
+        closed = true;
+        return { ...many[20], status: "Closed" };
+      },
+    });
+    renderAt("/employer/jobs");
+    const user = userEvent.setup();
+
+    await screen.findByText("Tin 0");
+    await user.click(screen.getByRole("button", { name: "2" }));
+    await screen.findByText("Tin 20");
+    await user.click(screen.getByRole("button", { name: /Thao tác với tin Tin 20/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Đóng tin", hidden: true }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Đóng tin" }));
+
+    expect(await screen.findByText("Tin 0")).toBeInTheDocument();
+    expect(screen.queryByText("Không tải được dữ liệu")).not.toBeInTheDocument();
   });
 });
