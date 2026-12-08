@@ -45,7 +45,7 @@ resource "aws_iam_role_policy" "execution_secrets" {
 }
 
 # --- Task role: quyền của code trong container. Mỗi service một role, chỉ cấp đúng thứ nó dùng ---
-# Đợt 2 bổ sung: application (S3 CV/ảnh, SQS), ...
+# application: S3 (CV, ảnh); recommendation: DynamoDB; user/job: không quyền AWS. SQS bổ sung ở Đợt 3.
 
 resource "aws_iam_role" "task" {
   for_each = local.services
@@ -73,6 +73,37 @@ resource "aws_iam_role_policy" "recommendation_dynamodb" {
   name   = "events-table"
   role   = aws_iam_role.task["recommendation"].id
   policy = data.aws_iam_policy_document.recommendation_dynamodb.json
+}
+
+# Pre-signed URL được ký bằng credentials của task role, nên role phải có chính quyền mà URL cấp.
+# PutObject: upload CV/avatar/logo (pre-signed POST). GetObject: head_object khi nộp hồ sơ và pre-signed GET tải CV.
+# ListBucket: thiếu thì S3 trả 403 thay vì 404 khi key chưa có (xem _cv_exists trong routers/applications.py).
+data "aws_iam_policy_document" "application_s3" {
+  statement {
+    actions = ["s3:PutObject"]
+    resources = [
+      "${var.cv_bucket_arn}/cv/*",
+      "${var.media_bucket_arn}/avatars/*",
+      "${var.media_bucket_arn}/logos/*",
+    ]
+  }
+
+  statement {
+    actions   = ["s3:GetObject"]
+    resources = ["${var.cv_bucket_arn}/cv/*"]
+  }
+
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [var.cv_bucket_arn]
+    # Không thêm điều kiện s3:prefix: HeadObject không gửi kèm khóa này nên điều kiện sẽ không khớp, lại thành 403.
+  }
+}
+
+resource "aws_iam_role_policy" "application_s3" {
+  name   = "upload-buckets"
+  role   = aws_iam_role.task["application"].id
+  policy = data.aws_iam_policy_document.application_s3.json
 }
 
 # ECS Exec: SSM agent trong task mở kênh tới Session Manager. Chỉ tạo khi bật enable_execute_command.

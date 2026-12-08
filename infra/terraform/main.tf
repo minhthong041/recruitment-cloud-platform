@@ -126,6 +126,8 @@ module "compute" {
   events_table_arn       = module.database.dynamodb_table_arns.recommendation_events
   cv_bucket_name         = module.storage.bucket_names["cv"]
   media_bucket_name      = module.storage.bucket_names["media"]
+  cv_bucket_arn          = module.storage.bucket_arns["cv"]
+  media_bucket_arn       = module.storage.bucket_arns["media"]
   desired_count          = var.service_desired_count
   enable_execute_command = var.enable_ecs_exec
 }

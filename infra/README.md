@@ -192,7 +192,9 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
 `DJANGO_SECRET_KEY` do Terraform sinh ngẫu nhiên, lưu ở `recruitment/app/<service>/django-secret-key`; `INTERNAL_API_TOKEN`
 ở `recruitment/app/internal-api-token` (xem [Gọi nội bộ](#gọi-nội-bộ-giữa-các-service-ecs-service-connect)).
 Quyền: execution role `recruitment-ecs-execution` chỉ đọc các secret trên; mỗi service có task role riêng
-`recruitment-<tên>-task` (hiện chỉ recommendation có quyền trên bảng `recommendation-events`).
+`recruitment-<tên>-task`: application có `s3:PutObject` vào `cv/*` (bucket CV), `avatars/*`, `logos/*` (bucket ảnh),
+`s3:GetObject` trên `cv/*` và `s3:ListBucket` trên bucket CV (kiểm tra CV khi nộp, link tải CV); recommendation có quyền trên bảng
+`recommendation-events`; user, job không có quyền AWS. Pre-signed URL ký bằng task role nên thiếu quyền là S3 trả 403.
 
 URL của API (điền vào `VITE_API_BASE_URL` của frontend):
 

@@ -63,6 +63,16 @@ variable "media_bucket_name" {
   type        = string
 }
 
+variable "cv_bucket_arn" {
+  description = "ARN bucket CV, cấp quyền S3 cho task role của application-service"
+  type        = string
+}
+
+variable "media_bucket_arn" {
+  description = "ARN bucket ảnh, cấp quyền S3 cho task role của application-service"
+  type        = string
+}
+
 variable "desired_count" {
   description = "Số task mỗi service. Đặt 0 khi không làm việc để không tốn tiền Fargate (ALB vẫn tính phí)"
   type        = number
