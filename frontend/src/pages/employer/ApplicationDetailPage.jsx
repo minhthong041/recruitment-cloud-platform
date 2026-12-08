@@ -87,8 +87,9 @@ function StatusModal({ action, applicationId, onClose, onDone }) {
         setNoteError(error.fieldErrors.note);
       } else {
         notifications.show({ color: "red", message: error.message });
-        // 409: trạng thái đã bị đổi ở nơi khác → tải lại để hiện trạng thái mới.
-        onDone(null, error);
+        // 409: trạng thái đã bị đổi ở nơi khác → đóng hộp và tải lại để hiện trạng thái mới.
+        // Lỗi khác (mạng, 5xx) giữ hộp mở để không mất lời nhắn và bấm lại được.
+        if (error.status === 409) onDone(null);
       }
     } finally {
       setSaving(false);

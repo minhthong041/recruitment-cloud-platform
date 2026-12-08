@@ -237,6 +237,24 @@ describe("employer application detail", () => {
     expect(callsTo(fetch, "GET", `/api/applications/${APP_ID}`)).toHaveLength(2);
   });
 
+  it("keeps the dialog and note open on a server error", async () => {
+    const fetch = mockApi({
+      [`GET /api/applications/${APP_ID}`]: DETAIL,
+      [`GET /api/users/${CANDIDATE}/candidate-profile`]: PROFILE,
+      [`PATCH /api/applications/${APP_ID}/status`]: jsonResponse(500, { detail: "Lỗi máy chủ." }),
+    });
+    renderAt(`/employer/applications/${APP_ID}`);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mời phỏng vấn" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(/Lời nhắn cho ứng viên/), "Thứ 2, 9h");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Mời phỏng vấn" }));
+
+    expect(await screen.findByText("Lỗi máy chủ.")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).getByLabelText(/Lời nhắn cho ứng viên/)).toHaveValue("Thứ 2, 9h");
+    expect(callsTo(fetch, "GET", `/api/applications/${APP_ID}`)).toHaveLength(1);
+  });
+
   it("shows note field errors inside the dialog", async () => {
     mockApi({
       [`GET /api/applications/${APP_ID}`]: DETAIL,
