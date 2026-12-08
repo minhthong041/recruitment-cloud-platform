@@ -112,15 +112,22 @@ export default function JobsPage() {
                       {job.status !== "Closed" && (
                         <Menu position="bottom-end" withinPortal>
                           <Menu.Target>
-                            <ActionIcon variant="subtle" color="gray" aria-label={`Thao tác với tin ${job.title}`}>
+                            <ActionIcon
+                              variant="subtle"
+                              color="gray"
+                              disabled={busy}
+                              aria-label={`Thao tác với tin ${job.title}`}
+                            >
                               <IconDots size={16} />
                             </ActionIcon>
                           </Menu.Target>
                           <Menu.Dropdown>
                             {job.status === "Draft" && (
-                              <Menu.Item onClick={() => changeStatus(job, "Open", "Đã đăng tin.")}>Đăng tin</Menu.Item>
+                              <Menu.Item disabled={busy} onClick={() => changeStatus(job, "Open", "Đã đăng tin.")}>
+                                Đăng tin
+                              </Menu.Item>
                             )}
-                            <Menu.Item color="red" onClick={() => setClosing(job)}>
+                            <Menu.Item color="red" disabled={busy} onClick={() => setClosing(job)}>
                               Đóng tin
                             </Menu.Item>
                           </Menu.Dropdown>

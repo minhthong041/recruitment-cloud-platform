@@ -165,6 +165,26 @@ describe("Tin của tôi", () => {
     );
   });
 
+  it("locks the action menu while publishing so a double click sends one PATCH", async () => {
+    let finish;
+    const fetch = mockApi({
+      "GET /api/jobs/mine": page([JOB]),
+      [`PATCH /api/jobs/${JOB.id}`]: () => new Promise((resolve) => (finish = resolve)),
+    });
+    renderAt("/employer/jobs");
+    const user = userEvent.setup();
+
+    const actions = await screen.findByRole("button", { name: /Thao tác với tin Backend Developer/ });
+    await user.click(actions);
+    await user.click(await screen.findByRole("menuitem", { name: "Đăng tin", hidden: true }));
+
+    await waitFor(() => expect(actions).toBeDisabled());
+    expect(callsTo(fetch, "PATCH", `/api/jobs/${JOB.id}`)).toHaveLength(1);
+
+    finish(jsonResponse(200, { ...JOB, status: "Open" }));
+    await waitFor(() => expect(actions).toBeEnabled());
+  });
+
   it("shows empty state with a link to create a job", async () => {
     mockApi({ "GET /api/jobs/mine": page([]) });
     renderAt("/employer/jobs");
