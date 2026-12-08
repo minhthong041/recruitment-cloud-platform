@@ -46,7 +46,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 ### B. Tầng Compute (Xử Lý Logic)
 * **Amazon ECR (Elastic Container Registry):** Lưu trữ Docker Images của 4 microservices (User, Job, Application, Recommendation).
 * **Amazon ECS với AWS Fargate:** Chạy các container Django và FastAPI mà không cần quản lý máy chủ, có ECS Service Auto Scaling (target tracking theo CPU).
-* **ECS Service Connect (Cloud Map):** Cho các service gọi nhau nội bộ (ví dụ Application Service kiểm tra tin tuyển dụng ở Job Service).
+* **ECS Service Connect (Cloud Map):** Cho các service gọi nhau nội bộ bằng tên cố định `http://<tên>-service:8000` (namespace HTTP `recruitment`, không cần Route 53), không đi qua ALB hay API Gateway; ví dụ Application Service kiểm tra tin tuyển dụng ở Job Service. Địa chỉ nằm trong biến `JOB_SERVICE_URL`, `USER_SERVICE_URL` của task definition.
 * **AWS Lambda:** Thực thi Notification Service và 3 Cognito trigger (Pre Sign-up, Post-Confirmation, Pre Token Generation; không ghi database nên không cần vào VPC), chỉ tính tiền theo thời gian chạy thực tế.
 
 ### C. Tầng Lưu Trữ (Storage & Databases)
@@ -66,7 +66,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
   * `x-user-email` ← claim `email`: chỉ để log; email lưu vào dữ liệu luôn lấy từ User Service.
   * Service đọc danh tính từ các header này, không tự giải mã JWT. Riêng Notification Service (Lambda được API Gateway gọi trực tiếp) đọc `requestContext.authorizer.jwt.claims`.
 * **Route công khai và route cần đăng nhập:** mặc định mọi route cần ID token (gửi access token sẽ bị 401 vì không có `aud`). Route công khai là các API có `security: []` trong `docs/openapi`, liệt kê ở `infra/terraform/modules/api/routes.json`; CI kiểm hai nơi khớp nhau.
-* **API nội bộ:** `/api/users/internal/*` bắt buộc header `X-Internal-Token`; từ Internet đi vào bị ALB trả 404, chỉ gọi được qua Service Connect.
+* **API nội bộ:** `/api/users/internal/*` bắt buộc header `X-Internal-Token`; từ Internet đi vào bị ALB trả 404, chỉ gọi được qua Service Connect. Token do Terraform sinh, lưu ở secret `recruitment/app/internal-api-token`; ECS điền vào biến `INTERNAL_API_TOKEN` của User, Application và Recommendation Service.
 * **AWS Secrets Manager / SSM Parameter Store:** Lưu thông tin bí mật (mật khẩu DB, token nội bộ), không commit vào mã nguồn.
 * **IAM:** Mỗi service có Task Role / Execution Role riêng với quyền tối thiểu.
 

@@ -57,3 +57,13 @@ output "log_group_arns" {
   description = "ARN log group của từng service"
   value       = { for k, g in aws_cloudwatch_log_group.service : "${k}-service" => g.arn }
 }
+
+output "internal_api_token_secret_name" {
+  description = "Tên secret INTERNAL_API_TOKEN (đọc giá trị bằng aws secretsmanager get-secret-value khi cần thử API nội bộ)"
+  value       = aws_secretsmanager_secret.internal_api_token.name
+}
+
+output "service_connect_namespace" {
+  description = "Namespace Cloud Map của ECS Service Connect"
+  value       = aws_service_discovery_http_namespace.main.name
+}

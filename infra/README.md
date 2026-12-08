@@ -71,7 +71,7 @@ terraform destroy
 |---|---|---|
 | `recruitment-vpc-link` | Không | ALB:80 |
 | `recruitment-alb` | 80 từ VPC Link | ECS:8000 |
-| `recruitment-ecs` | 8000 từ ALB | RDS:5432, HTTPS 443 ra Internet (gọi API của AWS) |
+| `recruitment-ecs` | 8000 từ ALB và từ chính SG này (Service Connect) | 8000 tới chính SG này, RDS:5432, HTTPS 443 ra Internet (gọi API của AWS) |
 | `recruitment-rds` | 5432 từ ECS | Không |
 
 Đánh đổi: Fargate nằm ở subnet public nên mỗi task có public IP và chỉ được bảo vệ bằng Security Group; đổi lại không tốn tiền NAT Gateway.
@@ -184,14 +184,17 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
 
 | Service | Đường dẫn | Biến môi trường | Từ Secrets Manager |
 |---|---|---|---|
-| user-service | `/api/users` | `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS=*`, `DB_PORT` | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DJANGO_SECRET_KEY` |
-| job-service | `/api/jobs` | như user-service | như user-service |
-| application-service | `/api/applications` | `AWS_REGION` | `DATABASE_URL` (key `url`) |
-| recommendation-service | `/api/recommendations` | `AWS_REGION`, `EVENTS_TABLE_NAME` | Không |
+| user-service | `/api/users` | `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS=*`, `DB_PORT`, `JOB_SERVICE_URL` | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DJANGO_SECRET_KEY`, `INTERNAL_API_TOKEN` |
+| job-service | `/api/jobs` | như user-service, nhưng `USER_SERVICE_URL` thay cho `JOB_SERVICE_URL` | như user-service, trừ `INTERNAL_API_TOKEN` |
+| application-service | `/api/applications` | `AWS_REGION`, `JOB_SERVICE_URL`, `USER_SERVICE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME` | `DATABASE_URL` (key `url`), `INTERNAL_API_TOKEN` |
+| recommendation-service | `/api/recommendations` | `AWS_REGION`, `EVENTS_TABLE_NAME`, `JOB_SERVICE_URL`, `USER_SERVICE_URL` | `INTERNAL_API_TOKEN` |
 
-`DJANGO_SECRET_KEY` do Terraform sinh ngẫu nhiên, lưu ở `recruitment/app/<service>/django-secret-key`.
+`DJANGO_SECRET_KEY` do Terraform sinh ngẫu nhiên, lưu ở `recruitment/app/<service>/django-secret-key`; `INTERNAL_API_TOKEN`
+ở `recruitment/app/internal-api-token` (xem [Gọi nội bộ](#gọi-nội-bộ-giữa-các-service-ecs-service-connect)).
 Quyền: execution role `recruitment-ecs-execution` chỉ đọc các secret trên; mỗi service có task role riêng
-`recruitment-<tên>-task` (hiện chỉ recommendation có quyền trên bảng `recommendation-events`).
+`recruitment-<tên>-task`: application có `s3:PutObject` vào `cv/*` (bucket CV), `avatars/*`, `logos/*` (bucket ảnh),
+`s3:GetObject` trên `cv/*` và `s3:ListBucket` trên bucket CV (kiểm tra CV khi nộp, link tải CV); recommendation có quyền trên bảng
+`recommendation-events`; user, job không có quyền AWS. Pre-signed URL ký bằng task role nên thiếu quyền là S3 trả 403.
 
 URL của API (điền vào `VITE_API_BASE_URL` của frontend):
 
@@ -235,7 +238,56 @@ aws logs tail /ecs/recruitment/user-service --since 15m
 aws logs tail /aws/apigateway/recruitment-api --since 15m   # integrationError cho biết lỗi ở VPC Link hay ALB
 ```
 
-Đợt 2 bổ sung: Cognito JWT Authorizer trên route, ghi claims vào header, chặn `/api/users/internal`, ECS Service Connect.
+### Gọi nội bộ giữa các service (ECS Service Connect)
+
+- Namespace Cloud Map loại HTTP `recruitment` (không tạo hosted zone Route 53). Mỗi service đăng ký tên Cloud Map `<tên>`
+  (`user`, `job`, ...) và tên gọi `<tên>-service:8000`, trỏ tới port mapping `http` của container.
+- Service gọi nhau bằng `http://<tên>-service:8000`: request đi qua proxy Envoy do ECS chèn vào task, **không** qua ALB
+  hay API Gateway, nên không có header `x-user-*`. Log của proxy nằm trong log group của service, prefix `service-connect`.
+- Chỉ task thuộc service bật Service Connect mới phân giải được các tên này; task db-init và task migrate thì không.
+- SG `recruitment-ecs` mở cổng 8000 giữa các task trong cùng SG.
+
+| Biến | Giá trị trên AWS | Service |
+|---|---|---|
+| `JOB_SERVICE_URL` | `http://job-service:8000` | user, application, recommendation |
+| `USER_SERVICE_URL` | `http://user-service:8000` | job, application, recommendation |
+| `INTERNAL_API_TOKEN` | secret `recruitment/app/internal-api-token` (Terraform sinh, 48 ký tự) | user kiểm tra; application, recommendation gửi header `X-Internal-Token` |
+
+Kiểm tra service đã đăng ký (mỗi service 1 instance khi chạy 1 task; `list-services` của namespace HTTP luôn hiện số instance rỗng):
+
+```powershell
+foreach ($s in "user","job","application","recommendation") { "$s : " + (aws servicediscovery discover-instances --namespace-name recruitment --service-name $s --query "length(Instances)") }
+```
+
+Đổi token (task chỉ đọc secret lúc khởi động, nên phải khởi động lại cả 3 service; trong lúc rollout có thể bị 403):
+
+```powershell
+terraform apply "-replace=module.compute.random_password.internal_api_token"
+foreach ($s in "user-service","application-service","recommendation-service") { aws ecs update-service --cluster recruitment-cluster --service $s --force-new-deployment --query "service.serviceName" }
+```
+
+### Mở shell trong container (ECS Exec)
+
+Dùng để kiểm tra gọi nội bộ hoặc gỡ lỗi trên AWS. Mặc định **tắt**; chỉ bật khi cần rồi tắt ngay sau đó.
+
+1. Cài Session Manager plugin (một lần), mở cửa sổ PowerShell mới rồi kiểm tra bằng `session-manager-plugin --version`:
+   ```powershell
+   winget install --id Amazon.SessionManagerPlugin -e
+   ```
+2. Bật: `terraform apply "-var=enable_ecs_exec=true"`. Lệnh này bật `enable_execute_command` và thêm quyền `ssmmessages:*`
+   (policy `ecs-exec`) vào task role. Task đang chạy phải khởi động lại mới nhận:
+   ```powershell
+   aws ecs update-service --cluster recruitment-cluster --service application-service --force-new-deployment --query "service.serviceName"
+   aws ecs wait services-stable --cluster recruitment-cluster --services application-service
+   ```
+3. Mở shell:
+   ```powershell
+   $t = aws ecs list-tasks --cluster recruitment-cluster --service-name application-service --query "taskArns[0]" --output text
+   aws ecs execute-command --cluster recruitment-cluster --task $t --container app --interactive --command "sh"
+   ```
+   Ví dụ, trong shell của application-service:
+   `python -c "import httpx; print(httpx.get('http://job-service:8000/api/jobs/health').text)"`.
+4. Tắt: `terraform apply` (không kèm `-var=enable_ecs_exec=true`). Quyền bị gỡ ngay nên không mở shell được nữa.
 
 ### Web frontend (CloudFront)
 
@@ -319,6 +371,7 @@ Xem danh sách module dự kiến ở đầu file `terraform/main.tf`.
 ## Lưu ý chi phí
 
 - RDS chạy **Single-AZ** cỡ nhỏ khi phát triển; chỉ bật Multi-AZ khi demo. Ước tính khoảng 15 USD/tháng, cộng 4 secret khoảng 1,6 USD/tháng.
+  Secret token nội bộ thêm khoảng 0,4 USD/tháng. Service Connect không tính phí riêng; proxy Envoy dùng chung CPU/RAM của task.
 - Stop RDS khi nghỉ vài ngày: AWS tự bật lại sau 7 ngày, nên nghỉ lâu hơn thì `terraform destroy`.
 - NAT Gateway tính phí theo giờ: môi trường dev đặt Fargate ở public subnet (Security Group chỉ nhận traffic từ ALB).
 - Phần chạy service (nếu bật cả tháng): ALB khoảng 20 USD, 4 task Fargate Spot khoảng 14 USD, 4 public IPv4 khoảng 15 USD,

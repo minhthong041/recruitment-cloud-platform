@@ -130,4 +130,23 @@ resource "aws_vpc_security_group_egress_rule" "ecs_https" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-# Đợt 2 (Service Connect): thêm rule ECS → ECS ở cổng service_port.
+# --- ECS → ECS (Service Connect) ---
+# Proxy Service Connect của task gọi tới proxy của task đích ở cổng container.
+
+resource "aws_vpc_security_group_egress_rule" "ecs_to_ecs" {
+  security_group_id            = aws_security_group.ecs.id
+  description                  = "To other ECS services (Service Connect)"
+  ip_protocol                  = "tcp"
+  from_port                    = local.service_port
+  to_port                      = local.service_port
+  referenced_security_group_id = aws_security_group.ecs.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "ecs_from_ecs" {
+  security_group_id            = aws_security_group.ecs.id
+  description                  = "From other ECS services (Service Connect)"
+  ip_protocol                  = "tcp"
+  from_port                    = local.service_port
+  to_port                      = local.service_port
+  referenced_security_group_id = aws_security_group.ecs.id
+}

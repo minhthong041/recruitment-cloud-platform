@@ -22,3 +22,10 @@ resource "aws_ecs_cluster_capacity_providers" "main" {
     weight            = 1
   }
 }
+
+# Namespace Cloud Map loại HTTP (không tạo Route 53 hosted zone) cho ECS Service Connect.
+# Service gọi nhau bằng tên "<khóa>-service":8000; ECS tự cấu hình proxy trong mỗi task.
+resource "aws_service_discovery_http_namespace" "main" {
+  name        = var.project_name
+  description = "ECS Service Connect namespace"
+}
