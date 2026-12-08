@@ -2,11 +2,29 @@ import { MantineProvider } from "@mantine/core";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGet } from "../api/client.js";
 import { AuthProvider, MOCK_SUBS, useAuth } from "./AuthProvider.jsx";
 import { isMockMode } from "./mode.js";
 import { RequireRole } from "./RequireRole.jsx";
+import * as cognito from "./cognito.js";
+import { callsTo, mockApi } from "../test/fetchMock.js";
+
+// Amplify không chạy trong test: giả lập lớp bọc, giữ nguyên cognitoErrorMessage thật.
+vi.mock("./cognito.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    configureCognito: vi.fn(() => true),
+    currentClaims: vi.fn(async () => null),
+    getIdToken: vi.fn(async () => null),
+    login: vi.fn(),
+    logout: vi.fn(async () => {}),
+    register: vi.fn(),
+    confirmRegistration: vi.fn(),
+    resendCode: vi.fn(),
+  };
+});
 
 let auth;
 function Probe() {
@@ -214,5 +232,125 @@ describe("RequireRole", () => {
     );
     renderApp("/candidate/profile");
     expect(screen.getByText("Hồ sơ ứng viên")).toBeInTheDocument();
+  });
+});
+
+describe("Cognito mode", () => {
+  const CANDIDATE = { sub: "c-sub", email: "c@example.com", "cognito:groups": ["candidate"] };
+  const named = (name) => Object.assign(new Error(name), { name });
+
+  beforeEach(() => {
+    vi.stubEnv("VITE_AUTH_MODE", "cognito");
+    vi.mocked(cognito.configureCognito).mockReturnValue(true);
+    vi.mocked(cognito.currentClaims).mockResolvedValue(null);
+    vi.mocked(cognito.getIdToken).mockResolvedValue(null);
+    vi.mocked(cognito.logout).mockResolvedValue(undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  it("restores session on reload without redirecting", async () => {
+    let resolve;
+    vi.mocked(cognito.currentClaims).mockReturnValue(new Promise((r) => (resolve = r)));
+    renderApp("/candidate/profile");
+    expect(screen.queryByText("Trang đăng nhập")).toBeNull();
+    await act(async () => resolve(CANDIDATE));
+    expect(await screen.findByText("Hồ sơ ứng viên")).toBeInTheDocument();
+    expect(screen.queryByText("Trang đăng nhập")).toBeNull();
+  });
+
+  it("guest sends no Authorization", async () => {
+    renderApp();
+    await waitFor(() => expect(auth.initializing).toBe(false));
+    const fetch = mockApi({ "GET /api/jobs": { results: [] } });
+    await apiGet("/api/jobs");
+    expect(callsTo(fetch, "GET", "/api/jobs")[0].headers.has("Authorization")).toBe(false);
+    expect(cognito.getIdToken).not.toHaveBeenCalled();
+  });
+
+  it("signed-in requests carry the ID token and no x-user headers", async () => {
+    vi.mocked(cognito.currentClaims).mockResolvedValue(CANDIDATE);
+    vi.mocked(cognito.getIdToken).mockResolvedValue("id.jwt");
+    renderApp();
+    await waitFor(() => expect(auth.isAuthenticated).toBe(true));
+    const fetch = mockApi({ "GET /api/x": {} });
+    await apiGet("/api/x");
+    const { headers } = callsTo(fetch, "GET", "/api/x")[0];
+    expect(headers.get("Authorization")).toBe("Bearer id.jwt");
+    expect(headers.has("x-user-sub")).toBe(false);
+    expect(headers.has("x-user-groups")).toBe(false);
+  });
+
+  it("token refresh failure expires the session once", async () => {
+    vi.mocked(cognito.currentClaims).mockResolvedValue(CANDIDATE);
+    vi.mocked(cognito.getIdToken).mockRejectedValue(new Error("refresh failed"));
+    renderApp();
+    await waitFor(() => expect(auth.isAuthenticated).toBe(true));
+    const fetch = mockApi({});
+    await act(async () => {
+      await Promise.all([apiGet("/api/a").catch(() => {}), apiGet("/api/b").catch(() => {})]);
+    });
+    expect(auth.isAuthenticated).toBe(false);
+    expect(auth.sessionExpired).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(cognito.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("signIn without group logs out with an error", async () => {
+    renderApp();
+    await waitFor(() => expect(auth.initializing).toBe(false));
+    vi.mocked(cognito.login).mockResolvedValue("signedIn");
+    vi.mocked(cognito.currentClaims).mockResolvedValue({ sub: "s", email: "s@example.com" });
+    await act(async () => {
+      await expect(auth.signIn("s@example.com", "Abcdefg1")).rejects.toThrow(
+        "Tài khoản chưa được gán vai trò, vui lòng thử lại sau hoặc liên hệ quản trị.",
+      );
+    });
+    expect(cognito.logout).toHaveBeenCalled();
+    expect(auth.isAuthenticated).toBe(false);
+  });
+
+  it("signIn sets the user and calls /api/users/me", async () => {
+    renderApp();
+    await waitFor(() => expect(auth.initializing).toBe(false));
+    vi.mocked(cognito.login).mockResolvedValue("signedIn");
+    vi.mocked(cognito.currentClaims).mockResolvedValue(CANDIDATE);
+    vi.mocked(cognito.getIdToken).mockResolvedValue("id.jwt");
+    const fetch = mockApi({ "GET /api/users/me": { id: "c-sub", role: "candidate" } });
+    await act(async () => {
+      await expect(auth.signIn("c@example.com", "Abcdefg1")).resolves.toBe("signedIn");
+    });
+    expect(auth.role).toBe("candidate");
+    await waitFor(() => expect(callsTo(fetch, "GET", "/api/users/me")).toHaveLength(1));
+  });
+
+  it("signIn returns confirmSignUp without signing in", async () => {
+    renderApp();
+    await waitFor(() => expect(auth.initializing).toBe(false));
+    vi.mocked(cognito.login).mockResolvedValue("confirmSignUp");
+    await act(async () => {
+      await expect(auth.signIn("c@example.com", "Abcdefg1")).resolves.toBe("confirmSignUp");
+    });
+    expect(auth.isAuthenticated).toBe(false);
+  });
+
+  it("signIn maps Cognito errors", async () => {
+    renderApp();
+    await waitFor(() => expect(auth.initializing).toBe(false));
+    vi.mocked(cognito.login).mockRejectedValue(named("NotAuthorizedException"));
+    await act(async () => {
+      await expect(auth.signIn("c@example.com", "x")).rejects.toThrow("Email hoặc mật khẩu không đúng.");
+    });
+  });
+
+  it("logout signs out of Cognito", async () => {
+    vi.mocked(cognito.currentClaims).mockResolvedValue(CANDIDATE);
+    renderApp();
+    await waitFor(() => expect(auth.isAuthenticated).toBe(true));
+    act(() => auth.logout());
+    expect(cognito.logout).toHaveBeenCalled();
+    expect(auth.isAuthenticated).toBe(false);
   });
 });
