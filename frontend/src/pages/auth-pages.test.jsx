@@ -171,6 +171,30 @@ describe("Đăng ký (Cognito)", () => {
     expect(await screen.findByText("Đã gửi lại mã.")).toBeInTheDocument();
   });
 
+  it("code step from login explains the code may have expired", async () => {
+    renderAt("/register", { confirmEmail: "new@example.com" });
+    expect(await screen.findByText(/chưa xác nhận email/)).toBeInTheDocument();
+    expect(screen.getByText(/bấm Gửi lại mã nếu mã đã hết hạn/)).toBeInTheDocument();
+    expect(cognito.resendCode).not.toHaveBeenCalled();
+  });
+
+  it("code step can go back to use another email", async () => {
+    const user = userEvent.setup();
+    renderAt("/register", { confirmEmail: "new@example.com" });
+    await user.click(await screen.findByRole("button", { name: "Dùng email khác" }));
+    expect(await screen.findByRole("button", { name: "Đăng ký" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Mã xác nhận" })).toBeNull();
+  });
+
+  it("login link keeps the return path", async () => {
+    const user = userEvent.setup();
+    const from = { pathname: "/jobs/abc", search: "", hash: "" };
+    const router = renderAt("/register", { from });
+    await user.click(await screen.findByRole("link", { name: "Đã có tài khoản? Đăng nhập" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    expect(router.state.location.state).toMatchObject({ from });
+  });
+
   it("wrong code shows the message", async () => {
     const user = userEvent.setup();
     vi.mocked(cognito.confirmRegistration).mockRejectedValue(named("CodeMismatchException"));

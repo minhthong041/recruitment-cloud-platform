@@ -87,7 +87,10 @@ export function AuthProvider({ children }) {
     cognito
       .currentClaims()
       .then((claims) => {
-        if (active && claims?.["cognito:groups"]?.length) applyUser(claims);
+        if (!active || !claims) return;
+        if (claims["cognito:groups"]?.length) applyUser(claims);
+        // Phiên Amplify không có vai trò: đăng xuất hẳn, không giữ token mồ côi trong localStorage.
+        else cognito.logout().catch(() => {});
       })
       .finally(() => {
         if (active) setInitializing(false);

@@ -61,6 +61,12 @@ describe("confirmRegistration", () => {
     await expect(cognito.confirmRegistration("a@example.com", "123456")).resolves.toEqual({ signedIn: false });
   });
 
+  it("reports not signed in when auto sign-in stops at another step", async () => {
+    amplifyAuth.confirmSignUp.mockResolvedValue({ nextStep: { signUpStep: "COMPLETE_AUTO_SIGN_IN" } });
+    amplifyAuth.autoSignIn.mockResolvedValue({ nextStep: { signInStep: "CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED" } });
+    await expect(cognito.confirmRegistration("a@example.com", "123456")).resolves.toEqual({ signedIn: false });
+  });
+
   it("reports not signed in when the flow is DONE without auto sign-in", async () => {
     amplifyAuth.confirmSignUp.mockResolvedValue({ nextStep: { signUpStep: "DONE" } });
     await expect(cognito.confirmRegistration("a@example.com", "123456")).resolves.toEqual({ signedIn: false });
@@ -103,9 +109,13 @@ describe("login", () => {
     await expect(cognito.login("b@example.com", "sai")).rejects.toMatchObject({ name: "NotAuthorizedException" });
   });
 
-  it("rejects unsupported steps", async () => {
-    amplifyAuth.signIn.mockResolvedValue({ isSignedIn: false, nextStep: { signInStep: "CONTINUE_SIGN_IN_WITH_TOTP_SETUP" } });
-    await expect(cognito.login("a@example.com", "Abcdefg1")).rejects.toThrow();
+  it("rejects unsupported steps with a specific error", async () => {
+    amplifyAuth.signIn.mockResolvedValue({ isSignedIn: false, nextStep: { signInStep: "RESET_PASSWORD" } });
+    const error = await cognito.login("a@example.com", "Abcdefg1").catch((e) => e);
+    expect(error.name).toBe("UnsupportedSignInStep");
+    expect(cognito.cognitoErrorMessage(error)).toBe(
+      "Tài khoản cần xử lý thêm (ví dụ đặt lại mật khẩu) trước khi đăng nhập, vui lòng liên hệ quản trị.",
+    );
   });
 });
 
@@ -152,6 +162,9 @@ describe("cognitoErrorMessage", () => {
     ["NotAuthorizedException", "Email hoặc mật khẩu không đúng."],
     ["UserNotFoundException", "Email hoặc mật khẩu không đúng."],
     ["NetworkError", "Không kết nối được tới máy chủ đăng nhập, vui lòng thử lại."],
+    ["UserLambdaValidationException", "Đăng ký bị từ chối, vui lòng chọn vai trò Ứng viên hoặc Nhà tuyển dụng rồi thử lại."],
+    ["InvalidParameterException", "Thông tin không hợp lệ, hoặc tài khoản đã được xác nhận (hãy đăng nhập)."],
+    ["PasswordResetRequiredException", "Tài khoản cần đặt lại mật khẩu, vui lòng liên hệ quản trị."],
     ["SomethingElse", "Có lỗi xảy ra, vui lòng thử lại."],
   ])("%s", (name, message) => {
     expect(cognito.cognitoErrorMessage(named(name))).toBe(message);

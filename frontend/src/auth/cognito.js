@@ -36,8 +36,8 @@ export async function confirmRegistration(email, code) {
   const { nextStep } = await confirmSignUp({ username: email, confirmationCode: code });
   if (nextStep?.signUpStep !== "COMPLETE_AUTO_SIGN_IN") return { signedIn: false };
   try {
-    await autoSignIn();
-    return { signedIn: true };
+    const result = await autoSignIn();
+    return { signedIn: result?.nextStep?.signInStep === "DONE" };
   } catch {
     return { signedIn: false };
   }
@@ -62,7 +62,8 @@ export async function login(email, password) {
   const step = result?.nextStep?.signInStep;
   if (step === "DONE") return "signedIn";
   if (step === "CONFIRM_SIGN_UP") return "confirmSignUp";
-  throw new Error(`Bước đăng nhập chưa hỗ trợ: ${step}`);
+  // Ví dụ RESET_PASSWORD, CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED (tài khoản do admin tạo): web chưa hỗ trợ.
+  throw Object.assign(new Error(`Bước đăng nhập chưa hỗ trợ: ${step}`), { name: "UnsupportedSignInStep" });
 }
 
 export async function logout() {
@@ -99,6 +100,12 @@ const MESSAGES = {
   NotAuthorizedException: "Email hoặc mật khẩu không đúng.",
   UserNotFoundException: "Email hoặc mật khẩu không đúng.",
   NetworkError: "Không kết nối được tới máy chủ đăng nhập, vui lòng thử lại.",
+  // Lambda Pre Sign-up từ chối khi custom:role không phải candidate/employer.
+  UserLambdaValidationException: "Đăng ký bị từ chối, vui lòng chọn vai trò Ứng viên hoặc Nhà tuyển dụng rồi thử lại.",
+  // Gặp khi gửi lại mã cho tài khoản đã xác nhận, hoặc tham số sai định dạng.
+  InvalidParameterException: "Thông tin không hợp lệ, hoặc tài khoản đã được xác nhận (hãy đăng nhập).",
+  PasswordResetRequiredException: "Tài khoản cần đặt lại mật khẩu, vui lòng liên hệ quản trị.",
+  UnsupportedSignInStep: "Tài khoản cần xử lý thêm (ví dụ đặt lại mật khẩu) trước khi đăng nhập, vui lòng liên hệ quản trị.",
 };
 
 /** Lỗi Cognito/Amplify → câu tiếng Việt cho người dùng. */

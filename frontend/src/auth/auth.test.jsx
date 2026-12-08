@@ -261,6 +261,14 @@ describe("Cognito mode", () => {
     expect(screen.queryByText("Trang đăng nhập")).toBeNull();
   });
 
+  it("restored session without a role is signed out", async () => {
+    vi.mocked(cognito.currentClaims).mockResolvedValue({ sub: "s", email: "s@example.com" });
+    renderApp();
+    await waitFor(() => expect(auth.initializing).toBe(false));
+    expect(auth.isAuthenticated).toBe(false);
+    expect(cognito.logout).toHaveBeenCalledTimes(1);
+  });
+
   it("guest sends no Authorization", async () => {
     renderApp();
     await waitFor(() => expect(auth.initializing).toBe(false));

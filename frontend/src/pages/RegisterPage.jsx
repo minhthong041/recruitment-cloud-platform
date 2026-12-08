@@ -27,6 +27,7 @@ function ErrorAlert({ message }) {
 
 function SignUpForm({ onRegistered }) {
   const { signUp } = useAuth();
+  const location = useLocation();
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const form = useForm({
@@ -82,7 +83,7 @@ function SignUpForm({ onRegistered }) {
           Đăng ký
         </Button>
         <Text size="sm" ta="center">
-          <Anchor component={Link} to="/login">
+          <Anchor component={Link} to="/login" state={{ from: location.state?.from }}>
             Đã có tài khoản? Đăng nhập
           </Anchor>
         </Text>
@@ -91,7 +92,7 @@ function SignUpForm({ onRegistered }) {
   );
 }
 
-function ConfirmForm({ email }) {
+function ConfirmForm({ email, fromLogin, onBack }) {
   const { confirmSignUp, resendCode } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -136,9 +137,16 @@ function ConfirmForm({ email }) {
   return (
     <form onSubmit={form.onSubmit(handleSubmit)} noValidate>
       <Stack>
-        <Text size="sm">
-          Đã gửi mã xác nhận tới <b>{email}</b>. Kiểm tra hộp thư (cả mục Spam) và nhập mã để hoàn tất đăng ký.
-        </Text>
+        {fromLogin ? (
+          <Text size="sm">
+            Tài khoản <b>{email}</b> chưa xác nhận email. Nhập mã đã gửi tới hộp thư (cả mục Spam), hoặc bấm Gửi lại mã
+            nếu mã đã hết hạn.
+          </Text>
+        ) : (
+          <Text size="sm">
+            Đã gửi mã xác nhận tới <b>{email}</b>. Kiểm tra hộp thư (cả mục Spam) và nhập mã để hoàn tất đăng ký.
+          </Text>
+        )}
         <ErrorAlert message={error} />
         <TextInput
           label="Mã xác nhận"
@@ -156,6 +164,9 @@ function ConfirmForm({ email }) {
             Xác nhận
           </Button>
         </Group>
+        <Button variant="subtle" size="compact-sm" onClick={onBack}>
+          Dùng email khác
+        </Button>
       </Stack>
     </form>
   );
@@ -165,7 +176,9 @@ export default function RegisterPage() {
   const { isMock, cognitoReady, isAuthenticated, role } = useAuth();
   const location = useLocation();
   // Mở từ LoginPage khi tài khoản chưa xác nhận: vào thẳng bước nhập mã.
-  const [confirmEmail, setConfirmEmail] = useState(location.state?.confirmEmail ?? null);
+  const [confirm, setConfirm] = useState(() =>
+    location.state?.confirmEmail ? { email: location.state.confirmEmail, fromLogin: true } : null,
+  );
 
   if (isAuthenticated) {
     return <Navigate to={targetAfterLogin(location.state?.from, role)} replace />;
@@ -188,16 +201,16 @@ export default function RegisterPage() {
         {COGNITO_NOT_CONFIGURED}
       </Alert>
     );
-  } else if (confirmEmail) {
-    content = <ConfirmForm email={confirmEmail} />;
+  } else if (confirm) {
+    content = <ConfirmForm email={confirm.email} fromLogin={confirm.fromLogin} onBack={() => setConfirm(null)} />;
   } else {
-    content = <SignUpForm onRegistered={setConfirmEmail} />;
+    content = <SignUpForm onRegistered={(email) => setConfirm({ email, fromLogin: false })} />;
   }
 
   return (
     <>
       <PageHeader
-        title={confirmEmail ? "Xác nhận email" : "Đăng ký"}
+        title={confirm ? "Xác nhận email" : "Đăng ký"}
         description="Tạo tài khoản ứng viên hoặc nhà tuyển dụng bằng email."
       />
       <Card withBorder padding="xl" maw={480}>
