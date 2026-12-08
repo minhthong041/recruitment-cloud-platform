@@ -1,8 +1,21 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
+import { setIdentityHeadersProvider, setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
 import { isMockMode, ROLE_LABELS } from "./mode.js";
 
 const STORAGE_KEY = "rcp.mockUser";
+
+// sub cố định cho mỗi vai trò thử: service cần UUID, và dữ liệu tạo khi thử local còn giữ qua các lần đăng nhập.
+export const MOCK_SUBS = {
+  candidate: "00000000-0000-4000-8000-000000000001",
+  employer: "00000000-0000-4000-8000-000000000002",
+};
+
+/** Header danh tính thay cho API Gateway khi chạy local ở chế độ giả lập (xem setIdentityHeadersProvider). */
+export function mockIdentityHeaders(user) {
+  const role = user?.["cognito:groups"]?.[0];
+  if (!MOCK_SUBS[role]) return null;
+  return { "x-user-sub": MOCK_SUBS[role], "x-user-email": user.email, "x-user-groups": role };
+}
 
 const AuthContext = createContext(null);
 
@@ -39,7 +52,7 @@ export function AuthProvider({ children }) {
     (role) => {
       if (!isMock) return;
       const mockUser = {
-        sub: `mock-${role}`,
+        sub: MOCK_SUBS[role] ?? `mock-${role}`,
         email: `${role}@example.com`,
         name: `${ROLE_LABELS[role] ?? role} (thử)`,
         "cognito:groups": [role],
@@ -60,6 +73,7 @@ export function AuthProvider({ children }) {
   useLayoutEffect(() => {
     // TODO (Đợt 2): trả ID token của Cognito. Chế độ giả lập không có token thật.
     setTokenProvider(() => null);
+    setIdentityHeadersProvider(isMock ? () => mockIdentityHeaders(userRef.current) : null);
     setUnauthorizedHandler(() => {
       // Khách gọi nhầm API cần đăng nhập: không có phiên nào để báo hết hạn, trang tự xử lý lỗi.
       if (!userRef.current) return;
@@ -68,9 +82,10 @@ export function AuthProvider({ children }) {
     });
     return () => {
       setTokenProvider(null);
+      setIdentityHeadersProvider(null);
       setUnauthorizedHandler(null);
     };
-  }, [logout]);
+  }, [isMock, logout]);
 
   const value = useMemo(() => {
     const role = user?.["cognito:groups"]?.[0] ?? null;

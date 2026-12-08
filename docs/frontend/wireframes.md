@@ -12,7 +12,7 @@ Chi tiết từng trường lấy theo `docs/openapi`. Tên component trong khun
 | `/companies/:id` | Hồ sơ công ty | Công khai | A – Thủy |
 | `/login`, `/register` | Đăng nhập, đăng ký (chọn vai trò) | Khách | C – Thông |
 | `/notifications` | Thông báo | Đã đăng nhập | B – Lưu |
-| `/candidate/profile` | Hồ sơ ứng viên: thông tin, kỹ năng, kinh nghiệm, địa chỉ, CV | `candidate` | A – Thủy |
+| `/candidate/profile` | Hồ sơ ứng viên: thông tin, kỹ năng, kinh nghiệm, địa chỉ | `candidate` | B – Lưu (việc 25) |
 | `/candidate/applications` | Hồ sơ đã nộp | `candidate` | B – Lưu |
 | `/candidate/recommendations` | Việc làm gợi ý | `candidate` | B – Lưu |
 | `/employer/company` | Hồ sơ công ty của tôi | `employer` | A – Thủy |
@@ -81,21 +81,25 @@ Công ty ABC (link /companies/:employer_id) · Hà Nội · Hạn nộp 31/12
 └──────────────────────────────────────┘ └─────────────────────────┘
 ```
 
-- [Nộp hồ sơ] (B): chỉ ứng viên; khách bấm thì về `/login` rồi quay lại. Mở `Modal`: chọn CV (upload qua `POST /api/applications/uploads`), thư giới thiệu, gửi `POST /api/applications`.
+- [Nộp hồ sơ] (B, component `ApplyButton`): chỉ ứng viên; khách bấm thì về `/login` rồi quay lại; nhà tuyển dụng không thấy nút. Đã nộp (`GET /api/applications/mine?job_id=`) thì hiện [Đã nộp hồ sơ]. Mở `Modal`: chọn CV (upload qua `POST /api/applications/uploads`), thư giới thiệu, ô đồng ý chia sẻ email với nhà tuyển dụng, gửi `POST /api/applications`.
 - Ứng viên mở trang: ghi sự kiện `VIEW`.
 
 ## Hồ sơ ứng viên (`/candidate/profile`)
 
 ```
-Hồ sơ của tôi                                          [Lưu]
-[Thông tin] [Kỹ năng] [Kinh nghiệm] [Địa chỉ] [CV]     ← Tabs
+Hồ sơ của tôi
+[Thông tin] [Kỹ năng] [Kinh nghiệm] [Địa chỉ]          ← Tabs
 ┌──────────────────────────────────────────────────────────────┐
-│ Thông tin: avatar, họ tên, số điện thoại, giới thiệu...       │
-│ Kỹ năng: MultiSelect từ /api/jobs/skills                     │
+│ Thông tin: avatar, họ tên, số điện thoại, giới thiệu   [Lưu] │
+│ Kỹ năng: MultiSelect từ /api/jobs/skills + số năm      [Lưu] │
 │ Kinh nghiệm: danh sách thẻ + [Thêm] (Modal form)              │
 │ Địa chỉ: tỉnh → xã/phường (/api/users/provinces/...)          │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+- Mở trang gọi `GET /api/users/me` trước (lần đầu User Service tạo bản ghi `users`), có `has_profile` thì tải hồ sơ.
+- Chưa có hồ sơ: tab Kỹ năng, Kinh nghiệm khóa tới khi lưu tab Thông tin (API trả 400 nếu chưa có hồ sơ).
+- Không có tab CV: CV upload riêng cho từng lần nộp hồ sơ (Modal [Nộp hồ sơ]), xem lại ở `/candidate/applications`.
 
 ## Đăng / sửa tin (`/employer/jobs/new`, `/employer/jobs/:id/edit`)
 
@@ -143,7 +147,7 @@ Chi tiết hồ sơ                         [Tải CV] [Từ chối] [Duyệt]
 └──────────────────────────────┘ └──────────────────────────────┘
 ```
 
-Đổi trạng thái: `PATCH /api/applications/{id}/status` (Reviewed, Interviewing, Approved, Rejected), có `Modal` xác nhận. Ứng viên xem danh sách tương tự ở `/candidate/applications` (không có nút duyệt).
+Đổi trạng thái: `PATCH /api/applications/{id}/status` (Reviewed, Interviewing, Approved, Rejected), có `Modal` xác nhận. Ứng viên xem danh sách tương tự ở `/candidate/applications` (lọc trạng thái, bấm [Chi tiết] mở `Modal` có lịch sử trạng thái và [Xem CV đã nộp]; không có nút duyệt).
 
 ## Thông báo (`/notifications`)
 

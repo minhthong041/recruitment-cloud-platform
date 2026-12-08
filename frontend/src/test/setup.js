@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
-import { setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
+import { setIdentityHeadersProvider, setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
 
 // Mantine cần các API trình duyệt mà jsdom không có.
 if (!window.matchMedia) {
@@ -32,4 +32,5 @@ afterEach(() => {
   sessionStorage.clear();
   setTokenProvider(null);
   setUnauthorizedHandler(null);
+  setIdentityHeadersProvider(null);
 });

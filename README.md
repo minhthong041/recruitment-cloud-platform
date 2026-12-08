@@ -65,6 +65,9 @@ Mở http://localhost:5173. Khi chạy dev, trang **Đăng nhập** có nút "V�
   lỗi validate gắn vào form bằng `form.setErrors(error.fieldErrors)` (khóa phẳng như `address.province`). JWT được gắn tự động khi có đăng nhập Cognito (Đợt 2).
 - `useAuth()` trả `user`, `role`, `isAuthenticated`, `logout`. `VITE_AUTH_MODE`: `mock` (vào thử theo vai trò) hoặc `cognito`;
   để trống thì dev là `mock`, bản build là `cognito`.
+- Chế độ `mock` không có API Gateway nên client tự gửi header `x-user-sub`, `x-user-email`, `x-user-groups`
+  (sub cố định cho mỗi vai trò, xem `MOCK_SUBS` trong `src/auth/AuthProvider.jsx`), nhờ vậy gọi được API thật của
+  các service chạy bằng `docker compose`. Chế độ `cognito` không gửi các header này (API Gateway ghi đè từ JWT).
 - Kiểm tra trước khi push: `npm test` và `npm run build` (CI chạy cả hai).
 
 | Thành phần             | URL local                                                                                    |

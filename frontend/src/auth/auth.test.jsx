@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiGet } from "../api/client.js";
-import { AuthProvider, useAuth } from "./AuthProvider.jsx";
+import { AuthProvider, MOCK_SUBS, useAuth } from "./AuthProvider.jsx";
 import { isMockMode } from "./mode.js";
 import { RequireRole } from "./RequireRole.jsx";
 
@@ -82,6 +82,35 @@ describe("AuthProvider", () => {
     expect(auth.isAuthenticated).toBe(false);
     expect(auth.role).toBeNull();
     expect(sessionStorage.getItem("rcp.mockUser")).toBeNull();
+  });
+
+  it("mock session sends identity headers like API Gateway", async () => {
+    renderApp();
+    const fetch = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    await apiGet("/api/x");
+    expect(new Headers(fetch.mock.calls[0][1].headers).has("x-user-sub")).toBe(false);
+
+    act(() => auth.loginAs("candidate"));
+    await apiGet("/api/x");
+    const headers = new Headers(fetch.mock.calls[1][1].headers);
+    expect(headers.get("x-user-sub")).toBe(MOCK_SUBS.candidate);
+    expect(headers.get("x-user-email")).toBe("candidate@example.com");
+    expect(headers.get("x-user-groups")).toBe("candidate");
+  });
+
+  it("cognito mode never sends identity headers", async () => {
+    vi.stubEnv("VITE_AUTH_MODE", "cognito");
+    try {
+      renderApp();
+      const fetch = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
+      vi.stubGlobal("fetch", fetch);
+      await apiGet("/api/x");
+      expect(new Headers(fetch.mock.calls[0][1].headers).has("x-user-sub")).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("unauthorized handler logs out", async () => {
