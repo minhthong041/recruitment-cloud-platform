@@ -1,15 +1,17 @@
 import { Button, Group, Menu, NumberInput, Popover, Select, Stack, Text } from "@mantine/core";
 import { IconCheck, IconChevronDown } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
+import { forwardRef, useEffect, useState } from "react";
 import { EMPLOYMENT_TYPE_LABELS } from "../utils/jobs.js";
 import { formatSalary } from "../utils/salary.js";
 
 export const DEFAULT_CURRENCY = "VND";
 const EMPLOYMENT_TYPES = Object.entries(EMPLOYMENT_TYPE_LABELS).map(([value, label]) => ({ value, label }));
 
-function Pill({ label, value, ...props }) {
+/** Nút lọc dạng viên thuốc; chuyển ref cho Button để Menu/Popover đặt khung xổ dưới nút. */
+export const Pill = forwardRef(function Pill({ label, value, ...props }, ref) {
   return (
     <Button
+      ref={ref}
       variant={value ? "light" : "default"}
       radius="xl"
       size="xs"
@@ -20,7 +22,7 @@ function Pill({ label, value, ...props }) {
       {value ?? label}
     </Button>
   );
-}
+});
 
 /** Nút xổ danh sách: chọn là lọc ngay; chọn lại mục đang chọn thì bỏ lọc. */
 function MenuFilter({ label, options, value, onChange }) {

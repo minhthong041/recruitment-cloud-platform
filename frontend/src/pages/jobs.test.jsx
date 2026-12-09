@@ -63,7 +63,8 @@ function renderAt(path, role) {
   }
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
-    <MantineProvider theme={theme}>
+    // env="test": tắt ẩn khung xổ khi nút "khuất" (jsdom không có kích thước thật).
+    <MantineProvider theme={theme} env="test">
       <AuthProvider>
         <RouterProvider router={router} />
       </AuthProvider>

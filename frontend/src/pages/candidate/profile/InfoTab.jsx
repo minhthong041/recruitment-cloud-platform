@@ -87,13 +87,13 @@ export function InfoTab({ email, profile, onSaved }) {
     <form onSubmit={form.onSubmit(handleSubmit)} noValidate>
       <Stack maw={640}>
         {!profile && (
-          <Alert icon={<IconInfoCircle />} color="indigo" variant="light">
+          <Alert icon={<IconInfoCircle />} color="peacock" variant="light">
             Bạn chưa có hồ sơ. Lưu thông tin cá nhân trước để thêm kỹ năng, kinh nghiệm và nộp hồ sơ ứng tuyển.
           </Alert>
         )}
 
         <Group align="center">
-          <Avatar src={avatarSrc} size={72} radius="xl" color="indigo">
+          <Avatar src={avatarSrc} size={72} radius="xl" color="peacock">
             {(form.values.full_name || email || "?").charAt(0).toUpperCase()}
           </Avatar>
           <Stack gap={4}>

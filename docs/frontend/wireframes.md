@@ -34,7 +34,7 @@ Desktop (từ 48em trở lên):
 │  PageHeader: Tiêu đề trang                           [Nút hành động]     │
 │  Mô tả ngắn                                                              │
 │                                                                          │
-│  Nội dung trang (Container lg, nền xám nhạt, thẻ Card viền mảnh)         │
+│  Nội dung trang (Container lg, nền xám nhạt, thẻ Card trắng viền mảnh)   │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -43,6 +43,9 @@ Desktop (từ 48em trở lên):
 - Khách: bên phải là [Đăng nhập] [Đăng ký]. Đã đăng nhập: chuông (số chưa đọc, `GET /api/notifications/unread-count`) và avatar mở menu (tên, vai trò, Đăng xuất).
 
 Mobile: menu thu vào nút [≡], mở `Drawer` bên trái; nút [Đăng ký] ẩn, chỉ còn [Đăng nhập].
+
+Màu (`src/theme.js`): màu chính là xanh công `peacock` (đậm `peacock.7` #0e7c93) cho nút, link, nhãn; mức lương dùng `orange.9` trên nền `orange.0`
+(component `SalaryText`). Không viết mã màu trong component.
 
 ## Đăng nhập, đăng ký (`/login`, `/register`)
 
@@ -66,41 +69,44 @@ Mobile: menu thu vào nút [≡], mở `Drawer` bên trái; nút [Đăng ký] �
 ## Danh sách việc làm (`/`)
 
 ```
-Việc làm
-Tìm việc theo địa điểm, kỹ năng, mức lương và hình thức làm việc.
-
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ [🔍 Kỹ năng ▾] [📍 Tỉnh/thành ▾] [💻 Hình thức ▾] [💼 Loại hình ▾] [💵 Lương tối thiểu|VND ▾] [Tìm kiếm] │
+┌─ khối màu (gradient peacock 9 → 6) ──────────────────────────────────────────┐
+│ Tìm công việc phù hợp với bạn                                                │
+│ 1.234 việc làm đang tuyển                                                    │
+│ ┌──────────────────────────────────────────────────────────────────────────┐ │
+│ │ 🔍 Gõ kỹ năng: React, AWS…        │ 📍 Tất cả tỉnh/thành ▾ │ [Tìm việc] │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────────────────────────────────────────────────────────────┘
-Tìm thấy 42 việc làm phù hợp với yêu cầu của bạn.
-──────────────────────────────────────────────────────────────────────────────
-Ưu tiên hiển thị: (●) Tin mới nhất  ( ) Cần tuyển gấp  ( ) Lương cao nhất   [Xóa bộ lọc]
-                                       (khóa)            (khóa)
-                                                     ┌─ Công ty nổi bật ────────┐
-┌───────────────────────────────────────────────┐    │ [Logo] Công ty ABC       │
-│ [Logo] Backend Developer      15 – 25 triệu VND│    │        2 tin tuyển dụng  │
-│        Công ty ABC                             │    ├──────────────────────────┤
-│        [Toàn thời gian][Kết hợp][Python][SQL]  │    │ [Logo] Công ty XYZ       │
-│        📍 Hà Nội   ⏱ Còn 12 ngày để ứng tuyển  │    │        1 tin tuyển dụng  │
-└───────────────────────────────────────────────┘    └──────────────────────────┘
-┌───────────────────────────────────────────────┐
-│ ...                                            │
-└───────────────────────────────────────────────┘
+Công ty đang tuyển nhiều
+┌─────────────────────┐ ┌─────────────────────┐ ┌─────────────────────┐
+│ [Logo] Công ty ABC  │ │ [Logo] Công ty XYZ  │ │ [Logo] Công ty DEF  │
+│        5 việc làm   │ │        3 việc làm   │ │        2 việc làm   │
+└─────────────────────┘ └─────────────────────┘ └─────────────────────┘
+(Hình thức ▾) (Loại hình ▾) (Lương từ ▾)  Xóa lọc            Xếp theo tin mới nhất
+42 việc làm phù hợp
+┌──────────────────────────────────┐ ┌──────────────────────────────────┐
+│ [Logo] Backend Developer [Tin mới]│ │ [Logo] Frontend Developer        │
+│        Công ty ABC               │ │        Công ty XYZ               │
+│ [15 – 25 triệu] [📍 Hà Nội] [⏱ Còn 12 ngày]│ │ ...                     │
+│ [Python] [SQL] [Docker] [+1]     │ │                                  │
+└──────────────────────────────────┘ └──────────────────────────────────┘
                   [‹] 1 2 3 [›]   (phân trang theo JobPage: count, next, previous)
 ```
 
-- Bố cục kiểu TopCV: các ô lọc có icon, không nhãn, nằm ngang một hàng (hết chỗ thì xuống dòng); ô Kỹ năng đứng ở vị trí ô tìm kiếm.
-  [Tìm kiếm] áp dụng ô lương (các ô khác lọc ngay khi chọn). "Ưu tiên hiển thị": `GET /api/jobs` chỉ sắp theo tin mới nhất nên hai kiểu còn lại bị khóa.
-  Danh sách tin xếp dọc ở cột trái (8/12),
-  "Công ty nổi bật" ở cột phải (4/12, dính khi cuộn). Màn hình hẹp: cột phải xuống dưới danh sách.
-- Thẻ tin (nền indigo nhạt của theme, bấm đâu cũng mở `/jobs/:id`): logo trong khung trắng bên trái; hàng nhãn trên cùng
-  ("Tin mới" nếu đăng trong 3 ngày, loại hình, hình thức); tên tin; lương ở góc phải; công ty; "Đăng N phút/giờ/ngày trước"
-  (từ `created_at`, vì JobSummary không có `updated_at`); tối đa 3 kỹ năng dạng chip + "N+"; tỉnh; "Còn N ngày để ứng tuyển"
-  (từ `deadline`); nút [Xem chi tiết]. Không có nhãn "Nổi bật" và nút lưu tin vì chưa có dữ liệu/API tương ứng.
-- "Công ty nổi bật": chưa có API xếp hạng công ty nên lấy `GET /api/jobs?page_size=50` (50 tin mới nhất, không lọc),
-  đếm tin theo `employer_id`, hiện tối đa 5 công ty nhiều tin nhất, link `/companies/:employer_id`. Lỗi hoặc chưa có tin thì ẩn khung.
+- Khối tìm kiếm: ô kỹ năng (chọn nhiều, gõ để tìm) và ô tỉnh/thành là **bản nháp**, chỉ lọc khi bấm [Tìm việc] hoặc Enter;
+  khi URL đổi (Back, link chia sẻ) hai ô hiện lại đúng bộ lọc. Bấm [Tìm việc] mà không đổi gì thì không gọi lại API.
+  Dòng "N việc làm đang tuyển" là tổng số tin (không lọc), lấy `count` của request 50 tin bên dưới; lỗi thì ẩn.
+- "Công ty đang tuyển nhiều": chưa có API xếp hạng công ty nên lấy `GET /api/jobs?page_size=50` (50 tin mới nhất, không lọc),
+  đếm tin theo `employer_id`, hiện tối đa 3 công ty, link `/companies/:employer_id`. Lỗi hoặc chưa có tin thì ẩn dải.
+- Hàng nút lọc lọc ngay khi chọn: Hình thức, Loại hình (chọn lại mục đang chọn để bỏ); Lương từ mở ô số + tiền tệ (mặc định VND),
+  áp dụng khi Enter hoặc [Áp dụng]. Nút đang lọc tô nền xanh nhạt và hiện giá trị ("Từ xa", "Từ 20 triệu", "Từ 2.000 USD").
+  [Xóa lọc] xóa mọi bộ lọc. `GET /api/jobs` chỉ sắp theo tin mới nhất nên chỉ ghi chữ "Xếp theo tin mới nhất", không có lựa chọn khác.
+- Thẻ tin (lưới 2 cột, 1 cột trên điện thoại; nền trắng viền mảnh, rê chuột thì viền xanh, có bóng, tên đổi màu; bấm đâu cũng mở
+  `/jobs/:id`): logo 44px, tên (tối đa 2 dòng) + "Tin mới" nếu đăng trong 3 ngày, công ty; nhãn lương rút gọn (cam), tỉnh,
+  "Còn N ngày"/"Hạn nộp hôm nay"; tối đa 3 kỹ năng + "+N". Hình thức, loại hình chỉ có ở trang chi tiết.
+- Lương rút gọn (`formatSalary(job, { short: true })`): VND theo triệu ("20 – 30 triệu", "Từ 15 triệu", "Đến 20 triệu", "15,5 – 20 triệu");
+  tiền tệ khác ghi đủ ("2.000 – 3.000 USD"); không có lương: "Thỏa thuận".
 - Bộ lọc nằm trên URL (`?province_code=01&skills=python,sql&page=2`) để chia sẻ link và dùng nút Back; đổi bộ lọc thì về trang 1.
-  Lương lọc khi rời ô hoặc nhấn Enter; `currency` chỉ gửi kèm `salary_min`.
+  `currency` chỉ gửi kèm `salary_min`.
 - Chưa có ô từ khóa: `GET /api/jobs` chưa có tham số tìm theo chữ (Full-text Search làm ở Đợt 3).
 
 Không có kết quả: `EmptyState` "Không tìm thấy việc làm phù hợp". Ứng viên đã đăng nhập: ghi sự kiện `CLICK` khi bấm thẻ (`POST /api/recommendations/events`).
@@ -108,39 +114,52 @@ Không có kết quả: `EmptyState` "Không tìm thấy việc làm phù hợp"
 ## Chi tiết tin (`/jobs/:id`)
 
 ```
-Backend Developer                                     [Nộp hồ sơ]
-Công ty ABC (link /companies/:employer_id) · Hà Nội · Hạn nộp 31/12
-┌──────────────────────────────────────┐ ┌─────────────────────────┐
-│ Mô tả công việc                      │ │ Mức lương               │
-│ ...                                  │ │ 15.000.000 – 25.000.000 │
-│ Yêu cầu                              │ │ Hình thức: Kết hợp      │
-│ ...                                  │ │ Loại: Toàn thời gian    │
-│                                      │ │ Kỹ năng: [Python][SQL]  │
-└──────────────────────────────────────┘ └─────────────────────────┘
+← Danh sách việc làm
+┌─ khối tóm tắt ───────────────────────────────┐ ┌─ thẻ công ty ─────────────┐
+│ Backend Developer                            │ │ [Logo] Công ty ABC        │
+│ Công ty ABC                                  │ │        3 tin đang tuyển   │
+│ (💵) Mức lương    (📍) Địa điểm  (📅) Hạn nộp │ │ [      Xem công ty      ] │
+│ 15.000.000 – ...  Hà Nội       Còn 12 ngày   │ └───────────────────────────┘
+│ [              Nộp hồ sơ                   ] │ ┌─ Thông tin chung ─────────┐
+└──────────────────────────────────────────────┘ │ Hình thức        Kết hợp  │
+┌──────────────────────────────────────────────┐ │ Loại hình  Toàn thời gian │
+│ ▌Mô tả công việc   ...                       │ │ Ngày đăng      01/12/2026 │
+│ ▌Yêu cầu           ...                       │ └───────────────────────────┘
+│ ▌Kỹ năng  [Python] [SQL]                     │
+└──────────────────────────────────────────────┘
 ```
 
-- [Nộp hồ sơ] (B, component `ApplyButton`): chỉ ứng viên; khách bấm thì về `/login` rồi quay lại; nhà tuyển dụng không thấy nút. Đã nộp (`GET /api/applications/mine?job_id=`) thì hiện [Đã nộp hồ sơ]. Mở `Modal`: chọn CV (upload qua `POST /api/applications/uploads`), thư giới thiệu, ô đồng ý chia sẻ email với nhà tuyển dụng, gửi `POST /api/applications`.
-- Ứng viên mở trang: ghi sự kiện `VIEW`.
-- Tin `Closed` hoặc quá hạn (theo giờ Việt Nam) vẫn xem được, có thông báo và nút nộp hồ sơ bị khóa. Tin không có / `Draft`: "Không tìm thấy tin tuyển dụng".
-- Khung "Về công ty" lấy `GET /api/users/{employer_id}/company-profile`; lỗi thì dùng `company_name` sao chép trong tin. Kỹ năng bấm được, về `/?skills=<slug>`.
+- [Nộp hồ sơ] (B, component `ApplyButton`, nút lớn rộng hết khối qua prop `size`/`fullWidth`): chỉ ứng viên; khách bấm thì về
+  `/login` rồi quay lại; nhà tuyển dụng không thấy nút. Đã nộp (`GET /api/applications/mine?job_id=`) thì hiện [Đã nộp hồ sơ].
+  Mở `Modal`: chọn CV (upload qua `POST /api/applications/uploads`), thư giới thiệu, ô đồng ý chia sẻ email với nhà tuyển dụng, gửi `POST /api/applications`.
+- Hạn nộp: "Còn N ngày", "Hạn nộp hôm nay", ngày dd/mm/yyyy nếu đã quá hạn, "Không giới hạn" nếu tin không có hạn.
+- Tin `Closed` hoặc quá hạn (theo giờ Việt Nam) vẫn xem được, có thông báo trong khối tóm tắt và nút nộp hồ sơ bị khóa. Tin không có / `Draft`: "Không tìm thấy tin tuyển dụng".
+- Thẻ công ty: tên/logo từ `GET /api/users/{employer_id}/company-profile` (lỗi thì dùng `company_name` sao chép trong tin);
+  "N tin đang tuyển" từ `GET /api/jobs?employer_id=…&page_size=1` → `count` (lỗi thì ẩn dòng). Kỹ năng bấm được, về `/?skills=<slug>`.
+- Màn hình hẹp: một cột (tóm tắt, nội dung, thẻ công ty, thông tin chung).
 - Sự kiện `VIEW`/`CLICK`: chưa gửi vì Recommendation Service chưa có `POST /api/recommendations/events`.
 
 ## Hồ sơ công ty (`/companies/:id`)
 
 ```
-[Logo] Công ty ABC
-       https://abc.vn
 ┌──────────────────────────────────────────────────────────────┐
-│ Giới thiệu                                                   │
+│ ░░░░░░░░░░░░░ ảnh bìa (gradient peacock) ░░░░░░░░░░░░░░░░░░░ │
+│ [Logo]  Công ty ABC                                          │
+│ (nổi)   https://abc.vn   3 việc làm đang tuyển               │
+└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ ▌Giới thiệu công ty                                          │
 │ ...                                                          │
 └──────────────────────────────────────────────────────────────┘
-Việc đang tuyển (3)
-[JobCard] [JobCard] [JobCard]
+▌Việc làm đang tuyển (3)
+[JobCard] [JobCard]
+[JobCard]
               [‹] 1 2 [›]
 ```
 
 - `:id` là Cognito sub của nhà tuyển dụng. Hồ sơ: `GET /api/users/{id}/company-profile` (404 → "Không tìm thấy công ty");
-  tin: `GET /api/jobs?employer_id={id}` (chỉ tin đang tuyển, chưa quá hạn).
+  tin: `GET /api/jobs?employer_id={id}` (chỉ tin đang tuyển, chưa quá hạn), lưới thẻ như trang danh sách.
+- Website chỉ hiện khi là http(s), mở tab mới. Không có giới thiệu: "Công ty chưa có phần giới thiệu.".
 
 ## Hồ sơ ứng viên (`/candidate/profile`)
 
