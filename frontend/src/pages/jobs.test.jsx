@@ -209,6 +209,34 @@ describe("Danh sách việc làm", () => {
     await waitFor(() => expect(router.state.location.search).toBe(""));
   });
 
+  it("Xóa lọc also clears an unapplied search-box draft", async () => {
+    const user = userEvent.setup();
+    mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    const router = renderAt("/");
+    await screen.findByTestId("job-count");
+
+    await user.click(screen.getByRole("textbox", { name: "Tỉnh/thành" }));
+    await user.click(await screen.findByRole("option", { name: "TP. Hồ Chí Minh", hidden: true }));
+    await user.click(screen.getByRole("button", { name: /Hình thức/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Từ xa" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?work_model=remote"));
+
+    await user.click(screen.getByRole("button", { name: "Xóa lọc" }));
+    await waitFor(() => expect(router.state.location.search).toBe(""));
+    expect(screen.getByRole("textbox", { name: "Tỉnh/thành" })).toHaveValue("");
+  });
+
+  it("work model pill still works when the catalog fails", async () => {
+    const user = userEvent.setup();
+    mockApi({ "GET /api/jobs": page([JOB], 1) });
+    renderAt("/?work_model=remote");
+    await screen.findByTestId("job-count");
+
+    expect(screen.getByRole("button", { name: /Từ xa/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Hình thức/ }));
+    expect(await screen.findByRole("menuitem", { name: "Kết hợp" })).toBeInTheDocument();
+  });
+
   it("salary filter applies on Enter and shows on the pill", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });

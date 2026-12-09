@@ -1,11 +1,14 @@
 import { Button, Group, Menu, NumberInput, Popover, Select, Stack, Text } from "@mantine/core";
 import { IconCheck, IconChevronDown } from "@tabler/icons-react";
 import { forwardRef, useEffect, useState } from "react";
-import { EMPLOYMENT_TYPE_LABELS } from "../utils/jobs.js";
+import { EMPLOYMENT_TYPE_LABELS, WORK_MODEL_LABELS } from "../utils/jobs.js";
 import { formatSalary } from "../utils/salary.js";
 
 export const DEFAULT_CURRENCY = "VND";
-const EMPLOYMENT_TYPES = Object.entries(EMPLOYMENT_TYPE_LABELS).map(([value, label]) => ({ value, label }));
+const toOptions = (labels) => Object.entries(labels).map(([value, label]) => ({ value, label }));
+const EMPLOYMENT_TYPES = toOptions(EMPLOYMENT_TYPE_LABELS);
+// Danh mục hình thức lỗi/chưa tải: dùng nhãn có sẵn để nút vẫn chọn được.
+const FALLBACK_WORK_MODELS = toOptions(WORK_MODEL_LABELS);
 
 /** Nút lọc dạng viên thuốc; chuyển ref cho Button để Menu/Popover đặt khung xổ dưới nút. */
 export const Pill = forwardRef(function Pill({ label, value, ...props }, ref) {
@@ -120,7 +123,7 @@ export function JobFilters({ filters, options, onChange, onClear, hasFilters }) 
       <Group gap="xs">
         <MenuFilter
           label="Hình thức"
-          options={options.workModels}
+          options={options.workModels.length ? options.workModels : FALLBACK_WORK_MODELS}
           value={filters.work_model}
           onChange={(value) => onChange({ work_model: value })}
         />

@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Group, MultiSelect, Pagination, Paper, Select, Text, Title } from "@mantine/core";
 import { IconAlertCircle, IconMapPin, IconSearch } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useLocation, useSearchParams } from "react-router";
 import { apiGet } from "../api/client.js";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
@@ -59,8 +59,12 @@ export default function HomePage() {
   // Kỹ năng và tỉnh/thành là bản nháp: chỉ lọc khi bấm "Tìm việc" (hoặc Enter); đồng bộ lại khi URL đổi (Back, link chia sẻ).
   const [draftSkills, setDraftSkills] = useState(filters.skills);
   const [draftProvince, setDraftProvince] = useState(filters.province_code);
-  useEffect(() => setDraftSkills(filters.skills), [filters.skills]);
-  useEffect(() => setDraftProvince(filters.province_code), [filters.province_code]);
+  // Theo mỗi lần điều hướng (kể cả "Xóa lọc", Back) chứ không chỉ khi giá trị đổi: bản nháp chưa áp dụng phải mất theo.
+  const { key: locationKey } = useLocation();
+  useEffect(() => {
+    setDraftSkills(filters.skills);
+    setDraftProvince(filters.province_code);
+  }, [locationKey]);
 
   function update(changes) {
     setParams((prev) => {
