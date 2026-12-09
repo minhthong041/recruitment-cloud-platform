@@ -116,12 +116,25 @@ describe("Danh sách việc làm", () => {
     mockApi({ ...CATALOG, "GET /api/jobs": page([other, JOB, { ...JOB, id: "5f0c6a52-0000-4000-8000-000000000003" }], 3) });
     renderAt("/");
 
-    const aside = await screen.findByRole("complementary", { name: "Công ty nổi bật" });
-    const links = within(aside).getAllByRole("link");
+    const strip = await screen.findByRole("region", { name: "Công ty đang tuyển nhiều" });
+    const links = within(strip).getAllByRole("link");
+    expect(links.length).toBeLessThanOrEqual(3);
     expect(links[0]).toHaveTextContent("Công ty ABC");
-    expect(links[0]).toHaveTextContent("2 tin tuyển dụng");
+    expect(links[0]).toHaveTextContent("2 việc làm");
     expect(links[0]).toHaveAttribute("href", `/companies/${EMPLOYER}`);
     expect(links[1]).toHaveAttribute("href", "/companies/other-employer");
+  });
+
+  it("featured strip hides when the latest-jobs request fails, the list still shows", async () => {
+    mockApi({
+      ...CATALOG,
+      "GET /api/jobs": ({ query }) =>
+        query.get("page_size") === String(PAGE_SIZE) ? page([JOB], 1) : jsonResponse(503, { detail: "Lỗi" }),
+    });
+    renderAt("/");
+
+    expect(await screen.findByRole("link", { name: /Backend Developer/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Công ty đang tuyển nhiều" })).toBeNull();
   });
 
   it("filters from the URL go to the API; currency only with salary_min", async () => {

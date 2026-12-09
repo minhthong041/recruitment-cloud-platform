@@ -4,7 +4,6 @@ import {
   Button,
   Card,
   Divider,
-  Grid,
   Group,
   MultiSelect,
   NumberInput,
@@ -21,7 +20,7 @@ import { useSearchParams } from "react-router";
 import { apiGet } from "../api/client.js";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
-import { FeaturedCompanies } from "../components/FeaturedCompanies.jsx";
+import { FeaturedCompanies, useLatestJobs } from "../components/FeaturedCompanies.jsx";
 import { JobGrid } from "../components/JobCard.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
 import { useApiData } from "../hooks/useApiData.js";
@@ -71,6 +70,7 @@ export default function HomePage() {
   const queryKey = JSON.stringify(query);
   const jobs = useApiData((signal) => apiGet("/api/jobs", { query, signal }), [queryKey]);
   const catalog = useApiData(loadCatalog, []);
+  const latest = useLatestJobs();
 
   // Lương nhập xong (rời ô hoặc Enter) mới lọc, tránh gọi API theo từng phím.
   const [salary, setSalary] = useState(filters.salary_min);
@@ -241,6 +241,8 @@ export default function HomePage() {
         </Card>
       </Box>
 
+      <FeaturedCompanies latest={latest} />
+
       {showCount && (
         <Text mb="sm" data-testid="job-count">
           Tìm thấy{" "}
@@ -275,14 +277,7 @@ export default function HomePage() {
         )}
       </Group>
 
-      <Grid gutter="lg">
-        <Grid.Col span={{ base: 12, md: 8 }}>{content}</Grid.Col>
-        <Grid.Col span={{ base: 12, md: 4 }}>
-          <Box style={{ position: "sticky", top: 76 }}>
-            <FeaturedCompanies />
-          </Box>
-        </Grid.Col>
-      </Grid>
+      {content}
     </>
   );
 }
