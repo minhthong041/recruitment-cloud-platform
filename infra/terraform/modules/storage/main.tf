@@ -53,3 +53,19 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "main" {
     }
   }
 }
+
+# CORS: trình duyệt upload thẳng lên S3 bằng Pre-signed POST nên S3 phải trả header CORS cho domain web.
+# Chỉ 2 bucket nhận upload; bucket frontend chỉ CloudFront đọc nên không cần.
+resource "aws_s3_bucket_cors_configuration" "upload" {
+  for_each = toset(["cv", "media"])
+
+  bucket = aws_s3_bucket.main[each.key].id
+
+  cors_rule {
+    allowed_methods = ["GET", "HEAD", "POST"]
+    allowed_origins = var.cors_allowed_origins
+    allowed_headers = ["*"]
+    expose_headers  = ["ETag"]
+    max_age_seconds = 3000
+  }
+}

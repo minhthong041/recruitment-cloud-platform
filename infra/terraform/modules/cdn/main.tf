@@ -1,13 +1,13 @@
 # CloudFront phục vụ web React và chuyển /api/* tới API Gateway trên cùng domain (không cần CORS).
 #
 #   /*      -> bucket frontend (đọc qua OAC), Function đổi đường dẫn SPA về /index.html
-#   /api/*  -> API Gateway, không cache, chuyển nguyên Authorization và query string
-#
-# Đợt 2: CloudFront cho bucket ảnh (avatar, logo).
+#   /api/*    -> API Gateway, không cache, chuyển nguyên Authorization và query string
+#   /media/*  -> bucket ảnh avatar, logo (đọc qua OAC), Function bỏ tiền tố /media trước khi gửi sang S3
 
 locals {
   frontend_origin_id = "frontend-s3"
   api_origin_id      = "api-gateway"
+  media_origin_id    = "media-s3"
   api_domain         = trimprefix(var.api_endpoint, "https://")
 }
 
@@ -32,12 +32,28 @@ resource "aws_cloudfront_origin_access_control" "frontend" {
   signing_protocol                  = "sigv4"
 }
 
+resource "aws_cloudfront_origin_access_control" "media" {
+  name                              = "${var.project_name}-media"
+  description                       = "CloudFront reads the media bucket"
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
 resource "aws_cloudfront_function" "spa_rewrite" {
   name    = "${var.project_name}-spa-rewrite"
   runtime = "cloudfront-js-2.0"
   comment = "Rewrite extension-less paths to /index.html (SPA)"
   publish = true
   code    = file("${path.module}/spa_rewrite.js")
+}
+
+resource "aws_cloudfront_function" "media_strip_prefix" {
+  name    = "${var.project_name}-media-strip-prefix"
+  runtime = "cloudfront-js-2.0"
+  comment = "Strip /media prefix before forwarding to the media bucket"
+  publish = true
+  code    = file("${path.module}/media_strip_prefix.js")
 }
 
 resource "aws_cloudfront_distribution" "main" {
@@ -51,6 +67,12 @@ resource "aws_cloudfront_distribution" "main" {
     origin_id                = local.frontend_origin_id
     domain_name              = var.frontend_bucket_regional_domain_name
     origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
+  }
+
+  origin {
+    origin_id                = local.media_origin_id
+    domain_name              = var.media_bucket_regional_domain_name
+    origin_access_control_id = aws_cloudfront_origin_access_control.media.id
   }
 
   origin {
@@ -90,6 +112,22 @@ resource "aws_cloudfront_distribution" "main" {
     compress                 = true
   }
 
+  # Ảnh avatar, logo: key chứa UUID nên không bao giờ bị ghi đè, cache lâu được.
+  ordered_cache_behavior {
+    path_pattern           = "/media/*"
+    target_origin_id       = local.media_origin_id
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+    compress               = true
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.media_strip_prefix.arn
+    }
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"
@@ -124,4 +162,29 @@ data "aws_iam_policy_document" "frontend_bucket" {
 resource "aws_s3_bucket_policy" "frontend" {
   bucket = var.frontend_bucket_name
   policy = data.aws_iam_policy_document.frontend_bucket.json
+}
+
+# Bucket ảnh cũng chặn truy cập công khai: chỉ distribution này được đọc.
+data "aws_iam_policy_document" "media_bucket" {
+  statement {
+    sid       = "CloudFrontRead"
+    actions   = ["s3:GetObject"]
+    resources = ["${var.media_bucket_arn}/*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.main.arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "media" {
+  bucket = var.media_bucket_name
+  policy = data.aws_iam_policy_document.media_bucket.json
 }

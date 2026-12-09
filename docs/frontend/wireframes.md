@@ -44,6 +44,25 @@ Desktop (từ 48em trở lên):
 
 Mobile: menu thu vào nút [≡], mở `Drawer` bên trái; nút [Đăng ký] ẩn, chỉ còn [Đăng nhập].
 
+## Đăng nhập, đăng ký (`/login`, `/register`)
+
+```
+Đăng nhập                         Đăng ký                              Xác nhận email
+┌──────────────────────────┐      ┌──────────────────────────────┐     ┌──────────────────────────────┐
+│ Email [...............]  │      │ Bạn là [Ứng viên|Nhà tuyển dụng]│   │ Đã gửi mã tới a@example.com  │
+│ Mật khẩu [............]  │      │ Email [...................]   │     │ Mã xác nhận [......]         │
+│ [Đăng nhập]              │      │ Mật khẩu [................]   │     │ [Gửi lại mã]   [Xác nhận]    │
+│ Chưa có tài khoản? Đăng ký│     │ Nhập lại mật khẩu [.......]   │     └──────────────────────────────┘
+└──────────────────────────┘      │ [Đăng ký]                     │
+                                  └──────────────────────────────┘
+```
+
+- Cognito User Pool qua `aws-amplify` (`src/auth/cognito.js`), đăng nhập SRP. Vai trò ghi vào `custom:role`, không đổi được sau khi đăng ký.
+- Mật khẩu: tối thiểu 8 ký tự, có chữ thường, chữ hoa, số (kiểm tra trước ở trình duyệt). Mã xác nhận 6 chữ số gửi qua email.
+- Xác nhận xong tự đăng nhập; đăng nhập tài khoản chưa xác nhận thì chuyển sang bước nhập mã. Sau đăng nhập gọi `GET /api/users/me`.
+- Request gửi `Authorization: Bearer <ID token>`; Amplify tự làm mới token, không làm mới được thì báo hết phiên và về `/login`.
+- `npm run dev` (chế độ thử): trang đăng nhập có nút "Vào thử", trang đăng ký chỉ hướng dẫn dùng nút đó.
+
 ## Danh sách việc làm (`/`)
 
 ```

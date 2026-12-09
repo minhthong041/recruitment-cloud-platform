@@ -43,6 +43,8 @@ jobs:
           VITE_COGNITO_USER_POOL_ID: ${{ vars.VITE_COGNITO_USER_POOL_ID }}
           VITE_COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}
           VITE_AWS_REGION: ${{ vars.AWS_REGION }}
+          # Ảnh đi qua /media/* của cùng distribution, nên dùng đường dẫn tương đối.
+          VITE_MEDIA_BASE_URL: /media
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
