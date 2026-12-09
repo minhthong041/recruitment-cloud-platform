@@ -7,8 +7,11 @@ name: recruitment
 # Chỉ dùng cho local; trên AWS token lấy từ Secrets Manager.
 x-internal-token: &internal-token local-internal-token
 
+# Đặt rõ DB_PORT: file .env của service (mount vào /app) để 5433 cho lúc chạy bằng venv trên máy,
+# còn trong mạng docker postgres nghe ở 5432. Biến môi trường thật được ưu tiên hơn .env.
 x-django-env: &django-env
   DB_HOST: postgres
+  DB_PORT: "5432"
   DB_USER: postgres
   DB_PASSWORD: postgres
   DJANGO_DEBUG: "true"
