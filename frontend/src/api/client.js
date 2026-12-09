@@ -125,8 +125,10 @@ export async function apiRequest(method, path, { query, body, signal } = {}) {
   let token = null;
   try {
     token = tokenProvider ? await tokenProvider() : null;
-  } catch {
-    // Không lấy/làm mới được token: coi như phiên hết hạn.
+  } catch (error) {
+    // Lỗi kết nối khi làm mới token (ApiError status 0): giữ phiên, báo lỗi như mất mạng.
+    if (error instanceof ApiError && error.status === 0) throw error;
+    // Không còn token để làm mới: coi như phiên hết hạn.
     unauthorizedHandler?.();
     throw new ApiError(401, "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.");
   }

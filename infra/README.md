@@ -351,6 +351,8 @@ Workflow đăng nhập AWS bằng **GitHub OIDC** (`terraform/modules/cicd`), kh
   cập nhật 4 service, `iam:PassRole` cho execution/task role của service, đọc log của service, xem trạng thái RDS.
 - Variables của Environment `aws`: `AWS_REGION`, `AWS_DEPLOY_ROLE_ARN` (`terraform output cicd`), `ECS_CLUSTER`;
   cho frontend thêm `FRONTEND_BUCKET` (`terraform output storage`, khóa `frontend`) và `CLOUDFRONT_DISTRIBUTION_ID` (`terraform output cdn`).
+  Đăng nhập Cognito trên web cần thêm `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID` (`terraform output auth`,
+  khóa `user_pool_id`, `app_client_id`); thiếu hai biến này thì trang đăng nhập báo "Chưa cấu hình Cognito".
 
 Workflow `.github/workflows/deploy-frontend.yml` tự chạy khi merge vào `main` có thay đổi trong `frontend/`:
 build, đồng bộ `dist/` lên bucket frontend (xóa file cũ), rồi xóa cache CloudFront. Role deploy chỉ có thêm quyền

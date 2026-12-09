@@ -1,56 +1,109 @@
-import { Alert, Button, Card, Stack, Text } from "@mantine/core";
-import { IconBriefcase, IconInfoCircle, IconUser } from "@tabler/icons-react";
-import { Navigate, useLocation } from "react-router";
+import { Alert, Anchor, Button, Card, PasswordInput, Stack, Text, TextInput } from "@mantine/core";
+import { isEmail, isNotEmpty, useForm } from "@mantine/form";
+import { IconAlertCircle, IconBriefcase, IconInfoCircle, IconUser } from "@tabler/icons-react";
+import { useState } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLES } from "../auth/mode.js";
+import { targetAfterLogin } from "../auth/redirect.js";
 import { PageHeader } from "../components/PageHeader.jsx";
 
-const DEFAULT_PATHS = {
-  [ROLES.CANDIDATE]: "/candidate/profile",
-  [ROLES.EMPLOYER]: "/employer/jobs",
-};
+export const COGNITO_NOT_CONFIGURED = "Chưa cấu hình Cognito (VITE_COGNITO_USER_POOL_ID, VITE_COGNITO_CLIENT_ID).";
 
-/** Trang quay lại sau đăng nhập: giữ cả ?query và #hash; bỏ qua nếu trang đó thuộc vai trò khác. */
-function targetAfterLogin(from, role) {
-  const area = from?.pathname?.match(/^\/(candidate|employer)(\/|$)/)?.[1];
-  if (!from || (area && area !== role)) return DEFAULT_PATHS[role] ?? "/";
-  return `${from.pathname}${from.search ?? ""}${from.hash ?? ""}`;
+function MockLogin() {
+  const { loginAs } = useAuth();
+  return (
+    <Stack>
+      <Text size="sm" c="dimmed">
+        Chế độ thử (chưa kết nối Cognito): chọn vai trò để xem các trang.
+      </Text>
+      <Button leftSection={<IconUser size={18} />} onClick={() => loginAs(ROLES.CANDIDATE)}>
+        Vào thử: Ứng viên
+      </Button>
+      <Button variant="light" leftSection={<IconBriefcase size={18} />} onClick={() => loginAs(ROLES.EMPLOYER)}>
+        Vào thử: Nhà tuyển dụng
+      </Button>
+    </Stack>
+  );
+}
+
+function CognitoLogin() {
+  const { signIn } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [error, setError] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const form = useForm({
+    initialValues: { email: "", password: "" },
+    validate: {
+      email: isEmail("Email không hợp lệ."),
+      password: isNotEmpty("Nhập mật khẩu."),
+    },
+  });
+
+  async function handleSubmit({ email, password }) {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const status = await signIn(email.trim(), password);
+      // Thành công: AuthProvider có user, LoginPage tự chuyển trang (nhánh isAuthenticated).
+      if (status === "confirmSignUp") {
+        navigate("/register", { state: { confirmEmail: email.trim(), from: location.state?.from } });
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form onSubmit={form.onSubmit(handleSubmit)} noValidate>
+      <Stack>
+        {error && (
+          <Alert color="red" icon={<IconAlertCircle />}>
+            {error}
+          </Alert>
+        )}
+        <TextInput label="Email" type="email" autoComplete="email" required {...form.getInputProps("email")} />
+        <PasswordInput label="Mật khẩu" autoComplete="current-password" required {...form.getInputProps("password")} />
+        <Button type="submit" loading={submitting}>
+          Đăng nhập
+        </Button>
+        <Text size="sm" ta="center">
+          <Anchor component={Link} to="/register" state={{ from: location.state?.from }}>
+            Chưa có tài khoản? Đăng ký
+          </Anchor>
+        </Text>
+      </Stack>
+    </form>
+  );
 }
 
 export default function LoginPage() {
-  const { isMock, loginAs, isAuthenticated, role } = useAuth();
+  const { isMock, cognitoReady, isAuthenticated, role } = useAuth();
   const location = useLocation();
 
-  // Đã đăng nhập (vừa bấm "Vào thử" hoặc mở /login khi còn phiên): chuyển đi luôn.
+  // Đã đăng nhập (vừa đăng nhập xong hoặc mở /login khi còn phiên): chuyển đi luôn.
   if (isAuthenticated) {
     return <Navigate to={targetAfterLogin(location.state?.from, role)} replace />;
   }
+
+  let content;
+  if (isMock) content = <MockLogin />;
+  else if (!cognitoReady) {
+    content = (
+      <Alert icon={<IconInfoCircle />} color="yellow">
+        {COGNITO_NOT_CONFIGURED}
+      </Alert>
+    );
+  } else content = <CognitoLogin />;
 
   return (
     <>
       <PageHeader title="Đăng nhập" description="Đăng nhập bằng email và mật khẩu." />
       <Card withBorder padding="xl" maw={480}>
-        {isMock ? (
-          <Stack>
-            <Text size="sm" c="dimmed">
-              Chế độ thử (chưa kết nối Cognito): chọn vai trò để xem các trang.
-            </Text>
-            <Button leftSection={<IconUser size={18} />} onClick={() => loginAs(ROLES.CANDIDATE)}>
-              Vào thử: Ứng viên
-            </Button>
-            <Button
-              variant="light"
-              leftSection={<IconBriefcase size={18} />}
-              onClick={() => loginAs(ROLES.EMPLOYER)}
-            >
-              Vào thử: Nhà tuyển dụng
-            </Button>
-          </Stack>
-        ) : (
-          <Alert icon={<IconInfoCircle />} title="Chưa kết nối Cognito (Đợt 2)">
-            Đăng nhập thật sẽ có ở Đợt 2.
-          </Alert>
-        )}
+        {content}
       </Card>
     </>
   );

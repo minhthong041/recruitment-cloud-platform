@@ -1,8 +1,10 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { setIdentityHeadersProvider, setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ApiError, apiGet, setIdentityHeadersProvider, setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
+import * as cognito from "./cognito.js";
 import { isMockMode, ROLE_LABELS } from "./mode.js";
 
 const STORAGE_KEY = "rcp.mockUser";
+const NO_ROLE = "Tài khoản chưa được gán vai trò, vui lòng thử lại sau hoặc liên hệ quản trị.";
 
 // sub cố định cho mỗi vai trò thử: service cần UUID, và dữ liệu tạo khi thử local còn giữ qua các lần đăng nhập.
 export const MOCK_SUBS = {
@@ -30,23 +32,39 @@ function readStoredUser() {
   }
 }
 
+/** Gọi hàm Cognito, đổi lỗi sang câu tiếng Việt để trang hiện thẳng `error.message`. */
+async function translated(fn) {
+  try {
+    return await fn();
+  } catch (error) {
+    throw new Error(cognito.cognitoErrorMessage(error));
+  }
+}
+
 /**
  * Cung cấp thông tin đăng nhập cho toàn app.
- * `user` có dạng claims của ID token Cognito (sub, email, name, cognito:groups) để Đợt 2
- * chỉ cần thay nguồn dữ liệu (Cognito) mà không phải sửa các trang.
+ * `user` là claims của ID token Cognito (sub, email, cognito:groups); chế độ giả lập tạo claims giả cùng dạng.
  */
 export function AuthProvider({ children }) {
   const isMock = isMockMode();
+  const [cognitoReady] = useState(() => !isMock && cognito.configureCognito());
   const [user, setUser] = useState(readStoredUser);
-  // Bản sao đồng bộ của `user` cho handler 401: nhiều request cùng trả 401 thì chỉ request đầu
-  // còn thấy phiên, các request sau không báo hết phiên lần nữa.
+  // Chế độ Cognito: đang đọc phiên Amplify lúc mở app (F5); RequireRole chờ thay vì đẩy về /login.
+  const [initializing, setInitializing] = useState(cognitoReady);
+  // Bản sao đồng bộ của `user` cho handler 401 và tokenProvider: nhiều request cùng lỗi thì chỉ request
+  // đầu còn thấy phiên, các request sau không báo hết phiên lần nữa.
   const userRef = useRef(user);
+
+  const applyUser = useCallback((next) => {
+    userRef.current = next;
+    setUser(next);
+  }, []);
 
   const logout = useCallback(() => {
     sessionStorage.removeItem(STORAGE_KEY);
-    userRef.current = null;
-    setUser(null);
-  }, []);
+    if (!isMock) cognito.logout().catch(() => {});
+    applyUser(null);
+  }, [isMock, applyUser]);
 
   const loginAs = useCallback(
     (role) => {
@@ -58,22 +76,91 @@ export function AuthProvider({ children }) {
         "cognito:groups": [role],
       };
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(mockUser));
-      userRef.current = mockUser;
-      setUser(mockUser);
+      applyUser(mockUser);
     },
-    [isMock],
+    [isMock, applyUser],
   );
 
-  // Phiên hết hạn (API trả 401): AppLayout thấy cờ này thì chuyển về /login, kể cả từ trang công khai.
+  useEffect(() => {
+    if (!cognitoReady) return undefined;
+    let active = true;
+    cognito
+      .currentClaims()
+      .then((claims) => {
+        if (!active || !claims) return;
+        if (claims["cognito:groups"]?.length) applyUser(claims);
+        // Phiên Amplify không có vai trò: đăng xuất hẳn, không giữ token mồ côi trong localStorage.
+        else cognito.logout().catch(() => {});
+      })
+      .finally(() => {
+        if (active) setInitializing(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [cognitoReady, applyUser]);
+
+  /** Sau khi Cognito đăng nhập xong: đọc claims, bắt buộc có vai trò, tạo bản ghi users ở User Service. */
+  const establishSession = useCallback(async () => {
+    const claims = await cognito.currentClaims();
+    if (!claims?.["cognito:groups"]?.length) {
+      await cognito.logout().catch(() => {});
+      applyUser(null);
+      throw new Error(NO_ROLE);
+    }
+    applyUser(claims);
+    // Các API khác của User Service trả 404 khi chưa có bản ghi users; lỗi ở đây không chặn đăng nhập.
+    apiGet("/api/users/me").catch(() => {});
+  }, [applyUser]);
+
+  const signIn = useCallback(
+    async (email, password) => {
+      const status = await translated(() => cognito.login(email, password));
+      if (status === "signedIn") await establishSession();
+      return status;
+    },
+    [establishSession],
+  );
+
+  const signUp = useCallback((data) => translated(() => cognito.register(data)), []);
+
+  const confirmSignUp = useCallback(
+    async (email, code) => {
+      const result = await translated(() => cognito.confirmRegistration(email, code));
+      if (result.signedIn) await establishSession();
+      return result;
+    },
+    [establishSession],
+  );
+
+  const resendCode = useCallback((email) => translated(() => cognito.resendCode(email)), []);
+
+  // Phiên hết hạn (API trả 401 hoặc không làm mới được token): AppLayout thấy cờ này thì chuyển về /login.
   const [sessionExpired, setSessionExpired] = useState(false);
   const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
 
   // useLayoutEffect chạy trước mọi useEffect của trang con, nên lời gọi API đầu tiên của trang
   // (khi F5) đã có token provider và handler 401.
   useLayoutEffect(() => {
-    // TODO (Đợt 2): trả ID token của Cognito. Chế độ giả lập không có token thật.
-    setTokenProvider(() => null);
-    setIdentityHeadersProvider(isMock ? () => mockIdentityHeaders(userRef.current) : null);
+    if (isMock) {
+      setTokenProvider(() => null);
+      setIdentityHeadersProvider(() => mockIdentityHeaders(userRef.current));
+    } else {
+      // Khách không gửi token. Có phiên mà không còn token (refresh token hết hạn) → client coi là hết phiên.
+      // Lỗi tạm thời khi làm mới (mạng chập chờn) → lỗi kết nối, giữ phiên để thử lại sau.
+      setTokenProvider(async () => {
+        if (!userRef.current) return null;
+        let token;
+        try {
+          token = await cognito.getIdToken();
+        } catch {
+          throw new ApiError(0, "Không kết nối được máy chủ đăng nhập, vui lòng thử lại.");
+        }
+        if (!token) throw new Error("Không lấy được ID token.");
+        return token;
+      });
+      setIdentityHeadersProvider(null);
+    }
     setUnauthorizedHandler(() => {
       // Khách gọi nhầm API cần đăng nhập: không có phiên nào để báo hết hạn, trang tự xử lý lỗi.
       if (!userRef.current) return;
@@ -94,12 +181,31 @@ export function AuthProvider({ children }) {
       role,
       isAuthenticated: Boolean(user),
       isMock,
+      cognitoReady,
+      initializing,
       loginAs,
       logout,
+      signIn,
+      signUp,
+      confirmSignUp,
+      resendCode,
       sessionExpired,
       clearSessionExpired,
     };
-  }, [user, isMock, loginAs, logout, sessionExpired, clearSessionExpired]);
+  }, [
+    user,
+    isMock,
+    cognitoReady,
+    initializing,
+    loginAs,
+    logout,
+    signIn,
+    signUp,
+    confirmSignUp,
+    resendCode,
+    sessionExpired,
+    clearSessionExpired,
+  ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
