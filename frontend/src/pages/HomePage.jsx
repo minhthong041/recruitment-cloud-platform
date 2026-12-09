@@ -56,7 +56,8 @@ export default function HomePage() {
   const catalog = useApiData(loadCatalog, []);
   const latest = useLatestJobs();
 
-  // Kỹ năng và tỉnh/thành là bản nháp: chỉ lọc khi bấm "Tìm việc" (hoặc Enter); đồng bộ lại khi URL đổi (Back, link chia sẻ).
+  // Kỹ năng và tỉnh/thành là bản nháp: chỉ lọc khi bấm "Tìm việc" (hoặc Enter) hoặc khi chọn một nút lọc;
+  // đồng bộ lại khi URL đổi (Back, link chia sẻ, phân trang).
   const [draftSkills, setDraftSkills] = useState(filters.skills);
   const [draftProvince, setDraftProvince] = useState(filters.province_code);
   // Theo mỗi lần điều hướng (kể cả "Xóa lọc", Back) chứ không chỉ khi giá trị đổi: bản nháp chưa áp dụng phải mất theo.
@@ -187,7 +188,8 @@ export default function HomePage() {
       <JobFilters
         filters={filters}
         options={options}
-        onChange={update}
+        // Bản nháp đang hiện trong ô tìm kiếm được áp dụng cùng nút lọc, để kết quả khớp với những gì người dùng thấy.
+        onChange={(changes) => update({ skills: draftSkills, province_code: draftProvince, ...changes })}
         hasFilters={hasFilters}
         onClear={() => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])))}
       />

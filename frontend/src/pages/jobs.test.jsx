@@ -209,9 +209,9 @@ describe("Danh sách việc làm", () => {
     await waitFor(() => expect(router.state.location.search).toBe(""));
   });
 
-  it("Xóa lọc also clears an unapplied search-box draft", async () => {
+  it("a filter pill also applies the unapplied search-box draft", async () => {
     const user = userEvent.setup();
-    mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
     const router = renderAt("/");
     await screen.findByTestId("job-count");
 
@@ -219,11 +219,26 @@ describe("Danh sách việc làm", () => {
     await user.click(await screen.findByRole("option", { name: "TP. Hồ Chí Minh", hidden: true }));
     await user.click(screen.getByRole("button", { name: /Hình thức/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Từ xa" }));
-    await waitFor(() => expect(router.state.location.search).toBe("?work_model=remote"));
+
+    await waitFor(() => expect(router.state.location.search).toBe("?province_code=79&work_model=remote"));
+    await waitFor(() => expect(lastJobsQuery(fetch).get("province_code")).toBe("79"));
+    expect(screen.getByRole("textbox", { name: "Tỉnh/thành" })).toHaveValue("TP. Hồ Chí Minh");
+  });
+
+  it("Xóa lọc also clears an unapplied search-box draft", async () => {
+    const user = userEvent.setup();
+    mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    const router = renderAt("/?work_model=remote");
+    await screen.findByTestId("job-count");
+
+    await user.click(screen.getByRole("textbox", { name: "Tỉnh/thành" }));
+    await user.click(await screen.findByRole("option", { name: "TP. Hồ Chí Minh", hidden: true }));
+    expect(router.state.location.search).toBe("?work_model=remote");
+    expect(screen.getByRole("textbox", { name: "Tỉnh/thành" })).toHaveValue("TP. Hồ Chí Minh");
 
     await user.click(screen.getByRole("button", { name: "Xóa lọc" }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
-    expect(screen.getByRole("textbox", { name: "Tỉnh/thành" })).toHaveValue("");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Tỉnh/thành" })).toHaveValue(""));
   });
 
   it("work model pill still works when the catalog fails", async () => {
