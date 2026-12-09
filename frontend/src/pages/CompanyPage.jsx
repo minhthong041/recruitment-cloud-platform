@@ -5,7 +5,7 @@ import { apiGet } from "../api/client.js";
 import { mediaUrl } from "../api/uploads.js";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
-import { JobCard } from "../components/JobCard.jsx";
+import { JobGrid } from "../components/JobCard.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
 import { PageHeader } from "../components/PageHeader.jsx";
 import { useApiData } from "../hooks/useApiData.js";
@@ -42,11 +42,7 @@ function OpenJobs({ employerId }) {
     const totalPages = Math.max(1, Math.ceil(data.count / PAGE_SIZE));
     content = (
       <>
-        <Stack gap="sm">
-          {data.results.map((job) => (
-            <JobCard key={job.id} job={job} />
-          ))}
-        </Stack>
+        <JobGrid jobs={data.results} />
         {totalPages > 1 && (
           <Group justify="center" mt="lg">
             <Pagination value={page} onChange={goTo} total={totalPages} />

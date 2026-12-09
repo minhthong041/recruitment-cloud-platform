@@ -22,7 +22,7 @@ import { apiGet } from "../api/client.js";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
 import { FeaturedCompanies } from "../components/FeaturedCompanies.jsx";
-import { JobCard } from "../components/JobCard.jsx";
+import { JobGrid } from "../components/JobCard.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
 import { useApiData } from "../hooks/useApiData.js";
 import { EMPLOYMENT_TYPE_LABELS, WORK_MODEL_LABELS } from "../utils/jobs.js";
@@ -119,11 +119,7 @@ export default function HomePage() {
   } else {
     content = (
       <>
-        <Stack gap="sm">
-          {jobs.data.results.map((job) => (
-            <JobCard key={job.id} job={job} />
-          ))}
-        </Stack>
+        <JobGrid jobs={jobs.data.results} />
         {totalPages > 1 && (
           <Group justify="center" mt="lg">
             <Pagination value={page} onChange={(value) => update({ page: value > 1 ? value : "" })} total={totalPages} />

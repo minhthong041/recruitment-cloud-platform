@@ -187,7 +187,9 @@ describe("JobCard", () => {
     expect(link).toHaveAttribute("href", `/jobs/${job.id}`);
     expect(screen.getByText("Backend Developer")).toBeInTheDocument();
     expect(screen.getByText("Hà Nội")).toBeInTheDocument();
-    expect(screen.getByText("Kết hợp")).toBeInTheDocument();
+    expect(screen.getByText("15 – 25 triệu")).toBeInTheDocument();
+    // Hình thức làm việc chỉ hiện ở trang chi tiết (thiết kế Peacock).
+    expect(screen.queryByText("Kết hợp")).toBeNull();
   });
 
   it("formats salary range", () => {

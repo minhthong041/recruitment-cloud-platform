@@ -94,6 +94,23 @@ describe("Danh sách việc làm", () => {
     expect(query.has("currency")).toBe(false);
   });
 
+  it("job card shows short salary, province, deadline and at most 3 skills", async () => {
+    const skills = ["Python", "SQL", "Docker", "AWS"].map((name, i) => ({ id: i + 1, name, slug: name.toLowerCase() }));
+    const job = { ...JOB, salary_min: "20000000.00", salary_max: "30000000.00", skills, deadline: "2099-01-01" };
+    mockApi({ ...CATALOG, "GET /api/jobs": page([job], 1) });
+    renderAt("/");
+
+    const card = await screen.findByRole("link", { name: /Backend Developer/ });
+    expect(card).toHaveTextContent("20 – 30 triệu");
+    expect(card).toHaveTextContent("Hà Nội");
+    expect(card).toHaveTextContent(/Còn \d+ ngày/);
+    expect(card).toHaveTextContent("Docker");
+    expect(card).not.toHaveTextContent("AWS");
+    expect(card).toHaveTextContent("+1");
+    expect(within(card).queryByText("Xem chi tiết")).toBeNull();
+    expect(within(card).queryByText("Toàn thời gian")).toBeNull();
+  });
+
   it("shows featured companies ranked by number of open jobs, linking to the company page", async () => {
     const other = { ...JOB, id: "5f0c6a52-0000-4000-8000-000000000002", employer_id: "other-employer", company_name: "Công ty XYZ" };
     mockApi({ ...CATALOG, "GET /api/jobs": page([other, JOB, { ...JOB, id: "5f0c6a52-0000-4000-8000-000000000003" }], 3) });
