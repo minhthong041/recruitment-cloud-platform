@@ -6,7 +6,7 @@ import { mediaUrl } from "../api/uploads.js";
 import { ApplyButton } from "../components/ApplyButton.jsx";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
-import { formatSalary } from "../components/JobCard.jsx";
+import { formatSalary } from "../utils/salary.js";
 import { LoadingState } from "../components/LoadingState.jsx";
 import { PageHeader } from "../components/PageHeader.jsx";
 import { useApiData } from "../hooks/useApiData.js";

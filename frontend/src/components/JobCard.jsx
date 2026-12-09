@@ -2,6 +2,7 @@ import { Avatar, Badge, Box, Button, Card, Group, Stack, Text } from "@mantine/c
 import { IconCash, IconClock, IconMapPin, IconSparkles } from "@tabler/icons-react";
 import { Link } from "react-router";
 import { mediaUrl } from "../api/uploads.js";
+import { formatSalary } from "../utils/salary.js";
 import {
   daysUntilDeadline,
   EMPLOYMENT_TYPE_LABELS as EMPLOYMENT_TYPES,
@@ -12,17 +13,7 @@ import {
 
 const MAX_SKILLS = 3;
 
-function formatMoney(value) {
-  return Number(value).toLocaleString("vi-VN");
-}
-
-export function formatSalary({ salary_min, salary_max, currency }) {
-  const unit = currency ?? "";
-  if (salary_min && salary_max) return `${formatMoney(salary_min)} – ${formatMoney(salary_max)} ${unit}`.trim();
-  if (salary_min) return `Từ ${formatMoney(salary_min)} ${unit}`.trim();
-  if (salary_max) return `Đến ${formatMoney(salary_max)} ${unit}`.trim();
-  return "Thỏa thuận";
-}
+export { formatSalary } from "../utils/salary.js";
 
 function Deadline({ days }) {
   if (days === null) return null;
