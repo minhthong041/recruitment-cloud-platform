@@ -102,13 +102,13 @@ function CompanyForm({ profile, onSaved }) {
     <form onSubmit={form.onSubmit(handleSubmit)} noValidate>
       <Stack maw={640}>
         {!profile && (
-          <Alert icon={<IconInfoCircle />} color="indigo" variant="light">
+          <Alert icon={<IconInfoCircle />} color="peacock" variant="light">
             Bạn chưa có hồ sơ công ty. Cần lưu hồ sơ trước khi đăng tin tuyển dụng.
           </Alert>
         )}
 
         <Group align="center">
-          <Avatar src={logoSrc} size={72} radius="md" color="indigo">
+          <Avatar src={logoSrc} size={72} radius="md" color="peacock">
             {(form.values.company_name || "?").charAt(0).toUpperCase()}
           </Avatar>
           <Stack gap={4}>

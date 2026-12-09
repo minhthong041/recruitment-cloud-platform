@@ -30,7 +30,7 @@ function renderAt(path, role) {
 }
 
 const PAGES = [
-  ["/", null, "Việc làm"],
+  ["/", null, "Tìm công việc phù hợp với bạn"],
   ["/jobs/123", null, "Chi tiết tin tuyển dụng"],
   ["/companies/abc", null, "Hồ sơ công ty"],
   ["/login", null, "Đăng nhập"],
@@ -51,7 +51,7 @@ const PAGES = [
 describe("routing", () => {
   it("home is public", async () => {
     renderAt("/");
-    expect(await screen.findByRole("heading", { name: "Việc làm" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Tìm công việc phù hợp với bạn" })).toBeInTheDocument();
   });
 
   it.each(PAGES)("%s renders its title", async (path, role, title) => {
@@ -187,7 +187,9 @@ describe("JobCard", () => {
     expect(link).toHaveAttribute("href", `/jobs/${job.id}`);
     expect(screen.getByText("Backend Developer")).toBeInTheDocument();
     expect(screen.getByText("Hà Nội")).toBeInTheDocument();
-    expect(screen.getByText("Kết hợp")).toBeInTheDocument();
+    expect(screen.getByText("15 – 25 triệu")).toBeInTheDocument();
+    // Hình thức làm việc chỉ hiện ở trang chi tiết (thiết kế Peacock).
+    expect(screen.queryByText("Kết hợp")).toBeNull();
   });
 
   it("formats salary range", () => {

@@ -1,13 +1,14 @@
-import { Anchor, Avatar, Card, Group, Pagination, Stack, Text, Title } from "@mantine/core";
-import { useEffect } from "react";
+import { Anchor, Avatar, Box, Card, Group, Pagination, Paper, Stack, Text, Title } from "@mantine/core";
+import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { apiGet } from "../api/client.js";
 import { mediaUrl } from "../api/uploads.js";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
-import { JobCard } from "../components/JobCard.jsx";
+import { JobGrid } from "../components/JobCard.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
 import { PageHeader } from "../components/PageHeader.jsx";
+import { SectionTitle } from "../components/SectionTitle.jsx";
 import { useApiData } from "../hooks/useApiData.js";
 import { safeHttpUrl } from "../utils/format.js";
 
@@ -19,7 +20,8 @@ function readPage(params) {
   return Number.isFinite(page) && page > 1 ? page : 1;
 }
 
-function OpenJobs({ employerId }) {
+/** Tin đang tuyển của công ty, có phân trang; báo tổng số tin lên trang qua `onCount`. */
+function OpenJobs({ employerId, onCount }) {
   const [params, setParams] = useSearchParams();
   const page = readPage(params);
   const { data, error, loading, reload } = useApiData(
@@ -32,6 +34,8 @@ function OpenJobs({ employerId }) {
   useEffect(() => {
     if (error?.status === 404 && page > 1) setParams({});
   }, [error, page, setParams]);
+  const count = data?.count ?? null;
+  useEffect(() => onCount(count), [count, onCount]);
 
   let content;
   if (loading) content = <LoadingState />;
@@ -42,11 +46,7 @@ function OpenJobs({ employerId }) {
     const totalPages = Math.max(1, Math.ceil(data.count / PAGE_SIZE));
     content = (
       <>
-        <Stack gap="sm">
-          {data.results.map((job) => (
-            <JobCard key={job.id} job={job} />
-          ))}
-        </Stack>
+        <JobGrid jobs={data.results} />
         {totalPages > 1 && (
           <Group justify="center" mt="lg">
             <Pagination value={page} onChange={goTo} total={totalPages} />
@@ -58,17 +58,18 @@ function OpenJobs({ employerId }) {
 
   return (
     <>
-      <Title order={3} mt="xl" mb="md">
-        Việc đang tuyển{data ? ` (${data.count})` : ""}
-      </Title>
+      <SectionTitle mt="xl" mb="md">
+        Việc làm đang tuyển{data ? ` (${data.count})` : ""}
+      </SectionTitle>
       {content}
     </>
   );
 }
 
-/** Hồ sơ công ty công khai (`/companies/:id`, id = Cognito sub của nhà tuyển dụng) và các tin đang tuyển. */
+/** Hồ sơ công ty công khai (`/companies/:id`, id = Cognito sub của nhà tuyển dụng): ảnh bìa màu, giới thiệu, tin đang tuyển. */
 export default function CompanyPage() {
   const { id } = useParams();
+  const [openCount, setOpenCount] = useState(null);
   const { data: company, error, loading, reload } = useApiData(
     (signal) => apiGet(`/api/users/${id}/company-profile`, { signal }),
     [id],
@@ -102,28 +103,50 @@ export default function CompanyPage() {
   const website = safeHttpUrl(company.website);
   return (
     <>
-      <Group gap="md" mb="lg" wrap="nowrap" align="center">
-        <Avatar src={mediaUrl(company.logo_key)} name={company.company_name} color="initials" radius="md" size={72} />
-        <Stack gap={4} style={{ minWidth: 0 }}>
-          <Title order={2}>{company.company_name}</Title>
-          {website && (
-            <Anchor href={website} target="_blank" rel="noopener noreferrer" truncate>
-              {website}
-            </Anchor>
-          )}
-        </Stack>
-      </Group>
-      <Card withBorder padding="lg">
-        <Text fw={600} mb="xs">
-          Giới thiệu
-        </Text>
+      <Paper withBorder radius="lg" mb="lg" style={{ overflow: "hidden" }}>
+        <Box
+          h={110}
+          style={{ background: "linear-gradient(135deg, var(--mantine-color-peacock-9), var(--mantine-color-peacock-6))" }}
+        />
+        <Group gap="md" px="lg" pb="lg" wrap="nowrap" align="flex-end">
+          <Avatar
+            src={mediaUrl(company.logo_key)}
+            name={company.company_name}
+            color="initials"
+            radius="md"
+            size={88}
+            mt={-44}
+            bg="white"
+            style={{ flexShrink: 0, border: "4px solid white", boxShadow: "var(--mantine-shadow-md)" }}
+          />
+          <Stack gap={2} pt="sm" style={{ minWidth: 0 }}>
+            <Title order={2} style={{ overflowWrap: "anywhere" }}>
+              {company.company_name}
+            </Title>
+            <Group gap="md" wrap="wrap">
+              {website && (
+                <Anchor href={website} target="_blank" rel="noopener noreferrer" size="sm" truncate>
+                  {website}
+                </Anchor>
+              )}
+              {openCount != null && (
+                <Text size="sm" c="dimmed">
+                  {openCount.toLocaleString("vi-VN")} việc làm đang tuyển
+                </Text>
+              )}
+            </Group>
+          </Stack>
+        </Group>
+      </Paper>
+      <Card withBorder padding="lg" radius="md">
+        <SectionTitle>Giới thiệu công ty</SectionTitle>
         {company.description ? (
           <Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{company.description}</Text>
         ) : (
           <Text c="dimmed">Công ty chưa có phần giới thiệu.</Text>
         )}
       </Card>
-      <OpenJobs employerId={id} />
+      <OpenJobs employerId={id} onCount={setOpenCount} />
     </>
   );
 }

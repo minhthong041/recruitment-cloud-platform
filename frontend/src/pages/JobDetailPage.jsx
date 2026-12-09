@@ -1,17 +1,18 @@
-import { Alert, Anchor, Avatar, Badge, Button, Card, Grid, Group, Stack, Text, Title } from "@mantine/core";
-import { IconArrowLeft, IconInfoCircle } from "@tabler/icons-react";
+import { Alert, Anchor, Avatar, Badge, Button, Card, Grid, Group, SimpleGrid, Stack, Text, ThemeIcon, Title } from "@mantine/core";
+import { IconArrowLeft, IconCalendarTime, IconCash, IconInfoCircle, IconMapPin } from "@tabler/icons-react";
 import { Link, useParams } from "react-router";
 import { apiGet } from "../api/client.js";
 import { mediaUrl } from "../api/uploads.js";
 import { ApplyButton } from "../components/ApplyButton.jsx";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
-import { formatSalary } from "../components/JobCard.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
 import { PageHeader } from "../components/PageHeader.jsx";
+import { SalaryText } from "../components/SalaryText.jsx";
+import { SectionTitle } from "../components/SectionTitle.jsx";
 import { useApiData } from "../hooks/useApiData.js";
-import { formatDate, safeHttpUrl } from "../utils/format.js";
-import { EMPLOYMENT_TYPE_LABELS, isAcceptingApplications, WORK_MODEL_LABELS } from "../utils/jobs.js";
+import { formatDate } from "../utils/format.js";
+import { daysUntilDeadline, EMPLOYMENT_TYPE_LABELS, isAcceptingApplications, WORK_MODEL_LABELS } from "../utils/jobs.js";
 
 const DEFAULT_TITLE = "Chi tiết tin tuyển dụng";
 
@@ -20,65 +21,93 @@ function Paragraphs({ children }) {
   return <Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{children}</Text>;
 }
 
-function InfoRow({ label, children }) {
-  return (
-    <div>
-      <Text size="sm" c="dimmed">
-        {label}
-      </Text>
-      <Text fw={500}>{children}</Text>
-    </div>
-  );
-}
-
 function BackLink() {
   return (
-    <Button component={Link} to="/" variant="subtle" leftSection={<IconArrowLeft size={16} />} px={0}>
+    <Button component={Link} to="/" variant="subtle" leftSection={<IconArrowLeft size={16} />} px={0} mb="xs">
       Danh sách việc làm
     </Button>
   );
 }
 
-function CompanyCard({ job, company }) {
+/** Một ô trong khối tóm tắt: biểu tượng tròn, nhãn mờ, giá trị. */
+function Stat({ icon: Icon, label, children }) {
+  return (
+    <Group gap="sm" wrap="nowrap" align="center">
+      <ThemeIcon variant="light" radius="xl" size="lg">
+        <Icon size={20} stroke={1.6} />
+      </ThemeIcon>
+      <Stack gap={0} style={{ minWidth: 0 }}>
+        <Text size="xs" c="dimmed">
+          {label}
+        </Text>
+        {children}
+      </Stack>
+    </Group>
+  );
+}
+
+function deadlineText(job) {
+  const days = daysUntilDeadline(job.deadline);
+  if (days === null) return "Không giới hạn";
+  if (days < 0) return formatDate(job.deadline);
+  return days === 0 ? "Hạn nộp hôm nay" : `Còn ${days} ngày`;
+}
+
+function InfoRow({ label, children }) {
+  return (
+    <Group justify="space-between" gap="sm" wrap="nowrap">
+      <Text size="sm" c="dimmed">
+        {label}
+      </Text>
+      <Text size="sm" fw={500} ta="right">
+        {children}
+      </Text>
+    </Group>
+  );
+}
+
+function CompanyCard({ job, company, openCount }) {
   const name = company?.company_name ?? job.company_name;
   const logoKey = company ? company.logo_key : job.company_logo_key;
-  const website = safeHttpUrl(company?.website);
   return (
-    <Card withBorder padding="lg">
-      <Stack gap="sm">
-        <Text fw={600}>Về công ty</Text>
+    <Card withBorder padding="lg" radius="md">
+      <Stack gap="md">
         <Group gap="sm" wrap="nowrap">
-          <Avatar src={mediaUrl(logoKey)} name={name} color="initials" radius="md" size="lg" />
+          <Avatar src={mediaUrl(logoKey)} name={name} color="initials" radius="md" size={56} />
           <Stack gap={2} style={{ minWidth: 0 }}>
-            <Text fw={600}>{name}</Text>
-            {website && (
-              <Anchor href={website} target="_blank" rel="noopener noreferrer" size="sm" truncate>
-                {website}
-              </Anchor>
+            <Text fw={700} lineClamp={2}>
+              {name}
+            </Text>
+            {openCount != null && (
+              <Text size="sm" c="dimmed">
+                {openCount.toLocaleString("vi-VN")} tin đang tuyển
+              </Text>
             )}
           </Stack>
         </Group>
-        {company?.description && (
-          <Text size="sm" c="dimmed" lineClamp={4} style={{ whiteSpace: "pre-wrap" }}>
-            {company.description}
-          </Text>
-        )}
-        <Button component={Link} to={`/companies/${job.employer_id}`} variant="light">
-          Xem công ty và các tin khác
+        <Button component={Link} to={`/companies/${job.employer_id}`} variant="light" fullWidth>
+          Xem công ty
         </Button>
       </Stack>
     </Card>
   );
 }
 
-/** Chi tiết tin (công khai): nội dung tin, thông tin chung, công ty và nút nộp hồ sơ (ApplyButton của B). */
+/** Chi tiết tin (công khai): khối tóm tắt có nút nộp hồ sơ (ApplyButton của B), nội dung tin, thẻ công ty, thông tin chung. */
 export default function JobDetailPage() {
   const { id } = useParams();
   const { data: job, error, loading, reload } = useApiData((signal) => apiGet(`/api/jobs/${id}`, { signal }), [id]);
   const employerId = job?.employer_id;
-  // Hồ sơ công ty chỉ để hiện thêm; lỗi thì dùng tên/logo đã sao chép trong tin.
+  // Hồ sơ công ty và số tin chỉ để hiện thêm; lỗi thì dùng tên/logo trong tin và ẩn số tin.
   const company = useApiData(
     (signal) => (employerId ? apiGet(`/api/users/${employerId}/company-profile`, { signal }) : Promise.resolve(null)),
+    [employerId],
+  );
+  const openJobs = useApiData(
+    (signal) =>
+      employerId
+        ? apiGet("/api/jobs", { query: { employer_id: employerId, page_size: 1 }, signal }).then((data) => data.count)
+        : Promise.resolve(null),
     [employerId],
   );
 
@@ -112,75 +141,70 @@ export default function JobDetailPage() {
   }
 
   const accepting = isAcceptingApplications(job);
-  const deadline = formatDate(job.deadline);
 
   return (
     <>
       <BackLink />
-      <PageHeader
-        title={job.title}
-        description={
-          <>
-            <Anchor component={Link} to={`/companies/${job.employer_id}`} inherit>
-              {job.company_name}
-            </Anchor>
-            {` · ${job.province?.name ?? ""}`}
-            {deadline && ` · Hạn nộp ${deadline}`}
-          </>
-        }
-        actions={<ApplyButton jobId={id} disabled={!accepting} />}
-      />
-      {!accepting && (
-        <Alert color="gray" icon={<IconInfoCircle />} mb="lg">
-          {job.status === "Closed" ? "Tin đã đóng, không nhận hồ sơ mới." : "Tin đã hết hạn nộp hồ sơ."}
-        </Alert>
-      )}
       <Grid gutter="lg">
         <Grid.Col span={{ base: 12, md: 8 }}>
-          <Card withBorder padding="lg">
-            <Stack gap="lg">
-              <div>
-                <Title order={4} mb="xs">
-                  Mô tả công việc
-                </Title>
-                <Paragraphs>{job.description}</Paragraphs>
-              </div>
-              <div>
-                <Title order={4} mb="xs">
-                  Yêu cầu
-                </Title>
-                <Paragraphs>{job.requirements}</Paragraphs>
-              </div>
-            </Stack>
-          </Card>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 4 }}>
           <Stack gap="lg">
-            <Card withBorder padding="lg">
-              <Stack gap="sm">
-                <InfoRow label="Mức lương">
-                  <Text span c="indigo" fw={600} inherit>
-                    {formatSalary(job)}
-                  </Text>
-                </InfoRow>
-                <InfoRow label="Hình thức làm việc">{WORK_MODEL_LABELS[job.work_model] ?? job.work_model}</InfoRow>
-                <InfoRow label="Loại hình">{EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}</InfoRow>
-                <InfoRow label="Địa điểm">{job.province?.name}</InfoRow>
-                <InfoRow label="Hạn nộp">{deadline || "Không giới hạn"}</InfoRow>
-                <InfoRow label="Ngày đăng">{formatDate(job.created_at)}</InfoRow>
+            <Card withBorder padding="lg" radius="md">
+              <Stack gap="md">
+                <Stack gap={4}>
+                  <Title order={2} style={{ overflowWrap: "anywhere" }}>
+                    {job.title}
+                  </Title>
+                  <Anchor component={Link} to={`/companies/${job.employer_id}`} c="gray.7">
+                    {job.company_name}
+                  </Anchor>
+                </Stack>
+                <SimpleGrid cols={{ base: 1, xs: 3 }} spacing="md">
+                  <Stat icon={IconCash} label="Mức lương">
+                    <SalaryText job={job} size="sm" />
+                  </Stat>
+                  <Stat icon={IconMapPin} label="Địa điểm">
+                    <Text size="sm" fw={600}>
+                      {job.province?.name}
+                    </Text>
+                  </Stat>
+                  <Stat icon={IconCalendarTime} label="Hạn nộp">
+                    <Text size="sm" fw={600}>
+                      {deadlineText(job)}
+                    </Text>
+                  </Stat>
+                </SimpleGrid>
+                {!accepting && (
+                  <Alert color="gray" icon={<IconInfoCircle />}>
+                    {job.status === "Closed" ? "Tin đã đóng, không nhận hồ sơ mới." : "Tin đã hết hạn nộp hồ sơ."}
+                  </Alert>
+                )}
+                <ApplyButton jobId={id} disabled={!accepting} size="md" fullWidth />
+              </Stack>
+            </Card>
+
+            <Card withBorder padding="lg" radius="md">
+              <Stack gap="lg">
+                <div>
+                  <SectionTitle>Mô tả công việc</SectionTitle>
+                  <Paragraphs>{job.description}</Paragraphs>
+                </div>
+                <div>
+                  <SectionTitle>Yêu cầu</SectionTitle>
+                  <Paragraphs>{job.requirements}</Paragraphs>
+                </div>
                 {job.skills.length > 0 && (
                   <div>
-                    <Text size="sm" c="dimmed" mb={4}>
-                      Kỹ năng
-                    </Text>
+                    <SectionTitle>Kỹ năng</SectionTitle>
                     <Group gap={6}>
                       {job.skills.map((skill) => (
                         <Badge
                           key={skill.id}
                           variant="light"
+                          radius="sm"
+                          tt="none"
                           component={Link}
                           to={`/?skills=${encodeURIComponent(skill.slug)}`}
-                          style={{ cursor: "pointer", textTransform: "none" }}
+                          style={{ cursor: "pointer" }}
                         >
                           {skill.name}
                         </Badge>
@@ -190,7 +214,22 @@ export default function JobDetailPage() {
                 )}
               </Stack>
             </Card>
-            <CompanyCard job={job} company={company.data} />
+          </Stack>
+        </Grid.Col>
+
+        <Grid.Col span={{ base: 12, md: 4 }}>
+          <Stack gap="lg">
+            <CompanyCard job={job} company={company.data} openCount={openJobs.error ? null : openJobs.data} />
+            <Card withBorder padding="lg" radius="md">
+              <Text fw={700} mb="sm">
+                Thông tin chung
+              </Text>
+              <Stack gap="xs">
+                <InfoRow label="Hình thức">{WORK_MODEL_LABELS[job.work_model] ?? job.work_model}</InfoRow>
+                <InfoRow label="Loại hình">{EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type}</InfoRow>
+                <InfoRow label="Ngày đăng">{formatDate(job.created_at)}</InfoRow>
+              </Stack>
+            </Card>
           </Stack>
         </Grid.Col>
       </Grid>

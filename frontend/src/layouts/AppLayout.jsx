@@ -124,7 +124,7 @@ function AccountArea() {
       <Menu position="bottom-end" withArrow>
         <Menu.Target>
           <UnstyledButton aria-label="Tài khoản">
-            <Avatar color="indigo" radius="xl" size="md">
+            <Avatar color="peacock" radius="xl" size="md">
               {(user.name ?? user.email ?? "?").charAt(0).toUpperCase()}
             </Avatar>
           </UnstyledButton>
@@ -177,8 +177,8 @@ export function AppLayout() {
             <Group gap="md" wrap="nowrap">
               <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
               <Group component={Link} to="/" gap={6} wrap="nowrap" style={{ textDecoration: "none" }}>
-                <IconBriefcase2 size={24} color="var(--mantine-color-indigo-6)" />
-                <Text fw={700} c="indigo.7">
+                <IconBriefcase2 size={24} color="var(--mantine-primary-color-filled)" />
+                <Text fw={700} c="peacock.7">
                   Recruitment Cloud
                 </Text>
               </Group>

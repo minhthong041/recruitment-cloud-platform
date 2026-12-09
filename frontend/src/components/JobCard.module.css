@@ -1,0 +1,19 @@
+.card {
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.card:hover {
+  border-color: var(--mantine-color-peacock-2);
+  box-shadow: var(--mantine-shadow-sm);
+}
+
+.card:hover .title {
+  color: var(--mantine-color-peacock-7);
+}
+
+.logo {
+  flex-shrink: 0;
+  border: 1px solid var(--mantine-color-gray-2);
+}
