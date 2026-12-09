@@ -134,13 +134,15 @@ function ApplyForm({ jobId, onApplied, onCancel }) {
  * - Nhà tuyển dụng: không hiện.
  * - Ứng viên: đã nộp thì hiện "Đã nộp hồ sơ" (GET /api/applications/mine?job_id=); chưa thì mở form.
  * `disabled` dùng khi tin không còn nhận hồ sơ (trang chi tiết biết status/deadline của tin).
+ * `size`, `fullWidth` chuyển thẳng cho nút (trang chi tiết dùng nút lớn, rộng hết khối).
  */
-export function ApplyButton({ jobId, disabled = false }) {
+export function ApplyButton({ jobId, disabled = false, size, fullWidth }) {
   const { isAuthenticated, role } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isCandidate = isAuthenticated && role === ROLES.CANDIDATE;
   const [opened, setOpened] = useState(false);
+  const buttonProps = { size, fullWidth };
 
   const applied = useApiData(
     (signal) =>
@@ -154,7 +156,7 @@ export function ApplyButton({ jobId, disabled = false }) {
 
   if (!isAuthenticated) {
     return (
-      <Button leftSection={<IconSend size={16} />} onClick={() => navigate("/login", { state: { from: location } })}>
+      <Button {...buttonProps} leftSection={<IconSend size={16} />} onClick={() => navigate("/login", { state: { from: location } })}>
         Đăng nhập để nộp hồ sơ
       </Button>
     );
@@ -162,8 +164,8 @@ export function ApplyButton({ jobId, disabled = false }) {
 
   if (applied.data) {
     return (
-      <Group gap="xs">
-        <Button variant="light" color="green" leftSection={<IconCheck size={16} />} component={Link} to="/candidate/applications">
+      <Group gap="xs" grow={fullWidth}>
+        <Button {...buttonProps} variant="light" color="green" leftSection={<IconCheck size={16} />} component={Link} to="/candidate/applications">
           Đã nộp hồ sơ
         </Button>
       </Group>
@@ -173,7 +175,7 @@ export function ApplyButton({ jobId, disabled = false }) {
   return (
     <>
       {/* Lỗi khi kiểm tra "đã nộp chưa" không chặn nộp: server vẫn trả 409 nếu nộp trùng. */}
-      <Button leftSection={<IconSend size={16} />} onClick={() => setOpened(true)} disabled={disabled} loading={applied.loading}>
+      <Button {...buttonProps} leftSection={<IconSend size={16} />} onClick={() => setOpened(true)} disabled={disabled} loading={applied.loading}>
         Nộp hồ sơ
       </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title="Nộp hồ sơ" size="lg" centered>

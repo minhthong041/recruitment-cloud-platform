@@ -268,23 +268,43 @@ describe("Danh sách việc làm", () => {
 });
 
 describe("Chi tiết tin", () => {
-  it("shows the job, company info and the apply button for a guest", async () => {
+  it("shows the summary, content, company card and the apply button for a guest", async () => {
     const fetch = mockApi({
-      [`GET /api/jobs/${JOB.id}`]: JOB,
+      [`GET /api/jobs/${JOB.id}`]: { ...JOB, deadline: "2099-01-01" },
       [`GET /api/users/${EMPLOYER}/company-profile`]: COMPANY,
+      "GET /api/jobs": ({ query }) => (query.get("employer_id") === EMPLOYER ? page([JOB], 3) : page([])),
     });
     renderAt(`/jobs/${JOB.id}`);
 
     expect(await screen.findByRole("heading", { name: "Backend Developer" })).toBeInTheDocument();
     expect(screen.getByText(/Làm API\s+Viết test/)).toBeInTheDocument();
+    expect(screen.getByText("Mức lương")).toBeInTheDocument();
     expect(screen.getByText("15.000.000 – 25.000.000 VND")).toBeInTheDocument();
-    expect(screen.getByText("Không giới hạn")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Công ty ABC" })).toHaveAttribute("href", `/companies/${EMPLOYER}`);
+    expect(screen.getByText("Địa điểm")).toBeInTheDocument();
+    expect(screen.getByText(/^Còn \d+ ngày$/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Mô tả công việc" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Yêu cầu" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Python" })).toHaveAttribute("href", "/?skills=python");
-    expect(await screen.findByRole("link", { name: "https://abc.vn" })).toHaveAttribute("target", "_blank");
-    expect(screen.getByText("Công ty phần mềm")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Xem công ty" })).toHaveAttribute("href", `/companies/${EMPLOYER}`);
+    expect(await screen.findByText("3 tin đang tuyển")).toBeInTheDocument();
+    expect(screen.getByText("Kết hợp")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Đăng nhập để nộp hồ sơ" })).toBeInTheDocument();
-    expect(callsTo(fetch, "GET", `/api/users/${EMPLOYER}/company-profile`)).toHaveLength(1);
+    const countCall = callsTo(fetch, "GET", "/api/jobs").at(-1);
+    expect(new URL(countCall.url, "http://localhost").searchParams.get("page_size")).toBe("1");
+  });
+
+  it("company job count hides when its request fails", async () => {
+    mockApi({
+      [`GET /api/jobs/${JOB.id}`]: JOB,
+      [`GET /api/users/${EMPLOYER}/company-profile`]: COMPANY,
+      "GET /api/jobs": jsonResponse(503, { detail: "Lỗi" }),
+    });
+    renderAt(`/jobs/${JOB.id}`);
+
+    expect(await screen.findByRole("button", { name: "Đăng nhập để nộp hồ sơ" })).toBeInTheDocument();
+    expect(screen.getByText("Không giới hạn")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("link", { name: "Xem công ty" })).toBeInTheDocument());
+    expect(screen.queryByText(/tin đang tuyển/)).toBeNull();
   });
 
   it("closed job: notice and disabled apply button for a candidate", async () => {
@@ -298,7 +318,7 @@ describe("Chi tiết tin", () => {
     expect(await screen.findByText("Tin đã đóng, không nhận hồ sơ mới.")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "Nộp hồ sơ" })).toBeDisabled());
     // Hồ sơ công ty lỗi: vẫn hiện tên công ty sao chép trong tin.
-    expect(screen.getByRole("link", { name: "Xem công ty và các tin khác" })).toHaveAttribute("href", `/companies/${EMPLOYER}`);
+    expect(screen.getByRole("link", { name: "Xem công ty" })).toHaveAttribute("href", `/companies/${EMPLOYER}`);
   });
 
   it("expired job shows a notice", async () => {
