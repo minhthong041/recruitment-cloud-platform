@@ -30,7 +30,7 @@ function renderAt(path, role) {
 }
 
 const PAGES = [
-  ["/", null, "Việc làm"],
+  ["/", null, "Tìm công việc phù hợp với bạn"],
   ["/jobs/123", null, "Chi tiết tin tuyển dụng"],
   ["/companies/abc", null, "Hồ sơ công ty"],
   ["/login", null, "Đăng nhập"],
@@ -51,7 +51,7 @@ const PAGES = [
 describe("routing", () => {
   it("home is public", async () => {
     renderAt("/");
-    expect(await screen.findByRole("heading", { name: "Việc làm" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Tìm công việc phù hợp với bạn" })).toBeInTheDocument();
   });
 
   it.each(PAGES)("%s renders its title", async (path, role, title) => {

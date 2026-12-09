@@ -86,7 +86,7 @@ describe("Danh sách việc làm", () => {
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
     renderAt("/");
 
-    expect(await screen.findByTestId("job-count")).toHaveTextContent("Tìm thấy 1 việc làm");
+    expect(await screen.findByTestId("job-count")).toHaveTextContent("1 việc làm phù hợp");
     expect(screen.getByRole("link", { name: /Backend Developer/ })).toHaveAttribute("href", `/jobs/${JOB.id}`);
     const query = lastJobsQuery(fetch);
     expect(query.get("page")).toBe("1");
@@ -154,7 +154,7 @@ describe("Danh sách việc làm", () => {
     });
   });
 
-  it("choosing a filter updates the URL and goes back to page 1; clear removes all", async () => {
+  it("skills and province apply only when pressing Tìm việc, back to page 1", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 30) });
     const router = renderAt("/?page=2");
@@ -162,28 +162,85 @@ describe("Danh sách việc làm", () => {
 
     await user.click(screen.getByRole("textbox", { name: "Tỉnh/thành" }));
     await user.click(await screen.findByRole("option", { name: "TP. Hồ Chí Minh", hidden: true }));
+    expect(router.state.location.search).toBe("?page=2");
 
+    await user.click(screen.getByRole("button", { name: "Tìm việc" }));
     await waitFor(() => expect(router.state.location.search).toBe("?province_code=79"));
     await waitFor(() => expect(lastJobsQuery(fetch).get("province_code")).toBe("79"));
     expect(lastJobsQuery(fetch).get("page")).toBe("1");
+  });
 
-    await user.click(screen.getByRole("button", { name: "Xóa bộ lọc" }));
+  it("search box shows the filters from the URL", async () => {
+    mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    renderAt("/?province_code=79&skills=python");
+    await screen.findByTestId("job-count");
+
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Tỉnh/thành" })).toHaveValue("TP. Hồ Chí Minh"));
+    const skills = screen.getByRole("textbox", { name: "Kỹ năng" }).closest(".mantine-MultiSelect-root");
+    expect(within(skills).getByText("Python")).toBeInTheDocument();
+  });
+
+  it("Tìm việc without changes does not refetch", async () => {
+    const user = userEvent.setup();
+    const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    const router = renderAt("/?province_code=79");
+    await screen.findByTestId("job-count");
+    const before = listCalls(fetch).length;
+
+    await user.click(screen.getByRole("button", { name: "Tìm việc" }));
+    expect(router.state.location.search).toBe("?province_code=79");
+    expect(listCalls(fetch)).toHaveLength(before);
+  });
+
+  it("work model pill filters immediately and shows the chosen value; clear removes all", async () => {
+    const user = userEvent.setup();
+    const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    const router = renderAt("/?province_code=79");
+    await screen.findByTestId("job-count");
+
+    await user.click(screen.getByRole("button", { name: /Hình thức/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Từ xa" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?province_code=79&work_model=remote"));
+    await waitFor(() => expect(lastJobsQuery(fetch).get("work_model")).toBe("remote"));
+    expect(screen.getByRole("button", { name: /Từ xa/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Xóa lọc" }));
     await waitFor(() => expect(router.state.location.search).toBe(""));
   });
 
-  it("salary filter applies on Enter", async () => {
+  it("salary filter applies on Enter and shows on the pill", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
     const router = renderAt("/");
     await screen.findByTestId("job-count");
+    const before = listCalls(fetch).length;
 
-    const input = screen.getByRole("textbox", { name: "Lương tối thiểu" });
+    await user.click(screen.getByRole("button", { name: /Lương từ/ }));
+    const input = await screen.findByRole("textbox", { name: "Lương tối thiểu" });
     await user.type(input, "20000000");
-    expect(listCalls(fetch)).toHaveLength(1);
+    expect(listCalls(fetch)).toHaveLength(before);
     await user.keyboard("{Enter}");
 
     await waitFor(() => expect(router.state.location.search).toBe("?salary_min=20000000"));
     await waitFor(() => expect(lastJobsQuery(fetch).get("currency")).toBe("VND"));
+    expect(screen.getByRole("button", { name: /Từ 20 triệu/ })).toBeInTheDocument();
+  });
+
+  it("only newest-first sorting is shown, without disabled choices", async () => {
+    mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    renderAt("/");
+    await screen.findByTestId("job-count");
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getByText("Xếp theo tin mới nhất")).toBeInTheDocument();
+  });
+
+  it("shows the total number of open jobs in the search box", async () => {
+    mockApi({
+      ...CATALOG,
+      "GET /api/jobs": ({ query }) => (query.get("page_size") === String(PAGE_SIZE) ? page([JOB], 1) : page([JOB], 15)),
+    });
+    renderAt("/?province_code=79");
+    expect(await screen.findByText("15 việc làm đang tuyển")).toBeInTheDocument();
   });
 
   it("list still works when the catalog fails", async () => {
@@ -195,7 +252,7 @@ describe("Danh sách việc làm", () => {
       "GET /api/jobs": page([JOB], 1),
     });
     renderAt("/");
-    expect(await screen.findByTestId("job-count")).toHaveTextContent("Tìm thấy 1 việc làm");
+    expect(await screen.findByTestId("job-count")).toHaveTextContent("1 việc làm phù hợp");
     expect(await screen.findByText(/Không tải được danh mục/)).toBeInTheDocument();
   });
 
@@ -205,7 +262,7 @@ describe("Danh sách việc làm", () => {
       "GET /api/jobs": ({ query }) => (query.get("page") === "5" ? jsonResponse(404, { detail: "Trang không hợp lệ." }) : page([JOB], 1)),
     });
     const router = renderAt("/?page=5");
-    expect(await screen.findByTestId("job-count")).toHaveTextContent("Tìm thấy 1 việc làm");
+    expect(await screen.findByTestId("job-count")).toHaveTextContent("1 việc làm phù hợp");
     expect(router.state.location.search).toBe("");
   });
 });
