@@ -42,7 +42,8 @@ export default function HomePage() {
   const [params, setParams] = useSearchParams();
   const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? ""]));
   const page = readPage(params);
-  const hasFilters = FILTER_KEYS.some((key) => filters[key] !== "");
+  // `currency` một mình không lọc gì (chỉ đi kèm `salary_min`), nên không tính là đang lọc.
+  const hasFilters = FILTER_KEYS.some((key) => key !== "currency" && filters[key] !== "");
 
   const query = {
     ...filters,

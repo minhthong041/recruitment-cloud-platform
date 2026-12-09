@@ -241,6 +241,14 @@ describe("Danh sách việc làm", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Tỉnh/thành" })).toHaveValue(""));
   });
 
+  it("currency without salary_min does not count as a filter", async () => {
+    mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    renderAt("/?currency=USD");
+    await screen.findByTestId("job-count");
+
+    expect(screen.queryByRole("button", { name: "Xóa lọc" })).not.toBeInTheDocument();
+  });
+
   it("work model pill still works when the catalog fails", async () => {
     const user = userEvent.setup();
     mockApi({ "GET /api/jobs": page([JOB], 1) });
