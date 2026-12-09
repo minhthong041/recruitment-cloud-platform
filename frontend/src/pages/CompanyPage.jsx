@@ -1,4 +1,4 @@
-import { Anchor, Avatar, Card, Group, Pagination, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { Anchor, Avatar, Card, Group, Pagination, Stack, Text, Title } from "@mantine/core";
 import { useEffect } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { apiGet } from "../api/client.js";
@@ -42,11 +42,11 @@ function OpenJobs({ employerId }) {
     const totalPages = Math.max(1, Math.ceil(data.count / PAGE_SIZE));
     content = (
       <>
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
+        <Stack gap="sm">
           {data.results.map((job) => (
             <JobCard key={job.id} job={job} />
           ))}
-        </SimpleGrid>
+        </Stack>
         {totalPages > 1 && (
           <Group justify="center" mt="lg">
             <Pagination value={page} onChange={goTo} total={totalPages} />

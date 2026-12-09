@@ -1,13 +1,29 @@
-import { Alert, Button, Card, Group, MultiSelect, NumberInput, Pagination, Select, SimpleGrid, Text } from "@mantine/core";
-import { IconAlertCircle, IconFilterOff } from "@tabler/icons-react";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  Divider,
+  Grid,
+  Group,
+  MultiSelect,
+  NumberInput,
+  Pagination,
+  Radio,
+  Select,
+  Stack,
+  Text,
+  Title,
+} from "@mantine/core";
+import { IconAlertCircle, IconBriefcase, IconCash, IconDeviceLaptop, IconFilterOff, IconMapPin, IconSearch } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { apiGet } from "../api/client.js";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
+import { FeaturedCompanies } from "../components/FeaturedCompanies.jsx";
 import { JobCard } from "../components/JobCard.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
-import { PageHeader } from "../components/PageHeader.jsx";
 import { useApiData } from "../hooks/useApiData.js";
 import { EMPLOYMENT_TYPE_LABELS, WORK_MODEL_LABELS } from "../utils/jobs.js";
 
@@ -38,7 +54,7 @@ function readPage(params) {
   return Number.isFinite(page) && page > 1 ? page : 1;
 }
 
-/** Danh sách việc làm công khai: lọc theo tỉnh, kỹ năng, lương, hình thức; phân trang theo GET /api/jobs. */
+/** Danh sách việc làm công khai: bộ lọc nằm ngang phía trên, danh sách bên trái, công ty nổi bật bên phải; phân trang theo GET /api/jobs. */
 export default function HomePage() {
   const [params, setParams] = useSearchParams();
   const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? ""]));
@@ -86,6 +102,10 @@ export default function HomePage() {
   const catalogLoading = catalog.loading && !catalog.data;
   const totalPages = jobs.data ? Math.max(1, Math.ceil(jobs.data.count / PAGE_SIZE)) : 1;
 
+  // Các ô lọc nằm cùng một hàng như TopCV, hết chỗ thì xuống dòng.
+  const field = { flex: "1 1 150px", minWidth: 0 };
+  const iconProps = { size: 18, stroke: 1.5 };
+
   let content;
   if (jobs.loading) content = <LoadingState />;
   else if (jobs.error) content = <ErrorState error={jobs.error} onRetry={jobs.reload} />;
@@ -99,14 +119,11 @@ export default function HomePage() {
   } else {
     content = (
       <>
-        <Text c="dimmed" mb="sm">
-          {jobs.data.count.toLocaleString("vi-VN")} việc làm
-        </Text>
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
+        <Stack gap="sm">
           {jobs.data.results.map((job) => (
             <JobCard key={job.id} job={job} />
           ))}
-        </SimpleGrid>
+        </Stack>
         {totalPages > 1 && (
           <Group justify="center" mt="lg">
             <Pagination value={page} onChange={(value) => update({ page: value > 1 ? value : "" })} total={totalPages} />
@@ -115,64 +132,85 @@ export default function HomePage() {
       </>
     );
   }
+  const showCount = jobs.data && jobs.data.results.length > 0;
 
   return (
     <>
-      <PageHeader title="Việc làm" description="Tìm việc theo địa điểm, kỹ năng, mức lương và hình thức làm việc." />
-      <Card withBorder padding="lg" mb="lg">
-        {catalog.error && (
-          <Alert color="yellow" icon={<IconAlertCircle />} mb="md">
-            Không tải được danh mục tỉnh/thành, kỹ năng. Danh sách vẫn xem được.{" "}
-            <Button variant="subtle" size="compact-xs" onClick={catalog.reload}>
-              Thử lại
-            </Button>
-          </Alert>
-        )}
-        <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-          <Select
-            label="Tỉnh/thành"
-            placeholder="Tất cả"
-            data={options.provinces}
-            value={filters.province_code || null}
-            onChange={(value) => update({ province_code: value })}
-            disabled={catalogLoading}
-            searchable
-            clearable
-            nothingFoundMessage="Không có tỉnh/thành này"
-          />
-          <MultiSelect
-            label="Kỹ năng"
-            placeholder={filters.skills ? undefined : "Tất cả"}
-            data={options.skills}
-            value={filters.skills ? filters.skills.split(",") : []}
-            onChange={(values) => update({ skills: values.join(",") })}
-            disabled={catalogLoading}
-            searchable
-            clearable
-            nothingFoundMessage="Không có kỹ năng này"
-          />
-          <Select
-            label="Hình thức làm việc"
-            placeholder="Tất cả"
-            data={options.workModels}
-            value={filters.work_model || null}
-            onChange={(value) => update({ work_model: value })}
-            disabled={catalogLoading}
-            clearable
-          />
-          <Select
-            label="Loại hình"
-            placeholder="Tất cả"
-            data={EMPLOYMENT_TYPES}
-            value={filters.employment_type || null}
-            onChange={(value) => update({ employment_type: value })}
-            clearable
-          />
-          <Group gap="xs" align="flex-end" wrap="nowrap">
+      <Box
+        p="lg"
+        mb="lg"
+        style={{
+          borderRadius: "var(--mantine-radius-md)",
+          background: "linear-gradient(135deg, var(--mantine-color-indigo-9), var(--mantine-color-indigo-6))",
+        }}
+      >
+        <Title order={2} c="white">
+          Việc làm
+        </Title>
+        <Text c="indigo.1" mb="md">
+          Tìm việc theo địa điểm, kỹ năng, mức lương và hình thức làm việc.
+        </Text>
+        <Card padding="md">
+          {catalog.error && (
+            <Alert color="yellow" icon={<IconAlertCircle />} mb="md">
+              Không tải được danh mục tỉnh/thành, kỹ năng. Danh sách vẫn xem được.{" "}
+              <Button variant="subtle" size="compact-xs" onClick={catalog.reload}>
+                Thử lại
+              </Button>
+            </Alert>
+          )}
+          <Group gap="sm" align="flex-start" wrap="wrap">
+            <MultiSelect
+              aria-label="Kỹ năng"
+              leftSection={<IconSearch {...iconProps} />}
+              placeholder={filters.skills ? undefined : "Tất cả kỹ năng"}
+              data={options.skills}
+              value={filters.skills ? filters.skills.split(",") : []}
+              onChange={(values) => update({ skills: values.join(",") })}
+              disabled={catalogLoading}
+              searchable
+              clearable
+              nothingFoundMessage="Không có kỹ năng này"
+              style={{ ...field, flexBasis: 220, flexGrow: 2 }}
+            />
+            <Select
+              aria-label="Tỉnh/thành"
+              leftSection={<IconMapPin {...iconProps} />}
+              placeholder="Tất cả tỉnh/thành"
+              data={options.provinces}
+              value={filters.province_code || null}
+              onChange={(value) => update({ province_code: value })}
+              disabled={catalogLoading}
+              searchable
+              clearable
+              nothingFoundMessage="Không có tỉnh/thành này"
+              style={field}
+            />
+            <Select
+              aria-label="Hình thức làm việc"
+              leftSection={<IconDeviceLaptop {...iconProps} />}
+              placeholder="Tất cả hình thức"
+              data={options.workModels}
+              value={filters.work_model || null}
+              onChange={(value) => update({ work_model: value })}
+              disabled={catalogLoading}
+              clearable
+              style={field}
+            />
+            <Select
+              aria-label="Loại hình"
+              leftSection={<IconBriefcase {...iconProps} />}
+              placeholder="Tất cả loại hình"
+              data={EMPLOYMENT_TYPES}
+              value={filters.employment_type || null}
+              onChange={(value) => update({ employment_type: value })}
+              clearable
+              style={field}
+            />
             <NumberInput
-              label="Lương tối thiểu"
-              description="Nhập xong nhấn Enter"
-              placeholder="Ví dụ 15.000.000"
+              aria-label="Lương tối thiểu"
+              leftSection={<IconCash {...iconProps} />}
+              placeholder="Lương tối thiểu"
               min={0}
               step={1000000}
               thousandSeparator="."
@@ -185,31 +223,70 @@ export default function HomePage() {
               onKeyDown={(event) => {
                 if (event.key === "Enter") commitSalary();
               }}
-              style={{ flex: 1 }}
+              rightSectionWidth={72}
+              rightSection={
+                <Select
+                  aria-label="Tiền tệ"
+                  variant="unstyled"
+                  size="xs"
+                  data={options.currencies.length ? options.currencies : [{ value: DEFAULT_CURRENCY, label: DEFAULT_CURRENCY }]}
+                  value={filters.currency || DEFAULT_CURRENCY}
+                  onChange={(value) => update({ currency: value === DEFAULT_CURRENCY ? "" : value })}
+                  allowDeselect={false}
+                  w={72}
+                />
+              }
+              style={{ ...field, flexBasis: 230 }}
             />
-            <Select
-              aria-label="Tiền tệ"
-              data={options.currencies.length ? options.currencies : [{ value: DEFAULT_CURRENCY, label: DEFAULT_CURRENCY }]}
-              value={filters.currency || DEFAULT_CURRENCY}
-              onChange={(value) => update({ currency: value === DEFAULT_CURRENCY ? "" : value })}
-              allowDeselect={false}
-              w={90}
-            />
-          </Group>
-        </SimpleGrid>
-        {hasFilters && (
-          <Group justify="flex-end" mt="md">
-            <Button
-              variant="subtle"
-              leftSection={<IconFilterOff size={16} />}
-              onClick={() => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])))}
-            >
-              Xóa bộ lọc
+            <Button leftSection={<IconSearch size={18} />} onClick={commitSalary}>
+              Tìm kiếm
             </Button>
           </Group>
+        </Card>
+      </Box>
+
+      {showCount && (
+        <Text mb="sm" data-testid="job-count">
+          Tìm thấy{" "}
+          <Text span fw={700} c="indigo">
+            {jobs.data.count.toLocaleString("vi-VN")}
+          </Text>{" "}
+          việc làm phù hợp với yêu cầu của bạn.
+        </Text>
+      )}
+      <Divider mb="sm" />
+      <Group gap="lg" mb="md" align="center">
+        <Text c="dimmed" size="sm">
+          Ưu tiên hiển thị:
+        </Text>
+        {/* GET /api/jobs chỉ sắp theo tin mới nhất; hai kiểu còn lại chưa có tham số sắp xếp nên khóa lại. */}
+        <Radio.Group value="newest" aria-label="Ưu tiên hiển thị">
+          <Group gap="lg">
+            <Radio value="newest" label="Tin mới nhất" readOnly />
+            <Radio value="urgent" label="Cần tuyển gấp" disabled title="Chưa hỗ trợ" />
+            <Radio value="salary" label="Lương cao nhất" disabled title="Chưa hỗ trợ" />
+          </Group>
+        </Radio.Group>
+        {hasFilters && (
+          <Button
+            variant="subtle"
+            ml="auto"
+            leftSection={<IconFilterOff size={16} />}
+            onClick={() => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])))}
+          >
+            Xóa bộ lọc
+          </Button>
         )}
-      </Card>
-      {content}
+      </Group>
+
+      <Grid gutter="lg">
+        <Grid.Col span={{ base: 12, md: 8 }}>{content}</Grid.Col>
+        <Grid.Col span={{ base: 12, md: 4 }}>
+          <Box style={{ position: "sticky", top: 76 }}>
+            <FeaturedCompanies />
+          </Box>
+        </Grid.Col>
+      </Grid>
     </>
   );
 }

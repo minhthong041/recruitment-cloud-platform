@@ -8,7 +8,7 @@ import { routes } from "../router.jsx";
 import { callsTo, jsonResponse, mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
 import { safeHttpUrl } from "../utils/format.js";
-import { isAcceptingApplications, todayInVietnam } from "../utils/jobs.js";
+import { daysUntilDeadline, isAcceptingApplications, isNewJob, timeAgo, todayInVietnam } from "../utils/jobs.js";
 import { PAGE_SIZE } from "./HomePage.jsx";
 
 const EMPLOYER = MOCK_SUBS.employer;
@@ -72,10 +72,12 @@ function renderAt(path, role) {
   return router;
 }
 
-const lastJobsQuery = (fetch) => {
-  const calls = callsTo(fetch, "GET", "/api/jobs");
-  return new URL(calls.at(-1).url, "http://localhost").searchParams;
-};
+// Danh sách việc làm; bỏ qua request lấy mẫu cho khung "Công ty nổi bật" (page_size khác PAGE_SIZE).
+const listCalls = (fetch) =>
+  callsTo(fetch, "GET", "/api/jobs").filter(
+    (call) => new URL(call.url, "http://localhost").searchParams.get("page_size") === String(PAGE_SIZE),
+  );
+const lastJobsQuery = (fetch) => new URL(listCalls(fetch).at(-1).url, "http://localhost").searchParams;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -84,12 +86,25 @@ describe("Danh sách việc làm", () => {
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
     renderAt("/");
 
-    expect(await screen.findByText("1 việc làm")).toBeInTheDocument();
+    expect(await screen.findByTestId("job-count")).toHaveTextContent("Tìm thấy 1 việc làm");
     expect(screen.getByRole("link", { name: /Backend Developer/ })).toHaveAttribute("href", `/jobs/${JOB.id}`);
     const query = lastJobsQuery(fetch);
     expect(query.get("page")).toBe("1");
     expect(query.get("page_size")).toBe(String(PAGE_SIZE));
     expect(query.has("currency")).toBe(false);
+  });
+
+  it("shows featured companies ranked by number of open jobs, linking to the company page", async () => {
+    const other = { ...JOB, id: "5f0c6a52-0000-4000-8000-000000000002", employer_id: "other-employer", company_name: "Công ty XYZ" };
+    mockApi({ ...CATALOG, "GET /api/jobs": page([other, JOB, { ...JOB, id: "5f0c6a52-0000-4000-8000-000000000003" }], 3) });
+    renderAt("/");
+
+    const aside = await screen.findByRole("complementary", { name: "Công ty nổi bật" });
+    const links = within(aside).getAllByRole("link");
+    expect(links[0]).toHaveTextContent("Công ty ABC");
+    expect(links[0]).toHaveTextContent("2 tin tuyển dụng");
+    expect(links[0]).toHaveAttribute("href", `/companies/${EMPLOYER}`);
+    expect(links[1]).toHaveAttribute("href", "/companies/other-employer");
   });
 
   it("filters from the URL go to the API; currency only with salary_min", async () => {
@@ -113,7 +128,7 @@ describe("Danh sách việc làm", () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 30) });
     const router = renderAt("/?page=2");
-    await screen.findByText("30 việc làm");
+    await screen.findByTestId("job-count");
 
     await user.click(screen.getByRole("textbox", { name: "Tỉnh/thành" }));
     await user.click(await screen.findByRole("option", { name: "TP. Hồ Chí Minh", hidden: true }));
@@ -130,11 +145,11 @@ describe("Danh sách việc làm", () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
     const router = renderAt("/");
-    await screen.findByText("1 việc làm");
+    await screen.findByTestId("job-count");
 
-    const input = screen.getByRole("textbox", { name: /Lương tối thiểu/ });
+    const input = screen.getByRole("textbox", { name: "Lương tối thiểu" });
     await user.type(input, "20000000");
-    expect(callsTo(fetch, "GET", "/api/jobs")).toHaveLength(1);
+    expect(listCalls(fetch)).toHaveLength(1);
     await user.keyboard("{Enter}");
 
     await waitFor(() => expect(router.state.location.search).toBe("?salary_min=20000000"));
@@ -150,7 +165,7 @@ describe("Danh sách việc làm", () => {
       "GET /api/jobs": page([JOB], 1),
     });
     renderAt("/");
-    expect(await screen.findByText("1 việc làm")).toBeInTheDocument();
+    expect(await screen.findByTestId("job-count")).toHaveTextContent("Tìm thấy 1 việc làm");
     expect(await screen.findByText(/Không tải được danh mục/)).toBeInTheDocument();
   });
 
@@ -160,7 +175,7 @@ describe("Danh sách việc làm", () => {
       "GET /api/jobs": ({ query }) => (query.get("page") === "5" ? jsonResponse(404, { detail: "Trang không hợp lệ." }) : page([JOB], 1)),
     });
     const router = renderAt("/?page=5");
-    expect(await screen.findByText("1 việc làm")).toBeInTheDocument();
+    expect(await screen.findByTestId("job-count")).toHaveTextContent("Tìm thấy 1 việc làm");
     expect(router.state.location.search).toBe("");
   });
 });
@@ -248,6 +263,21 @@ describe("Hồ sơ công ty", () => {
 });
 
 describe("helpers", () => {
+  it("timeAgo, isNewJob and daysUntilDeadline for job cards", () => {
+    const now = new Date("2026-12-09T05:00:00Z");
+    expect(timeAgo("2026-12-09T04:40:00Z", now)).toBe("20 phút trước");
+    expect(timeAgo("2026-12-09T02:00:00Z", now)).toBe("3 giờ trước");
+    expect(timeAgo("2026-12-04T05:00:00Z", now)).toBe("5 ngày trước");
+    expect(timeAgo("2026-10-01T05:00:00Z", now)).toBe("01/10/2026");
+    expect(timeAgo("rác", now)).toBe("");
+    expect(isNewJob("2026-12-07T05:00:00Z", now)).toBe(true);
+    expect(isNewJob("2026-12-05T05:00:00Z", now)).toBe(false);
+    expect(daysUntilDeadline("2026-12-12", now)).toBe(3);
+    expect(daysUntilDeadline("2026-12-09", now)).toBe(0);
+    expect(daysUntilDeadline(null, now)).toBeNull();
+  });
+
+
   it("open job accepts applications until the end of its deadline in Vietnam time", () => {
     // 2026-12-08 17:30 UTC = 2026-12-09 00:30 giờ Việt Nam.
     const now = new Date("2026-12-08T17:30:00Z");
