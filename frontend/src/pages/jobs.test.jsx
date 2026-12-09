@@ -349,7 +349,9 @@ describe("Hồ sơ công ty", () => {
     expect(await screen.findByRole("heading", { name: "Công ty ABC" })).toBeInTheDocument();
     expect(screen.getByText("Công ty phần mềm")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /javascript/ })).toBeNull();
-    expect(await screen.findByRole("heading", { name: "Việc đang tuyển (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Giới thiệu công ty" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Việc làm đang tuyển (1)" })).toBeInTheDocument();
+    expect(screen.getByText("1 việc làm đang tuyển")).toBeInTheDocument();
     const card = screen.getByRole("link", { name: /Backend Developer/ });
     expect(within(card).getByText("Hà Nội")).toBeInTheDocument();
     expect(lastJobsQuery(fetch).get("employer_id")).toBe(EMPLOYER);
@@ -360,6 +362,7 @@ describe("Hồ sơ công ty", () => {
     renderAt(`/companies/${EMPLOYER}`);
     expect(await screen.findByText("Chưa có tin đang tuyển")).toBeInTheDocument();
     expect(screen.getByText("Công ty chưa có phần giới thiệu.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "https://abc.vn" })).toHaveAttribute("target", "_blank");
   });
 
   it("unknown company shows not found", async () => {
