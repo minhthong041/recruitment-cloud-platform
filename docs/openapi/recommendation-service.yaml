@@ -60,6 +60,13 @@ paths:
         (không nhận các trường này từ client). Job không tồn tại → 404.
 
         `VIEW` cùng `job_id` đã ghi trong 5 phút gần nhất thì bỏ qua: vẫn trả 202 nhưng `recorded = false`.
+        Chống trùng kiểu "best effort" (đọc rồi mới ghi): hai request gần như cùng lúc vẫn có thể cùng được ghi.
+
+        Danh tính đọc từ header `x-user-sub`, `x-user-groups`: route này không nằm trong `routes.json` công khai nên
+        API Gateway kiểm tra JWT và **ghi đè** hai header đó từ claim; client không tự gửi giá trị giả được.
+
+        Ghi một item vào bảng `recommendation-events` (`sk = <thời điểm UTC có mili giây>#<event_id>`,
+        `expires_at` = 180 ngày sau). Job Service lỗi hoặc DynamoDB lỗi → 503.
       requestBody:
         required: true
         content:
@@ -148,7 +155,7 @@ components:
           example:
             event_type: ["Input should be 'VIEW', 'CLICK' or 'APPLY'"]
     DependencyUnavailable:
-      description: Job Service hoặc User Service tạm thời không trả lời
+      description: Job Service, User Service hoặc DynamoDB tạm thời không trả lời
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
