@@ -278,12 +278,31 @@ describe("Danh sách việc làm", () => {
     expect(screen.getByRole("button", { name: /Từ 20 triệu/ })).toBeInTheDocument();
   });
 
-  it("only newest-first sorting is shown, without disabled choices", async () => {
+  it("keyword and sorting go to the API; the keyword applies on Tìm việc", async () => {
+    const user = userEvent.setup();
+    const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
+    const router = renderAt("/");
+    await screen.findByTestId("job-count");
+
+    await user.type(screen.getByRole("textbox", { name: "Từ khóa" }), "  python dev ");
+    expect(router.state.location.search).toBe("");
+    await user.click(screen.getByRole("button", { name: "Tìm việc" }));
+    await waitFor(() => expect(lastJobsQuery(fetch).get("q")).toBe("python dev"));
+    expect(router.state.location.search).toBe("?q=python+dev");
+
+    await user.click(screen.getByRole("textbox", { name: "Sắp xếp" }));
+    await user.click(await screen.findByRole("option", { name: "Lương cao nhất", hidden: true }));
+    await waitFor(() => expect(lastJobsQuery(fetch).get("ordering")).toBe("salary_desc"));
+    expect(lastJobsQuery(fetch).get("q")).toBe("python dev");
+  });
+
+  it("relevance sorting is offered only with a keyword", async () => {
+    const user = userEvent.setup();
     mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
     renderAt("/");
     await screen.findByTestId("job-count");
-    expect(screen.queryByRole("radio")).toBeNull();
-    expect(screen.getByText("Xếp theo tin mới nhất")).toBeInTheDocument();
+    await user.click(screen.getByRole("textbox", { name: "Sắp xếp" }));
+    expect(screen.queryByRole("option", { name: "Liên quan nhất", hidden: true })).toBeNull();
   });
 
   it("shows the total number of open jobs in the search box", async () => {

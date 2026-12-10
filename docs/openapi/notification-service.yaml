@@ -197,6 +197,9 @@ components:
             candidate_name: { type: string }
             old_status: { type: [string, "null"] }
             new_status: { type: string }
+            note:
+              type: string
+              description: Lời nhắn của nhà tuyển dụng (chỉ có ở APPLICATION_STATUS_CHANGED khi có lời nhắn)
         is_read: { type: boolean }
         read_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
