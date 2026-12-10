@@ -256,7 +256,8 @@ paths:
         (`GET /api/users/internal/{id}/skills` của User Service) và các tin đang tuyển.
         Chỉ trả tin `status = Open` và chưa quá hạn (cùng điều kiện với `GET /api/jobs`), mới nhất trước
         (`created_at` giảm dần, trùng thì `id` giảm dần), tối đa `limit` tin; không phân trang.
-        Dạng gọn: không có mô tả, yêu cầu, lương. Tin chưa gắn kỹ năng nào có `skill_ids` là mảng rỗng.
+        Mỗi phần tử là `JobSummary` (không có mô tả, yêu cầu) kèm `skill_ids`, đủ để Recommendation chấm điểm và
+        hiển thị thẻ việc chỉ với một lời gọi. Tin chưa gắn kỹ năng nào có `skill_ids` là mảng rỗng.
         Không có tin nào đang mở thì trả mảng rỗng (200).
         Không dùng JWT vì lời gọi nội bộ không đi qua API Gateway. Bảo vệ giống `/api/users/internal/*`:
         1. Bắt buộc header `X-Internal-Token` khớp biến môi trường `INTERNAL_API_TOKEN` (so sánh hằng thời gian);
@@ -459,20 +460,17 @@ components:
         slug: { type: string, example: python }
 
     InternalOpenJob:
-      type: object
-      required: [id, title, employer_id, company_name, province_code, skill_ids, created_at]
-      properties:
-        id: { type: string, format: uuid }
-        title: { type: string, example: Backend Developer }
-        employer_id: { type: string, format: uuid }
-        company_name: { type: string, example: Công ty ABC }
-        province_code: { type: string, example: "01" }
-        skill_ids:
-          type: array
-          description: Mã kỹ năng yêu cầu của tin, sắp xếp tăng dần (cùng không gian `id` với `GET /api/jobs/skills`)
-          items: { type: integer }
-          example: [1, 4, 9]
-        created_at: { type: string, format: date-time }
+      description: '`JobSummary` kèm `skill_ids` để Recommendation chấm điểm độ khớp kỹ năng.'
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          required: [skill_ids]
+          properties:
+            skill_ids:
+              type: array
+              description: Mã kỹ năng yêu cầu của tin, sắp xếp tăng dần (cùng không gian `id` với `GET /api/jobs/skills`)
+              items: { type: integer }
+              example: [1, 4, 9]
 
     Province:
       type: object

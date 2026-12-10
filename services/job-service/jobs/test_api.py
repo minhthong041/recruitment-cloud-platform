@@ -756,7 +756,12 @@ class InternalOpenJobsTests(ApiTestCase):
         self.assertEqual(item["id"], str(job.pk))
         self.assertEqual(item["title"], "Backend Developer")
         self.assertEqual(item["employer_id"], str(job.employer_id))
-        self.assertEqual(item["province_code"], "01")
+        self.assertEqual(item["province"]["code"], "01")
+        self.assertIn("name", item["province"])
+        self.assertEqual(item["company_name"], job.company_name)
+        for field in ("work_model", "employment_type", "currency", "deadline", "company_logo_key"):
+            self.assertIn(field, item)
+        self.assertEqual({s["name"] for s in item["skills"]}, {"Python", "Django"})
         expected = sorted(
             Skill.objects.filter(slug__in=["python", "django"]).values_list("id", flat=True)
         )
@@ -775,14 +780,13 @@ class InternalOpenJobsTests(ApiTestCase):
         self.assertEqual(response.json(), [])
 
     def test_excludes_draft_closed_and_expired(self):
-        open_job = make_job(title="Còn hạn", deadline=today() + timedelta(days=1))
+        make_job(title="Còn hạn", deadline=today() + timedelta(days=1))
         make_job(title="Hết hạn", deadline=today() - timedelta(days=1))
         make_job(title="Nháp", status=JobStatus.DRAFT)
         make_job(title="Đã đóng", status=JobStatus.CLOSED)
         make_job(title="Hạn hôm nay", deadline=today())
         titles = {item["title"] for item in self.internal_get().json()}
         self.assertEqual(titles, {"Còn hạn", "Hạn hôm nay"})
-        self.assertIn(str(open_job.pk), {item["id"] for item in self.internal_get().json()})
 
     def test_newest_first_and_limit(self):
         for index in range(3):

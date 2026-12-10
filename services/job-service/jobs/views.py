@@ -310,6 +310,6 @@ class InternalOpenJobsView(APIView):
 
     def get(self, request):
         params = validated_query(InternalJobFilterSerializer, request)
-        jobs = open_jobs(Job.objects.prefetch_related("skills"))
+        jobs = open_jobs(job_queryset())
         jobs = jobs.order_by("-created_at", "-id")[: params["limit"]]
         return Response(InternalOpenJobSerializer(jobs, many=True).data)

@@ -111,23 +111,13 @@ class InternalJobFilterSerializer(serializers.Serializer):
     limit = serializers.IntegerField(required=False, min_value=1, max_value=500, default=200)
 
 
-class InternalOpenJobSerializer(serializers.ModelSerializer):
-    """Dạng gọn cho Recommendation Service: chỉ gồm trường cần để tính độ khớp kỹ năng."""
+class InternalOpenJobSerializer(JobSummarySerializer):
+    """`JobSummary` (đủ để Recommendation hiển thị thẻ việc) kèm `skill_ids` để chấm điểm."""
 
-    province_code = serializers.CharField(source="province_id", read_only=True)
     skill_ids = serializers.SerializerMethodField()
 
-    class Meta:
-        model = Job
-        fields = [
-            "id",
-            "title",
-            "employer_id",
-            "company_name",
-            "province_code",
-            "skill_ids",
-            "created_at",
-        ]
+    class Meta(JobSummarySerializer.Meta):
+        fields = [*JobSummarySerializer.Meta.fields, "skill_ids"]
 
     def get_skill_ids(self, job):
         # Dùng prefetch (`skills.all()`), không gọi `.order_by()` để không phát sinh thêm truy vấn.
