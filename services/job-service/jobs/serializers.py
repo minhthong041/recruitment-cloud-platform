@@ -85,6 +85,9 @@ class JobSerializer(JobSummarySerializer):
 # ---------- Tham số lọc của GET /api/jobs ----------
 
 
+JOB_ORDERINGS = ["newest", "relevance", "salary_desc"]
+
+
 class JobFilterSerializer(serializers.Serializer):
     province_code = serializers.CharField(required=False, allow_blank=True)
     skills = serializers.CharField(required=False, allow_blank=True)
@@ -97,6 +100,8 @@ class JobFilterSerializer(serializers.Serializer):
     )
     currency = serializers.CharField(required=False, allow_blank=True)
     employer_id = serializers.UUIDField(required=False)
+    q = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    ordering = serializers.ChoiceField(choices=JOB_ORDERINGS, required=False, allow_blank=True)
 
     def validate_skills(self, value):
         """Chuỗi slug phân tách bằng dấu phẩy → danh sách slug viết thường, bỏ phần tử rỗng."""

@@ -117,7 +117,16 @@ function SalaryFilter({ salaryMin, currency, currencies, onChange }) {
  * Hàng nút lọc phụ dưới khối tìm kiếm (hình thức, loại hình, lương). Chọn là lọc ngay.
  * `filters` là các tham số lọc đang có trên URL; `onChange(changes)` ghi lên URL.
  */
-export function JobFilters({ filters, options, onChange, onClear, hasFilters }) {
+const ORDERINGS = [
+  { value: "newest", label: "Mới nhất" },
+  { value: "relevance", label: "Liên quan nhất" },
+  { value: "salary_desc", label: "Lương cao nhất" },
+];
+
+export function JobFilters({ filters, options, onChange, onClear, hasFilters, ordering }) {
+  // Không có từ khóa thì "Liên quan nhất" vô nghĩa: mặc định là mới nhất (khớp GET /api/jobs).
+  const defaultOrdering = filters.q ? "relevance" : "newest";
+  const orderingOptions = filters.q ? ORDERINGS : ORDERINGS.filter((o) => o.value !== "relevance");
   return (
     <Group justify="space-between" gap="sm" mb="sm">
       <Group gap="xs">
@@ -145,9 +154,15 @@ export function JobFilters({ filters, options, onChange, onClear, hasFilters }) 
           </Button>
         )}
       </Group>
-      <Text size="sm" c="dimmed">
-        Xếp theo tin mới nhất
-      </Text>
+      <Select
+        aria-label="Sắp xếp"
+        size="xs"
+        w={160}
+        allowDeselect={false}
+        data={orderingOptions}
+        value={orderingOptions.some((o) => o.value === ordering) ? ordering : defaultOrdering}
+        onChange={(value) => onChange({ ordering: value === defaultOrdering ? "" : value })}
+      />
     </Group>
   );
 }

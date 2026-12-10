@@ -389,6 +389,77 @@ class ListJobsTests(ApiTestCase):
         self.assertEqual(self.client.get("/api/jobs?page=9").status_code, 404)
 
 
+class SearchJobsTests(ApiTestCase):
+    def search(self, query):
+        response = self.client.get(f"/api/jobs{query}")
+        self.assertEqual(response.status_code, 200, response.content)
+        return [job["id"] for job in response.json()["results"]]
+
+    def test_q_matches_title_description_and_requirements(self):
+        by_title = make_job(title="Senior Golang Engineer")
+        by_desc = make_job(title="Dev", description="Làm việc với Golang")
+        by_req = make_job(title="Dev 2", requirements="Biết golang")
+        make_job(title="Frontend Developer")
+        found = set(self.search("?q=golang"))
+        self.assertEqual(found, {str(by_title.pk), str(by_desc.pk), str(by_req.pk)})
+
+    def test_q_all_words_must_match_and_is_case_insensitive(self):
+        job = make_job(title="Python Django Developer")
+        make_job(title="Python Tester", requirements="Kiểm thử")
+        self.assertEqual(self.search("?q=DJANGO%20python"), [str(job.pk)])
+
+    def test_q_with_special_characters_does_not_error(self):
+        make_job()
+        self.assertEqual(self.search("?q=%27%3B%20%26%20%7C%20!%20%3A*"), self.search("?q="))
+
+    def test_blank_q_means_no_search(self):
+        make_job()
+        self.assertEqual(len(self.search("?q=")), 1)
+        self.assertEqual(len(self.search("?q=%20%20")), 1)
+
+    def test_q_combines_with_filters(self):
+        hanoi = make_job(title="Python Dev")
+        make_job(title="Python Dev", province=Province.objects.get(code="79"))
+        self.assertEqual(self.search("?q=python&province_code=01"), [str(hanoi.pk)])
+
+    def test_invalid_ordering_is_400(self):
+        self.assertEqual(self.client.get("/api/jobs?ordering=bad").status_code, 400)
+
+    def test_salary_desc_puts_unpaid_last(self):
+        vnd = Currency.objects.get(code="VND")
+        low = make_job(
+            title="Low",
+            salary_min=Decimal("10000000"),
+            salary_max=Decimal("20000000"),
+            currency=vnd,
+        )
+        high = make_job(
+            title="High",
+            salary_min=Decimal("30000000"),
+            salary_max=Decimal("60000000"),
+            currency=vnd,
+        )
+        none = make_job(title="None")
+        self.assertEqual(
+            self.search("?ordering=salary_desc"), [str(high.pk), str(low.pk), str(none.pk)]
+        )
+
+    def test_default_order_is_newest_and_relevance_without_q_falls_back(self):
+        first = make_job(title="A")
+        second = make_job(title="B")
+        expected = [str(second.pk), str(first.pk)]
+        self.assertEqual(self.search(""), expected)
+        self.assertEqual(self.search("?ordering=relevance"), expected)
+
+    def test_pagination_with_q(self):
+        for i in range(3):
+            make_job(title=f"Python {i}")
+        data = self.client.get("/api/jobs?q=python&page_size=2").json()
+        self.assertEqual(data["count"], 3)
+        self.assertEqual(len(data["results"]), 2)
+        self.assertIn("q=python", data["next"])
+
+
 class MyJobsTests(ApiTestCase):
     def test_lists_all_statuses_of_owner_only(self):
         owner = self.as_user()

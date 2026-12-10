@@ -63,7 +63,11 @@ paths:
       description: |
         Chỉ trả tin có `status = Open` và chưa quá hạn (`deadline` để trống hoặc `>=` ngày hôm nay theo giờ Việt Nam).
         Tin quá hạn vẫn giữ `status = Open` trong database cho tới khi nhà tuyển dụng đóng, nhưng không hiện ở đây.
-        Sắp xếp mới nhất trước (`created_at` giảm dần, trùng thì `id` giảm dần để phân trang ổn định). Các bộ lọc kết hợp với nhau bằng AND.
+        Mặc định sắp xếp mới nhất trước (`created_at` giảm dần, trùng thì `id` giảm dần để phân trang ổn định); có `q` thì
+        mặc định xếp theo độ liên quan. Các bộ lọc kết hợp với nhau bằng AND.
+
+        **Full-text Search (`q`):** PostgreSQL dùng cột `jobs.search_vector` (tsvector, GIN, cấu hình `simple`), khớp theo
+        tiền tố từng từ, mọi từ đều phải khớp (AND), tối đa 10 từ; tiêu đề trọng số cao hơn mô tả/yêu cầu. Ký tự đặc biệt bị bỏ qua.
         Tham số lọc để trống (`?province_code=`) coi như không lọc; `employment_type`, `salary_min`, `employer_id`
         sai định dạng trả 400. `province_code`, `work_model`, `skills` không có trong danh mục thì kết quả rỗng (không lỗi).
         Slug trong `skills` không phân biệt hoa/thường.
@@ -97,6 +101,16 @@ paths:
           in: query
           description: Các tin đang tuyển của một nhà tuyển dụng (trang công ty)
           schema: { type: string, format: uuid }
+        - name: q
+          in: query
+          description: Từ khóa tìm trong tiêu đề, mô tả và yêu cầu. Để trống coi như không tìm.
+          schema: { type: string, maxLength: 200, example: python django }
+        - name: ordering
+          in: query
+          description: |
+            `newest` (mặc định khi không có `q`), `relevance` (mặc định khi có `q`; không có `q` thì quay về `newest`),
+            `salary_desc` (lương tối đa rồi tối thiểu giảm dần, tin không ghi lương xuống cuối). Giá trị khác trả 400.
+          schema: { type: string, enum: [newest, relevance, salary_desc] }
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
