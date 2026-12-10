@@ -107,7 +107,9 @@ Chỉ khai báo các thuộc tính dùng làm key: `user_id`, `sk`, `unread_user
 `billing_mode = "PAY_PER_REQUEST"`, `point_in_time_recovery` có thể tắt khi dev để tiết kiệm.
 Local: tạo bảng trên DynamoDB Local (`http://localhost:8000`) bằng script khởi tạo với cùng cấu hình.
 
-## Cấu hình Lambda (cho việc 39)
+## Cấu hình Lambda
+
+Đã dựng bằng Terraform ở `infra/terraform/modules/messaging` (việc 39); cách vận hành: `infra/README.md`, mục "Thông báo".
 
 | Biến môi trường | Lambda | Ghi chú |
 |---|---|---|

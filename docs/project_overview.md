@@ -55,7 +55,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 * **Amazon S3 (File Storage):** Hai bucket tách biệt: bucket **CV** private, chỉ đọc qua Pre-signed URL ngắn hạn; bucket **ảnh** (avatar, logo) chỉ cho CloudFront đọc qua Origin Access Control. Client upload trực tiếp bằng **Pre-signed POST**, giảm tải cho backend. Hai bucket nhận upload bật CORS chỉ cho domain web (và `http://localhost:5173` khi phát triển).
 
 ### D. Tầng Giao Tiếp Bất Đồng Bộ (Integration & Decoupling)
-* **Amazon SQS (Simple Queue Service):** Khi ứng viên nộp hồ sơ hoặc nhà tuyển dụng đổi trạng thái hồ sơ, Application Service gửi sự kiện vào SQS; sự kiện này tự động kích hoạt Lambda (Notification Service). Có **Dead-Letter Queue** để giữ lại message xử lý lỗi.
+* **Amazon SQS (Simple Queue Service):** Khi ứng viên nộp hồ sơ hoặc nhà tuyển dụng đổi trạng thái hồ sơ, Application Service gửi sự kiện vào SQS; sự kiện này tự động kích hoạt Lambda (Notification Service). Message xử lý lỗi 3 lần được chuyển sang **Dead-Letter Queue** để xem lại; Lambda báo lỗi theo từng message (`ReportBatchItemFailures`) nên một message hỏng không làm cả lô phải xử lý lại.
 * **Amazon SES (Simple Email Service):** Gửi email thông báo tự động (lưu ý chế độ sandbox chỉ gửi tới email đã xác minh).
 
 ### E. Tầng Mạng & Bảo Mật (Networking & Security)
@@ -73,7 +73,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 ### F. Tầng Giám Sát & Vận Hành (Observability & Operations)
 * **Amazon CloudWatch:** Gom log tập trung từ Fargate, Lambda, RDS và API Gateway; Dashboard và Alarm (lỗi 5xx, độ trễ, DLQ có message, CPU ECS).
 * **AWS Budgets:** Cảnh báo khi chi phí vượt ngưỡng.
-* **IaC + GitHub Actions:** Dựng/gỡ toàn bộ hạ tầng bằng một lệnh; tự động build image → push ECR → deploy ECS khi merge vào `main`.
+* **IaC + GitHub Actions:** Dựng/gỡ toàn bộ hạ tầng bằng một lệnh; tự động build image → push ECR → deploy ECS, và cập nhật code Lambda thông báo, khi merge vào `main`.
 
 ## 5. Điểm Sáng Kỹ Thuật (Technical Highlights)
 

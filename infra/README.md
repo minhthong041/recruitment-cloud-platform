@@ -38,7 +38,7 @@ nếu mất, bucket vẫn còn và có thể `terraform import` lại.
 
 ```powershell
 cd infra/terraform
-Copy-Item terraform.tfvars.example terraform.tfvars   # điền email nhận cảnh báo chi phí
+Copy-Item terraform.tfvars.example terraform.tfvars   # điền email cảnh báo chi phí và email SES (cả nhóm phải điền giống nhau)
 terraform init "-backend-config=backend.hcl"            # lần đầu, hoặc khi đổi provider (PowerShell cần dấu nháy)
 terraform plan
 terraform apply                                         # chỉ sau khi đã xem plan
@@ -167,7 +167,8 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
 ```
 
 - **API Gateway** (`terraform/modules/api`): `recruitment-api`, stage `$default` tự deploy, giới hạn 20 request/giây (đỉnh 50),
-  access log ở `/aws/apigateway/recruitment-api`. Mỗi service có 2 route `ANY /api/<tên>` và `ANY /api/<tên>/{proxy+}`;
+  access log ở `/aws/apigateway/recruitment-api`. Mỗi service có 2 route `ANY /api/<tên>` và `ANY /api/<tên>/{proxy+}`
+  (riêng `/api/notifications` đi thẳng tới Lambda, xem [Thông báo](#thông-báo-sqs-lambda-ses));
   đường dẫn khác bị API Gateway trả 404. Đường dẫn được giữ nguyên khi chuyển tới service.
 - **Xác thực:** mặc định mọi route cần **ID token** Cognito (`Authorization: Bearer <id_token>`), thiếu hoặc sai thì
   API Gateway trả 401, không tới service. API Gateway ghi đè `x-user-sub`, `x-user-email` và `x-user-groups`
@@ -188,14 +189,14 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
 |---|---|---|---|
 | user-service | `/api/users` | `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS=*`, `DB_PORT`, `JOB_SERVICE_URL` | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DJANGO_SECRET_KEY`, `INTERNAL_API_TOKEN` |
 | job-service | `/api/jobs` | như user-service, nhưng `USER_SERVICE_URL` thay cho `JOB_SERVICE_URL` | như user-service, trừ `INTERNAL_API_TOKEN` |
-| application-service | `/api/applications` | `AWS_REGION`, `JOB_SERVICE_URL`, `USER_SERVICE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME`, `MEDIA_BASE_URL` | `DATABASE_URL` (key `url`), `INTERNAL_API_TOKEN` |
+| application-service | `/api/applications` | `AWS_REGION`, `JOB_SERVICE_URL`, `USER_SERVICE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME`, `MEDIA_BASE_URL`, `SQS_QUEUE_URL` | `DATABASE_URL` (key `url`), `INTERNAL_API_TOKEN` |
 | recommendation-service | `/api/recommendations` | `AWS_REGION`, `EVENTS_TABLE_NAME`, `JOB_SERVICE_URL`, `USER_SERVICE_URL` | `INTERNAL_API_TOKEN` |
 
 `DJANGO_SECRET_KEY` do Terraform sinh ngẫu nhiên, lưu ở `recruitment/app/<service>/django-secret-key`; `INTERNAL_API_TOKEN`
 ở `recruitment/app/internal-api-token` (xem [Gọi nội bộ](#gọi-nội-bộ-giữa-các-service-ecs-service-connect)).
 Quyền: execution role `recruitment-ecs-execution` chỉ đọc các secret trên; mỗi service có task role riêng
 `recruitment-<tên>-task`: application có `s3:PutObject` vào `cv/*` (bucket CV), `avatars/*`, `logos/*` (bucket ảnh),
-`s3:GetObject` trên `cv/*` và `s3:ListBucket` trên bucket CV (kiểm tra CV khi nộp, link tải CV); recommendation có quyền trên bảng
+`s3:GetObject` trên `cv/*` và `s3:ListBucket` trên bucket CV (kiểm tra CV khi nộp, link tải CV), cùng `sqs:SendMessage` trên hàng đợi sự kiện; recommendation có quyền trên bảng
 `recommendation-events`; user, job không có quyền AWS. Pre-signed URL ký bằng task role nên thiếu quyền là S3 trả 403.
 
 URL của API (điền vào `VITE_API_BASE_URL` của frontend):
@@ -291,6 +292,46 @@ Dùng để kiểm tra gọi nội bộ hoặc gỡ lỗi trên AWS. Mặc đị
    `python -c "import httpx; print(httpx.get('http://job-service:8000/api/jobs/health').text)"`.
 4. Tắt: `terraform apply` (không kèm `-var=enable_ecs_exec=true`). Quyền bị gỡ ngay nên không mở shell được nữa.
 
+### Thông báo (SQS, Lambda, SES)
+
+`terraform/modules/messaging` tạo luồng thông báo khi có sự kiện hồ sơ (định dạng: `docs/events`):
+
+```text
+application-service → SQS recruitment-application-events → Lambda consumer → DynamoDB notifications + email SES
+                                  └─ lỗi 3 lần → recruitment-application-events-dlq
+Web → API Gateway /api/notifications (JWT) → Lambda api → DynamoDB notifications
+```
+
+- **Hàng đợi:** message lỗi được giao lại sau 90 giây, nhận 3 lần vẫn lỗi thì vào DLQ (giữ 14 ngày).
+  Visibility timeout (90 giây) phải gấp ít nhất 6 lần timeout của Lambda consumer (15 giây): đổi một bên thì đổi cả hai.
+- **Lambda** `recruitment-notification-consumer` và `recruitment-notification-api` (Python 3.12 arm64, không gắn VPC, log giữ 7 ngày)
+  dùng chung code ở `services/notification-service/src`. Consumer chạy tối đa 2 bản cùng lúc vì tài khoản chỉ có 10 suất Lambda
+  và SES sandbox chỉ gửi 1 email/giây.
+- **Code Lambda:** Terraform chỉ đưa code lên lần đầu, sau đó workflow `deploy-lambda.yml` cập nhật
+  (`ignore_changes` trên gói zip). Timeout, biến môi trường, quyền vẫn do Terraform quản lý.
+- **Quyền:** mỗi Lambda một role. Consumer chỉ gửi được email từ `ses_sender_email` (điều kiện `ses:FromAddress`).
+- **SES đang ở sandbox:** 200 email/ngày, địa chỉ gửi và nhận đều phải xác minh. Thêm địa chỉ vào `ses_recipient_emails`
+  trong `terraform.tfvars`, `apply`, rồi bấm link AWS gửi tới hộp thư đó (hết hạn sau 24 giờ). Cả nhóm phải điền danh sách
+  **giống nhau**, nếu không `apply` của người này sẽ xóa địa chỉ của người kia. Người nhận chưa xác minh vẫn có thông báo
+  trên web, chỉ không có email (`email_status = FAILED`).
+- **API:** `GET /api/notifications/health` công khai, các route còn lại cần ID token.
+
+Kiểm tra và gỡ lỗi:
+
+```powershell
+aws sesv2 list-email-identities --query "EmailIdentities[].[IdentityName,SendingEnabled]" --output table
+aws logs tail /aws/lambda/recruitment-notification-consumer --since 15m
+$dlq = (terraform output -json messaging | ConvertFrom-Json).events_dlq_url
+aws sqs get-queue-attributes --queue-url $dlq --attribute-names ApproximateNumberOfMessages --output text
+```
+
+Sửa xong lỗi thì đưa message từ DLQ về lại hàng đợi chính:
+
+```powershell
+$arn = aws sqs get-queue-attributes --queue-url $dlq --attribute-names QueueArn --query "Attributes.QueueArn" --output text
+aws sqs start-message-move-task --source-arn $arn
+```
+
 ### Web frontend (CloudFront)
 
 `terraform/modules/cdn` tạo một CloudFront distribution cho web React (`PriceClass_200`, domain `*.cloudfront.net`):
@@ -357,6 +398,11 @@ Workflow đăng nhập AWS bằng **GitHub OIDC** (`terraform/modules/cicd`), kh
 Workflow `.github/workflows/deploy-frontend.yml` tự chạy khi merge vào `main` có thay đổi trong `frontend/`:
 build, đồng bộ `dist/` lên bucket frontend (xóa file cũ), rồi xóa cache CloudFront. Role deploy chỉ có thêm quyền
 liệt kê/ghi/xóa object trong bucket frontend và tạo invalidation trên đúng distribution của web (policy `deploy-frontend`).
+
+Workflow `.github/workflows/deploy-lambda.yml` tự chạy khi merge vào `main` có thay đổi trong `services/notification-service/src/`
+hoặc `requirements.txt`: đóng gói zip rồi cập nhật code hai Lambda thông báo. Cần Variables `LAMBDA_NOTIFICATION_CONSUMER`,
+`LAMBDA_NOTIFICATION_API` (`terraform output messaging`, khóa `function_names`). Role deploy chỉ có thêm quyền
+`lambda:UpdateFunctionCode`, `lambda:GetFunctionConfiguration` trên hai Lambda này (policy `deploy-lambda`).
 
 Lưu ý:
 
