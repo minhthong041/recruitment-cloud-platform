@@ -11,11 +11,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import user_client
-from .auth import IsEmployer
+from .auth import HasInternalToken, IsEmployer
 from .models import Currency, Job, JobSkill, JobStatus, Province, Skill, WorkModel
 from .serializers import (
     MAX_ID,
     CurrencySerializer,
+    InternalJobFilterSerializer,
+    InternalOpenJobSerializer,
     JobFilterSerializer,
     JobSerializer,
     JobSummarySerializer,
@@ -63,6 +65,13 @@ class JobPagination(PageNumberPagination):
 def job_queryset():
     return Job.objects.select_related("province", "currency", "work_model").prefetch_related(
         "skills"
+    )
+
+
+def open_jobs(queryset):
+    """Tin nhận hồ sơ được: `Open` và chưa quá hạn (tin quá hạn vẫn `Open` trong database)."""
+    return queryset.filter(
+        Q(deadline__isnull=True) | Q(deadline__gte=today()), status=JobStatus.OPEN
     )
 
 
@@ -129,9 +138,7 @@ class JobListCreateView(APIView):
     def get(self, request):
         params = validated_query(JobFilterSerializer, request)
         # Tin quá hạn vẫn là Open trong database nhưng không hiện ở danh sách công khai.
-        jobs = job_queryset().filter(
-            Q(deadline__isnull=True) | Q(deadline__gte=today()), status=JobStatus.OPEN
-        )
+        jobs = open_jobs(job_queryset())
         if params.get("province_code"):
             jobs = jobs.filter(province_id=params["province_code"])
         if params.get("skills"):
@@ -292,3 +299,17 @@ class CurrencyListView(CatalogView):
 class WorkModelListView(CatalogView):
     model = WorkModel
     serializer_class = WorkModelSerializer
+
+
+# ---------- API nội bộ: chỉ gọi qua ECS Service Connect; từ Internet thì ALB trả 404 ----------
+
+
+class InternalOpenJobsView(APIView):
+    authentication_classes = []
+    permission_classes = [HasInternalToken]
+
+    def get(self, request):
+        params = validated_query(InternalJobFilterSerializer, request)
+        jobs = open_jobs(Job.objects.prefetch_related("skills"))
+        jobs = jobs.order_by("-created_at", "-id")[: params["limit"]]
+        return Response(InternalOpenJobSerializer(jobs, many=True).data)
