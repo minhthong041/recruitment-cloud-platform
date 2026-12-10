@@ -8,6 +8,7 @@ import { ErrorState } from "../components/ErrorState.jsx";
 import { JobGrid } from "../components/JobCard.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
 import { PageHeader } from "../components/PageHeader.jsx";
+import { RichText } from "../components/RichText.jsx";
 import { SectionTitle } from "../components/SectionTitle.jsx";
 import { useApiData } from "../hooks/useApiData.js";
 import { safeHttpUrl } from "../utils/format.js";
@@ -141,7 +142,7 @@ export default function CompanyPage() {
       <Card withBorder padding="lg" radius="md">
         <SectionTitle>Giới thiệu công ty</SectionTitle>
         {company.description ? (
-          <Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{company.description}</Text>
+          <RichText>{company.description}</RichText>
         ) : (
           <Text c="dimmed">Công ty chưa có phần giới thiệu.</Text>
         )}

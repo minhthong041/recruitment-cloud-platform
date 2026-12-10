@@ -8,6 +8,7 @@ import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
 import { PageHeader } from "../components/PageHeader.jsx";
+import { RichText } from "../components/RichText.jsx";
 import { SalaryText } from "../components/SalaryText.jsx";
 import { SectionTitle } from "../components/SectionTitle.jsx";
 import { useApiData } from "../hooks/useApiData.js";
@@ -15,11 +16,6 @@ import { formatDate } from "../utils/format.js";
 import { daysUntilDeadline, EMPLOYMENT_TYPE_LABELS, isAcceptingApplications, WORK_MODEL_LABELS } from "../utils/jobs.js";
 
 const DEFAULT_TITLE = "Chi tiết tin tuyển dụng";
-
-/** Văn bản nhiều dòng do nhà tuyển dụng nhập: giữ xuống dòng. */
-function Paragraphs({ children }) {
-  return <Text style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{children}</Text>;
-}
 
 function BackLink() {
   return (
@@ -186,11 +182,11 @@ export default function JobDetailPage() {
               <Stack gap="lg">
                 <div>
                   <SectionTitle>Mô tả công việc</SectionTitle>
-                  <Paragraphs>{job.description}</Paragraphs>
+                  <RichText>{job.description}</RichText>
                 </div>
                 <div>
                   <SectionTitle>Yêu cầu</SectionTitle>
-                  <Paragraphs>{job.requirements}</Paragraphs>
+                  <RichText>{job.requirements}</RichText>
                 </div>
                 {job.skills.length > 0 && (
                   <div>

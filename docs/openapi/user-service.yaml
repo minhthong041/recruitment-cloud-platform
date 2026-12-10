@@ -665,7 +665,7 @@ components:
           maxLength: 255
           description: Key do `POST /api/applications/uploads` (`purpose = avatar`) cấp, dạng `avatars/<sub>/<uuid>.<đuôi>`
         experience_years: { type: [integer, "null"], minimum: 0, maximum: 60 }
-        bio: { type: [string, "null"] }
+        bio: { type: [string, "null"], description: Markdown }
 
     CandidateProfile:
       allOf:
@@ -684,7 +684,7 @@ components:
         full_name: { type: string }
         avatar_key: { type: [string, "null"] }
         experience_years: { type: [integer, "null"] }
-        bio: { type: [string, "null"] }
+        bio: { type: [string, "null"], description: Markdown }
         skills:
           type: array
           items: { $ref: "#/components/schemas/CandidateSkill" }
@@ -697,7 +697,7 @@ components:
       required: [company_name]
       properties:
         company_name: { type: string, minLength: 1, maxLength: 255, example: Công ty TNHH ABC }
-        description: { type: [string, "null"] }
+        description: { type: [string, "null"], description: Markdown }
         website:
           type: [string, "null"]
           format: uri
@@ -744,7 +744,7 @@ components:
         job_title: { type: string, minLength: 1, maxLength: 255 }
         start_date: { type: string, format: date }
         end_date: { type: [string, "null"], format: date }
-        description: { type: [string, "null"] }
+        description: { type: [string, "null"], description: Markdown }
 
     WorkExperienceCreate:
       allOf:

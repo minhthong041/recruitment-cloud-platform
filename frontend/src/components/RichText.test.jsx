@@ -1,0 +1,71 @@
+import { MantineProvider } from "@mantine/core";
+import { useForm } from "@mantine/form";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { theme } from "../theme.js";
+import { RichText } from "./RichText.jsx";
+import { RichTextarea } from "./RichTextarea.jsx";
+
+const show = (ui) => render(<MantineProvider theme={theme}>{ui}</MantineProvider>);
+
+describe("RichText", () => {
+  it("renders formatting", () => {
+    show(<RichText>{"### Quyền lợi\n- **Lương** tốt\n- _Linh hoạt_"}</RichText>);
+    expect(screen.getByRole("heading", { name: "Quyền lợi" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByText("Lương").tagName).toBe("STRONG");
+    expect(screen.getByText("Linh hoạt").tagName).toBe("EM");
+  });
+
+  it("keeps line breaks of plain text", () => {
+    const { container } = show(<RichText>{"Dòng 1\nDòng 2\n\nĐoạn 2"}</RichText>);
+    expect(container.querySelectorAll("br")).toHaveLength(1);
+    expect(container.querySelectorAll("p")).toHaveLength(2);
+  });
+
+  it("does not run HTML, unsafe links or remote images", () => {
+    const { container } = show(
+      <RichText>{'<img src=x onerror="alert(1)">\n\n[bấm](javascript:alert(1)) ![ảnh](https://evil.test/a.png)'}</RichText>,
+    );
+    expect(container.querySelector("img, script")).toBeNull();
+    expect(screen.getByText("bấm").getAttribute("href") ?? "").not.toContain("javascript");
+  });
+});
+
+describe("RichTextarea", () => {
+  function Form() {
+    const form = useForm({ initialValues: { text: "" } });
+    return (
+      <>
+        <RichTextarea label="Mô tả" {...form.getInputProps("text")} />
+        <output>{form.values.text}</output>
+      </>
+    );
+  }
+
+  it("formats through the toolbar, shortcuts and Enter, then previews", async () => {
+    const user = userEvent.setup();
+    show(<Form />);
+    const input = screen.getByLabelText("Mô tả");
+
+    await user.type(input, "Lương tốt");
+    input.setSelectionRange(0, 5);
+    await user.click(screen.getByRole("button", { name: "Đậm" }));
+    expect(input).toHaveValue("**Lương** tốt");
+    expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe("Lương");
+    await user.keyboard("{Control>}b{/Control}");
+    expect(input).toHaveValue("Lương tốt");
+
+    await user.click(screen.getByRole("button", { name: "Gạch đầu dòng" }));
+    await user.keyboard("{Enter}Nghỉ phép");
+    expect(input).toHaveValue("- Lương tốt\n- Nghỉ phép");
+    expect(screen.getByRole("status").textContent).toBe("- Lương tốt\n- Nghỉ phép");
+
+    await user.click(screen.getByRole("button", { name: "Xem trước" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Đậm" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Sửa tiếp" }));
+    expect(input).toBeVisible();
+  });
+});

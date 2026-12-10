@@ -1,4 +1,4 @@
-import { Alert, Avatar, Button, Card, FileButton, Group, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Avatar, Button, Card, FileButton, Group, Stack, Text, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { IconInfoCircle, IconUpload } from "@tabler/icons-react";
@@ -8,6 +8,7 @@ import { mediaUrl, UPLOAD_RULES, uploadFile } from "../../api/uploads.js";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
+import { RichTextarea } from "../../components/RichTextarea.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
 import { blankToNull } from "../../utils/format.js";
 
@@ -133,7 +134,7 @@ function CompanyForm({ profile, onSaved }) {
           maxLength={255}
           {...form.getInputProps("website")}
         />
-        <Textarea label="Giới thiệu công ty" autosize minRows={4} maxRows={12} {...form.getInputProps("description")} />
+        <RichTextarea label="Giới thiệu công ty" minRows={4} maxRows={12} {...form.getInputProps("description")} />
 
         <Group justify="flex-end">
           <Button type="submit" loading={saving} disabled={uploading}>
