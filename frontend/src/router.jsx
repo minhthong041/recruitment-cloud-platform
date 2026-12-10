@@ -9,6 +9,7 @@ import CompanyPage from "./pages/CompanyPage.jsx";
 import ApplicationDetailPage from "./pages/employer/ApplicationDetailPage.jsx";
 import EmployerApplicationsPage from "./pages/employer/ApplicationsPage.jsx";
 import CompanyProfilePage from "./pages/employer/CompanyProfilePage.jsx";
+import EmployerDashboardPage from "./pages/employer/DashboardPage.jsx";
 import JobFormPage from "./pages/employer/JobFormPage.jsx";
 import EmployerJobsPage from "./pages/employer/JobsPage.jsx";
 import HomePage from "./pages/HomePage.jsx";
@@ -48,6 +49,7 @@ export const routes = [
         element: <RequireRole role={ROLES.EMPLOYER} />,
         children: [
           { path: "company", element: <CompanyProfilePage /> },
+          { path: "dashboard", element: <EmployerDashboardPage /> },
           { path: "jobs", element: <EmployerJobsPage /> },
           { path: "jobs/new", element: <JobFormPage /> },
           { path: "jobs/:id/edit", element: <JobFormPage /> },
