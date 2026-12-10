@@ -53,7 +53,8 @@ Nhờ có bản sao, lúc tính gợi ý chỉ cần một `Query` mà không ph
 ## Lưu ý khi ghi sự kiện
 
 - `VIEW` dễ bị ghi lặp khi người dùng tải lại trang: frontend chỉ gửi một lần cho mỗi lần mở trang; backend có thể bỏ qua `VIEW`
-  cùng `job_id` trong 5 phút gần nhất (dựa vào kết quả truy vấn #3).
+  cùng `job_id` trong 5 phút gần nhất (dựa vào kết quả truy vấn #3). Đây là chống trùng "best effort" (đọc rồi mới ghi,
+  không có điều kiện ghi), hai request gần như cùng lúc vẫn có thể cùng được ghi; hệ quả chỉ là lặp một hành vi `VIEW`.
 - Ghi sự kiện không được làm chậm trải nghiệm: frontend gọi API theo kiểu "fire-and-forget", lỗi ghi chỉ log, không báo lỗi cho người dùng.
 - Sự kiện `APPLY` có thể do frontend gửi sau khi nộp hồ sơ thành công. Về sau có thể chuyển sang nhận từ SQS của Application Service.
 
