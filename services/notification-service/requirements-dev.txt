@@ -2,5 +2,7 @@
 boto3>=1.35
 # format-nongpl: có rfc3339-validator để kiểm tra thật `format: date-time` (không có thì jsonschema bỏ qua)
 jsonschema[format-nongpl]>=4.23
+# Giả lập DynamoDB và SES trong test
+moto[dynamodb,ses]>=5,<6
 pytest>=8
 ruff>=0.8
