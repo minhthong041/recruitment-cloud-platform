@@ -21,7 +21,7 @@ info:
       có cả hai nhóm đều trả 403 (giống User Service).
     - Tên và logo công ty trong tin là bản sao từ User Service (`GET /api/users/{id}/company-profile`, API công khai
       nên không cần token); cấu hình bằng `USER_SERVICE_URL`, timeout `USER_SERVICE_TIMEOUT` (mặc định 3 giây).
-    - Full-text Search (`q`) làm ở Đợt 3, chưa có trong bản này.
+    - Tìm kiếm toàn văn bằng tham số `q` của `GET /api/jobs`.
 servers:
   - url: http://localhost:8002
     description: Local (docker compose)

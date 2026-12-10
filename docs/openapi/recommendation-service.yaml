@@ -90,6 +90,8 @@ paths:
       summary: Danh sách việc làm gợi ý cho tôi
       operationId: listRecommendations
       description: |
+        **Chưa triển khai**: service hiện chỉ có `POST /api/recommendations/events` và health, gọi API này nhận 404.
+
         Chỉ group `candidate`. Chỉ gợi ý job `Open`, bỏ các job ứng viên đã `APPLY`.
         `strategy` cho biết nguồn gợi ý:
         - `history`: tính từ tối đa 50 hành vi gần nhất (điểm `APPLY` = 3, `CLICK` = 2, `VIEW` = 1, giảm dần theo thời gian);
