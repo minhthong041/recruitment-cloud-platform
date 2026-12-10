@@ -5,6 +5,9 @@ from . import views
 # `/api/jobs` (không có dấu `/` cuối) khai báo ở config/urls.py.
 urlpatterns = [
     path("health", views.health, name="health"),
+    path(
+        "internal/open-with-skills", views.InternalOpenJobsView.as_view(), name="internal-open-jobs"
+    ),
     path("mine", views.MyJobListView.as_view(), name="my-jobs"),
     path("mine/<uuid:id>", views.MyJobDetailView.as_view(), name="my-job-detail"),
     path("skills", views.SkillListView.as_view(), name="skills"),

@@ -78,6 +78,7 @@ services:
       <<: *django-env
       DB_NAME: job_db
       USER_SERVICE_URL: http://user-service:8000
+      INTERNAL_API_TOKEN: *internal-token
     ports:
       - "8002:8000"
     volumes:

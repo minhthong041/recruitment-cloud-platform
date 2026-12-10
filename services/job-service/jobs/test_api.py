@@ -6,7 +6,7 @@ from decimal import Decimal
 from unittest import mock, skipUnless
 
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from jobs import user_client
@@ -821,3 +821,88 @@ class MoneyPrecisionTests(ApiTestCase):
         body = self.client.get(f"/api/jobs/{job.pk}").json()
         self.assertEqual(body["salary_min"], "15000000.00")
         self.assertEqual(body["salary_max"], "25000000.50")
+
+
+TOKEN = "test-internal-token"
+OPEN_JOBS_URL = "/api/jobs/internal/open-with-skills"
+
+
+@override_settings(INTERNAL_API_TOKEN=TOKEN)
+class InternalOpenJobsTests(ApiTestCase):
+    def internal_get(self, params="", token=TOKEN):
+        self.client.credentials()
+        headers = {} if token is None else {"HTTP_X_INTERNAL_TOKEN": token}
+        return self.client.get(OPEN_JOBS_URL + params, **headers)
+
+    def test_missing_or_wrong_token_is_forbidden(self):
+        make_job()
+        self.assertEqual(self.internal_get(token=None).status_code, 403)
+        self.assertEqual(self.internal_get(token="sai").status_code, 403)
+        self.assertEqual(self.internal_get(token="").status_code, 403)
+
+    def test_unconfigured_token_is_forbidden(self):
+        with override_settings(INTERNAL_API_TOKEN=""):
+            self.assertEqual(self.internal_get(token="").status_code, 403)
+            self.assertEqual(self.internal_get(token=TOKEN).status_code, 403)
+
+    def test_user_headers_do_not_replace_token(self):
+        self.client.credentials(HTTP_X_USER_SUB=str(uuid.uuid4()), HTTP_X_USER_GROUPS="employer")
+        self.assertEqual(self.client.get(OPEN_JOBS_URL).status_code, 403)
+
+    def test_returns_open_jobs_with_sorted_skill_ids(self):
+        job = make_job(skills=["python", "django"])
+        body = self.internal_get().json()
+        self.assertEqual(len(body), 1)
+        item = body[0]
+        self.assertEqual(item["id"], str(job.pk))
+        self.assertEqual(item["title"], "Backend Developer")
+        self.assertEqual(item["employer_id"], str(job.employer_id))
+        self.assertEqual(item["province"]["code"], "01")
+        self.assertIn("name", item["province"])
+        self.assertEqual(item["company_name"], job.company_name)
+        for field in ("work_model", "employment_type", "currency", "deadline", "company_logo_key"):
+            self.assertIn(field, item)
+        self.assertEqual({s["name"] for s in item["skills"]}, {"Python", "Django"})
+        expected = sorted(
+            Skill.objects.filter(slug__in=["python", "django"]).values_list("id", flat=True)
+        )
+        self.assertEqual(item["skill_ids"], expected)
+        self.assertNotIn("description", item)
+
+    def test_job_without_skills_has_empty_list(self):
+        make_job()
+        self.assertEqual(self.internal_get().json()[0]["skill_ids"], [])
+
+    def test_no_open_jobs_returns_empty_list(self):
+        make_job(status=JobStatus.DRAFT)
+        make_job(status=JobStatus.CLOSED)
+        response = self.internal_get()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    def test_excludes_draft_closed_and_expired(self):
+        make_job(title="Còn hạn", deadline=today() + timedelta(days=1))
+        make_job(title="Hết hạn", deadline=today() - timedelta(days=1))
+        make_job(title="Nháp", status=JobStatus.DRAFT)
+        make_job(title="Đã đóng", status=JobStatus.CLOSED)
+        make_job(title="Hạn hôm nay", deadline=today())
+        titles = {item["title"] for item in self.internal_get().json()}
+        self.assertEqual(titles, {"Còn hạn", "Hạn hôm nay"})
+
+    def test_newest_first_and_limit(self):
+        for index in range(3):
+            make_job(title=f"Tin {index}")
+        titles = [item["title"] for item in self.internal_get().json()]
+        self.assertEqual(titles, ["Tin 2", "Tin 1", "Tin 0"])
+        limited = self.internal_get("?limit=2").json()
+        self.assertEqual([item["title"] for item in limited], ["Tin 2", "Tin 1"])
+
+    def test_invalid_limit_is_rejected(self):
+        for value in ("0", "501", "abc"):
+            self.assertEqual(self.internal_get(f"?limit={value}").status_code, 400, value)
+
+    def test_query_count_does_not_grow_with_jobs(self):
+        for _ in range(5):
+            make_job(skills=["python", "django"])
+        with self.assertNumQueries(2):
+            self.internal_get()
