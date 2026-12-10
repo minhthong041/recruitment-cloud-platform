@@ -140,9 +140,11 @@ paths:
            (lưu vào `candidate_email`, `candidate_name`). Ứng viên chưa có hồ sơ (`display_name = null`) → 400.
         6. Ghi `applications` (status `Pending`) và một dòng `application_status_histories` (`old_status = null`)
            trong cùng transaction. Hai request nộp cùng lúc: unique `(job_id, candidate_id)` chặn request sau → 409.
-        7. **Đợt 3:** sau khi commit, lấy email nhà tuyển dụng (`GET /api/users/internal/{employer_id}`) và gửi sự kiện
-           `ApplicationSubmitted` lên SQS (người nhận: nhà tuyển dụng). Gửi SQS lỗi thì vẫn giữ hồ sơ đã lưu,
-           ghi log lỗi và vẫn trả **201** (thông báo bị mất chấp nhận được ở phạm vi đồ án, có thể bổ sung Outbox sau).
+        7. Sau khi commit, lấy email nhà tuyển dụng (`GET /api/users/internal/{employer_id}`) và gửi sự kiện
+           `ApplicationSubmitted` lên SQS (người nhận: nhà tuyển dụng). Nhà tuyển dụng chưa có bản ghi users hoặc
+           User Service lỗi ở bước này → `recipient_email = null` (chỉ thông báo in-app). Gửi SQS lỗi thì vẫn giữ hồ sơ
+           đã lưu, ghi log lỗi và vẫn trả **201** (thông báo bị mất chấp nhận được ở phạm vi đồ án, có thể bổ sung
+           Outbox sau). Không cấu hình `SQS_QUEUE_URL` (chạy local) thì bỏ qua bước này.
 
         Job Service hoặc User Service không trả lời trong `SERVICE_TIMEOUT_SECONDS` (mặc định 3 giây) hoặc lỗi 5xx → 503,
         không ghi gì vào database.
@@ -258,9 +260,10 @@ paths:
 
         Cập nhật `applications.status`, `updated_at`, ghi một dòng `application_status_histories` (`changed_by = sub`)
         trong cùng transaction (khóa dòng hồ sơ bằng `SELECT ... FOR UPDATE` để hai lần đổi cùng lúc không ghi đè nhau).
-        **Đợt 3:** sau đó gửi sự kiện `ApplicationStatusChanged` lên SQS (người nhận: ứng viên,
-        email = `candidate_email`). Gửi SQS lỗi thì vẫn giữ thay đổi trong database và ghi log lỗi
+        Sau khi commit gửi sự kiện `ApplicationStatusChanged` lên SQS (người nhận: ứng viên,
+        email = `candidate_email`, kèm `note`). Gửi SQS lỗi thì vẫn giữ thay đổi trong database, ghi log lỗi và trả 200
         (thông báo bị mất chấp nhận được ở phạm vi đồ án; có thể bổ sung Outbox sau).
+        Không cấu hình `SQS_QUEUE_URL` (chạy local) thì không gửi.
       requestBody:
         required: true
         content:
