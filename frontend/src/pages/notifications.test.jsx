@@ -191,6 +191,24 @@ describe("Trang thông báo", () => {
     expect(fetch.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
   });
 
+  it.each(["//evil.com", "/\\evil.com", "javascript:alert(1)", "https://evil.com/x", "candidate/applications", null])(
+    "opening a notification with unsafe link %s stays on the page",
+    async (link) => {
+      mockApi({
+        "GET /api/notifications/unread-count": { count: 0 },
+        "GET /api/notifications": { items: [{ ...NOTE_READ, link }], next_cursor: null },
+      });
+      const router = renderAt("/notifications", "candidate");
+
+      await userEvent.click(await screen.findByRole("button", { name: NOTE_READ.title }));
+
+      // Cho navigate (nếu có) kịp chạy rồi mới kiểm tra vẫn ở trang thông báo.
+      await act(async () => {});
+      expect(router.state.location.pathname).toBe("/notifications");
+      expect(router.state.historyAction).toBe("POP");
+    },
+  );
+
   it("filters unread, loads more with the cursor", async () => {
     const fetch = mockApi({
       "GET /api/notifications/unread-count": { count: 2 },

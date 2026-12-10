@@ -22,9 +22,12 @@ const FILTERS = [
   { value: "unread", label: "Chưa đọc" },
 ];
 
-/** Chỉ đi theo đường dẫn nội bộ của frontend (bắt đầu bằng một dấu "/"). */
+/**
+ * Chỉ đi theo đường dẫn nội bộ của frontend (bắt đầu bằng một dấu "/").
+ * Chặn `//host` và `/\host`: trình duyệt hiểu cả hai là sang domain khác.
+ */
 function internalLink(link) {
-  return typeof link === "string" && link.startsWith("/") && !link.startsWith("//") ? link : null;
+  return typeof link === "string" && /^\/(?![/\\])/.test(link) ? link : null;
 }
 
 function NotificationItem({ item, onOpen }) {
