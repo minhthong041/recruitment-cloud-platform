@@ -1,7 +1,7 @@
 """Nộp hồ sơ, xem hồ sơ, đổi trạng thái (Approve/Reject) và link tải CV.
 
-Theo docs/openapi/application-service.yaml. Sự kiện SQS (ApplicationSubmitted,
-ApplicationStatusChanged) làm ở Đợt 3; khi đó gửi sau khi commit, lỗi gửi chỉ ghi log.
+Theo docs/openapi/application-service.yaml. Sau khi commit gửi sự kiện SQS (ApplicationSubmitted,
+ApplicationStatusChanged) cho Notification Service (app/events.py); gửi lỗi chỉ ghi log.
 """
 
 import logging
@@ -17,10 +17,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app import events
 from app.auth import CANDIDATE, EMPLOYER, CurrentUser, CurrentUserDep, require_group
-from app.clients import ServiceClients, get_service_clients
+from app.clients import DependencyUnavailable, ServiceClients, get_service_clients
 from app.config import settings
 from app.db import get_session
+from app.events import EventPublisher, get_event_publisher
 from app.models import Application, ApplicationStatus, ApplicationStatusHistory
 from app.storage import get_s3_client, run_s3
 
@@ -30,6 +32,7 @@ router = APIRouter()
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ClientsDep = Annotated[ServiceClients, Depends(get_service_clients)]
 S3Dep = Annotated[object, Depends(get_s3_client)]
+PublisherDep = Annotated[EventPublisher, Depends(get_event_publisher)]
 CandidateDep = Annotated[CurrentUser, Depends(require_group(CANDIDATE))]
 EmployerDep = Annotated[CurrentUser, Depends(require_group(EMPLOYER))]
 
@@ -186,6 +189,22 @@ async def _get_visible(
     return application
 
 
+async def _employer_email(clients: ServiceClients, employer_id: uuid.UUID) -> str | None:
+    """Email nhà tuyển dụng cho sự kiện ApplicationSubmitted (Lambda ngoài VPC không tự lấy được).
+
+    Hồ sơ đã lưu rồi nên User Service lỗi không được làm hỏng request: gửi `null`
+    (Lambda chỉ lưu thông báo in-app, không gửi email).
+    """
+    try:
+        employer = await clients.get_user(employer_id)
+    except DependencyUnavailable:
+        logger.warning(
+            "Không lấy được email nhà tuyển dụng %s, sự kiện gửi không kèm email", employer_id
+        )
+        return None
+    return (employer.email or None) if employer is not None else None
+
+
 Page = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(ge=1, le=50)]
 
@@ -202,6 +221,7 @@ async def create_application(
     session: SessionDep,
     clients: ClientsDep,
     s3: S3Dep,
+    publisher: PublisherDep,
 ):
     if not body.cv_key.startswith(f"cv/{user.sub}/"):
         raise _bad_request("CV không hợp lệ, hãy upload lại.")
@@ -257,7 +277,12 @@ async def create_application(
         # Hai request nộp cùng lúc: unique (job_id, candidate_id) chặn request thứ hai.
         await session.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Bạn đã nộp hồ sơ vào tin này.") from None
-    return ApplicationOut.model_validate(application)
+
+    result = ApplicationOut.model_validate(application)
+    if publisher.enabled:
+        employer_email = await _employer_email(clients, job.employer_id)
+        await publisher.publish(events.application_submitted(application, employer_email))
+    return result
 
 
 @router.get("/mine", response_model=ApplicationPage, tags=["candidate"])
@@ -304,7 +329,11 @@ async def get_application(id: uuid.UUID, user: CurrentUserDep, session: SessionD
 
 @router.patch("/{id}/status", response_model=ApplicationDetailOut, tags=["employer"])
 async def update_application_status(
-    id: uuid.UUID, body: StatusUpdate, user: CurrentUserDep, session: SessionDep
+    id: uuid.UUID,
+    body: StatusUpdate,
+    user: CurrentUserDep,
+    session: SessionDep,
+    publisher: PublisherDep,
 ):
     application = await _get_visible(session, id, user, lock=True)
     # Chỉ nhà tuyển dụng của tin được đổi; ứng viên của hồ sơ cũng nhận 404 như người ngoài.
@@ -332,7 +361,14 @@ async def update_application_status(
         )
     )
     await session.commit()
-    return ApplicationDetailOut.model_validate(application)
+
+    result = ApplicationDetailOut.model_validate(application)
+    await publisher.publish(
+        events.application_status_changed(
+            application, old_status.value, new_status.value, body.note, now
+        )
+    )
+    return result
 
 
 @router.get("/{id}/cv", response_model=DownloadUrl, tags=["shared"])
