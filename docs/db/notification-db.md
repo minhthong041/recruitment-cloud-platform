@@ -43,7 +43,7 @@ Thông báo in-app và email nằm chung một item: `type` là loại nghiệp 
 | 2 | Danh sách thông báo của tôi, mới nhất trước, phân trang | `Query` `user_id = :me`, `ScanIndexForward=false`, `Limit=20`, phân trang bằng `LastEvaluatedKey` |
 | 3 | Đếm / liệt kê thông báo chưa đọc (badge chuông) | `Query` trên `unread-index` với `unread_user_id = :me`, `Select=COUNT` |
 | 4 | Đánh dấu một thông báo đã đọc | `UpdateItem` key (`user_id`, `sk`): `SET is_read = true, read_at = :now REMOVE unread_user_id` |
-| 5 | Đánh dấu tất cả đã đọc | Truy vấn #3 rồi `UpdateItem` từng item (số lượng nhỏ) |
+| 5 | Đánh dấu tất cả đã đọc | Truy vấn #3 (mới nhất trước) rồi `UpdateItem` từng item; tối đa 200 item mỗi lần gọi để không vượt timeout Lambda, còn sót thì gọi lại |
 | 6 | Cập nhật kết quả gửi email | `UpdateItem` `SET email_status = :s, email_error = :e` |
 
 `user_id` luôn lấy từ claim `sub` của JWT, không nhận từ query string, nên người dùng chỉ đọc được thông báo của mình.
@@ -63,7 +63,9 @@ SQS giao tin **ít nhất một lần**, nên một sự kiện có thể tới 
 5. Message sai định dạng (không phải JSON, sai `event_type`/`version`, thiếu trường, `recipient_id` không khớp vai trò) → báo lỗi
    riêng message đó trong `batchItemFailures` (cuối cùng vào DLQ, bật Alarm), các message khác trong lô vẫn xử lý bình thường.
 
-Hai lần giao cùng lúc (hiếm) có thể cùng thấy `PENDING` và gửi trùng một email; chấp nhận được ở phạm vi đồ án.
+Hai trường hợp (hiếm) có thể gửi trùng một email, chấp nhận được ở phạm vi đồ án:
+- Hai lần giao cùng lúc cùng thấy `PENDING`.
+- SES đã gửi xong nhưng `UpdateItem` sang `SENT` lỗi: message được giao lại, item vẫn `PENDING` nên email gửi lần hai.
 
 ## Định dạng sự kiện SQS (Application → Notification)
 
@@ -119,6 +121,14 @@ Local: tạo bảng trên DynamoDB Local (`http://localhost:8000`) bằng script
   `ses:SendEmail`, cùng quyền đọc/xóa message SQS và ghi log.
 - `api`: handler `api.lambda_handler`, tích hợp API Gateway HTTP API payload 2.0 với JWT Authorizer
   (route `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`,
-  `POST /api/notifications/read-all`; `GET /api/notifications/health` công khai — hoặc gộp `ANY /api/notifications/{proxy+}`,
-  Lambda tự định tuyến theo `rawPath`). Quyền: `dynamodb:Query` trên bảng và `index/unread-index`, `dynamodb:UpdateItem`.
+  `POST /api/notifications/read-all`; `GET /api/notifications/health` công khai — hoặc gộp thành hai route có JWT
+  `ANY /api/notifications` và `ANY /api/notifications/{proxy+}` (`{proxy+}` không khớp đường dẫn gốc), vẫn giữ route
+  `GET /api/notifications/health` công khai riêng; Lambda tự định tuyến theo `rawPath`). Quyền: `dynamodb:Query` trên bảng
+  và `index/unread-index`, `dynamodb:UpdateItem`. Timeout 15–30 giây (mặc định 3 giây không đủ cho `read-all` 200 item).
 - Code nằm trong `services/notification-service/src/` (cả hai Lambda dùng chung module `notifications.py`): zip cả thư mục.
+- Hàng đợi sự kiện cần DLQ (redrive policy) kèm CloudWatch Alarm khi DLQ có message, vì message sai định dạng và lỗi
+  lặp lại đều dồn về đó.
+- Application Service (ECS) cần biến `SQS_QUEUE_URL` và quyền `sqs:SendMessage` trên hàng đợi trong task role; thiếu thì
+  service chỉ ghi log, không có sự kiện nào được gửi.
+- Route `POST /api/recommendations/events` phải đi qua JWT Authorizer có ghi đè `x-user-sub`, `x-user-groups` (mặc định của
+  `modules/api` với route không nằm trong `routes.json` công khai), vì Recommendation Service tin hai header này.

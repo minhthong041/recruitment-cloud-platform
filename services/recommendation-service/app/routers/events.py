@@ -2,7 +2,8 @@
 
 Theo docs/openapi/recommendation-service.yaml và docs/db/recommendation-db.md. Frontend gọi kiểu
 "fire-and-forget". Bản sao `skills`, `province_code`, `work_model` lấy từ Job Service, không nhận
-từ client. `VIEW` cùng tin trong 5 phút gần nhất thì không ghi lại (`recorded = false`).
+từ client. `VIEW` cùng tin trong 5 phút gần nhất thì không ghi lại (`recorded = false`); chống trùng
+kiểu best effort (đọc rồi mới ghi), hai request đồng thời vẫn có thể cùng ghi.
 """
 
 import asyncio

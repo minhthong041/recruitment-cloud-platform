@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 
 import httpx
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 
 from app.config import settings
 
@@ -33,11 +33,20 @@ class JobSnapshot:
     work_model: str | None
 
 
-class ServiceClients:
-    """Mỗi lời gọi mở một AsyncClient ngắn; test thay bằng httpx.MockTransport hoặc lớp giả."""
+def create_http_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    """AsyncClient dùng chung cả vòng đời app (mở/đóng trong lifespan ở app.main).
 
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None):
-        self._transport = transport
+    Tạo client mới mỗi request thì lần nào cũng nạp lại chứng chỉ TLS (chặn event loop) và mở
+    kết nối mới; client chung tái dùng cả hai.
+    """
+    return httpx.AsyncClient(transport=transport, timeout=settings.service_timeout_seconds)
+
+
+class ServiceClients:
+    """Bọc AsyncClient dùng chung; test truyền client có httpx.MockTransport hoặc dùng lớp giả."""
+
+    def __init__(self, http_client: httpx.AsyncClient):
+        self._http = http_client
 
     async def get_job(self, job_id: uuid.UUID) -> JobSnapshot | None:
         """Tin không tồn tại (hoặc là Draft) → None.
@@ -47,10 +56,7 @@ class ServiceClients:
         """
         url = f"{settings.job_service_url.rstrip('/')}/api/jobs/{job_id}"
         try:
-            async with httpx.AsyncClient(
-                transport=self._transport, timeout=settings.service_timeout_seconds
-            ) as client:
-                response = await client.get(url)
+            response = await self._http.get(url)
         except httpx.HTTPError as exc:
             logger.warning("Gọi Job Service lỗi: %s %r", url, exc)
             raise DependencyUnavailable("Job Service") from exc
@@ -82,6 +88,7 @@ def _is_detail_body(response: httpx.Response) -> bool:
     return isinstance(body, dict) and "detail" in body
 
 
-def get_service_clients() -> ServiceClients:
-    """FastAPI dependency; test ghi đè bằng app.dependency_overrides."""
-    return ServiceClients()
+def get_service_clients(request: Request) -> ServiceClients:
+    """FastAPI dependency dùng client chung `app.state.http_client`; test ghi đè bằng
+    app.dependency_overrides."""
+    return ServiceClients(request.app.state.http_client)

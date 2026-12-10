@@ -3,14 +3,39 @@ import uuid
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
-from app.clients import DependencyUnavailable, ServiceClients
+from app.clients import (
+    DependencyUnavailable,
+    ServiceClients,
+    create_http_client,
+    get_service_clients,
+)
+from app.main import app
 
 JOB_ID = uuid.UUID("9a8b7c6d-2222-4e5f-8a9b-1c2d3e4f5a6b")
 
 
 def _get_job(handler):
-    return asyncio.run(ServiceClients(httpx.MockTransport(handler)).get_job(JOB_ID))
+    async def run():
+        async with create_http_client(httpx.MockTransport(handler)) as http_client:
+            return await ServiceClients(http_client).get_job(JOB_ID)
+
+    return asyncio.run(run())
+
+
+def test_app_shares_one_http_client_and_closes_it_on_shutdown():
+    class FakeRequest:
+        pass
+
+    request = FakeRequest()
+    request.app = app
+    with TestClient(app):
+        shared = app.state.http_client
+        assert get_service_clients(request)._http is shared
+        assert get_service_clients(request)._http is shared
+        assert not shared.is_closed
+    assert shared.is_closed
 
 
 def test_get_job_reads_snapshot_fields():

@@ -10,7 +10,10 @@ Hợp đồng: docs/openapi/notification-service.yaml. Bảng: docs/db/notificat
 
 Người gọi là claim `sub` trong `requestContext.authorizer.jwt.claims` (JWT Authorizer đã kiểm tra
 token); mọi truy vấn đều theo `user_id = sub`, không nhận user id từ client.
-Route đọc từ `rawPath` nên chạy được với cả route riêng lẻ lẫn `ANY /api/notifications/{proxy+}`.
+Route đọc từ `rawPath` nên chạy được với cả route riêng lẻ lẫn route gộp. Route gộp cần cả
+`ANY /api/notifications` (`{proxy+}` không khớp đường dẫn gốc) và `ANY /api/notifications/{proxy+}`,
+cộng route công khai riêng `GET /api/notifications/health` (route cụ thể được ưu tiên hơn
+`{proxy+}`).
 """
 
 import base64
@@ -32,6 +35,10 @@ PREFIX = "/api/notifications"
 UNREAD_INDEX = "unread-index"
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 50
+MARK_ALL_LIMIT = 200
+# DynamoDB từ chối khóa chuỗi rỗng hoặc dài quá 1024 byte (sort key / khóa của GSI) bằng
+# ValidationException; kiểm tra trước để id/cursor bị sửa tay trả 404/400 thay vì 503.
+MAX_KEY_BYTES = 1024
 READ_PATH = re.compile(rf"^{PREFIX}/(?P<id>[^/]+)/read$")
 
 
@@ -110,6 +117,11 @@ def _b64decode(value: str) -> str:
     return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
 
 
+def _is_valid_sort_key(sk) -> bool:
+    """Sort key thật có dạng `<occurred_at>#<event_id>` và không quá giới hạn khóa của DynamoDB."""
+    return isinstance(sk, str) and "#" in sk and len(sk.encode("utf-8")) <= MAX_KEY_BYTES
+
+
 def notification_id(sk: str) -> str:
     """`id` trả cho client = base64url (không đệm) của sort key `<occurred_at>#<event_id>`."""
     return _b64encode(sk)
@@ -175,6 +187,8 @@ def decode_cursor(raw: str, user_id: str, unread_only: bool) -> dict:
         raise invalid
     if unread_only and key["unread_user_id"] != user_id:
         raise invalid
+    if not _is_valid_sort_key(key["sk"]):
+        raise invalid
     return key
 
 
@@ -239,7 +253,7 @@ def mark_read(user_id: str, raw_id: str) -> dict:
         sk = _b64decode(raw_id)
     except (ValueError, UnicodeDecodeError, binascii.Error):
         raise not_found from None
-    if "#" not in sk:
+    if not _is_valid_sort_key(sk):
         raise not_found
     try:
         item = _set_read(user_id, sk, n.iso_z(n.utc_now()))
@@ -252,12 +266,20 @@ def mark_read(user_id: str, raw_id: str) -> dict:
 
 
 def mark_all_read(user_id: str) -> int:
+    """Đánh dấu tối đa `MARK_ALL_LIMIT` thông báo chưa đọc mới nhất mỗi lần gọi.
+
+    Mỗi item là một `UpdateItem` riêng, nên có trần để request không vượt timeout của Lambda;
+    còn sót thì badge vẫn > 0 và người dùng bấm lại.
+    """
     now = n.iso_z(n.utc_now())
-    keys = [
-        item["sk"]
-        for page in _unread_pages(user_id, ProjectionExpression="sk")
-        for item in page.get("Items", [])
-    ]
+    keys = []
+    for page in _unread_pages(
+        user_id, ProjectionExpression="sk", ScanIndexForward=False, Limit=MARK_ALL_LIMIT
+    ):
+        keys.extend(item["sk"] for item in page.get("Items", []))
+        if len(keys) >= MARK_ALL_LIMIT:
+            break
+    keys = keys[:MARK_ALL_LIMIT]
     updated = 0
     for sk in keys:
         try:

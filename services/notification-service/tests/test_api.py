@@ -169,6 +169,26 @@ def test_cursor_of_another_user_is_rejected(aws):
     assert status == 400
 
 
+def _cursor(key: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(key).encode()).decode().rstrip("=")
+
+
+@pytest.mark.parametrize(
+    "sk",
+    ["", "khong-co-dau-thang", "2026-11-19T08:01:00Z#" + "x" * 1024],
+    ids=["empty", "no-#", "too-long"],
+)
+def test_cursor_with_invalid_sort_key_is_rejected_before_dynamodb(aws, sk):
+    # DynamoDB thật từ chối khóa rỗng hoặc > 1024 byte bằng ValidationException (moto không
+    # kiểm tra), nên phải trả 400 trước khi gọi DynamoDB thay vì 503.
+    status, body = _call(
+        "GET", "/api/notifications", query={"cursor": _cursor({"user_id": ME, "sk": sk})}
+    )
+
+    assert status == 400
+    assert list(body) == ["detail"]
+
+
 # ---------- Chưa đọc ----------
 
 
@@ -210,6 +230,18 @@ def test_mark_read_unknown_id_returns_404(aws, raw_id):
     assert aws.scan()["Items"] == []
 
 
+@pytest.mark.parametrize(
+    "sk", ["", "2026-11-19T08:01:00Z#" + "x" * 1024], ids=["empty", "too-long"]
+)
+def test_mark_read_invalid_sort_key_returns_404_without_dynamodb(aws, monkeypatch, sk):
+    def fail(*args, **kwargs):
+        raise AssertionError("Không được gọi DynamoDB với khóa không hợp lệ")
+
+    monkeypatch.setattr(api, "_set_read", fail)
+
+    assert _call("PATCH", f"/api/notifications/{api.notification_id(sk)}/read")[0] == 404
+
+
 def test_cannot_mark_notification_of_another_user(aws):
     notification_id = _put(aws, OTHER, 1)
 
@@ -227,6 +259,18 @@ def test_mark_all_read(aws):
     assert _call("GET", "/api/notifications/unread-count")[1] == {"count": 0}
     assert _call("GET", "/api/notifications/unread-count", sub=OTHER)[1] == {"count": 1}
     assert _call("POST", "/api/notifications/read-all") == (200, {"updated": 0})
+
+
+def test_mark_all_read_is_capped_newest_first(aws, monkeypatch):
+    monkeypatch.setattr(api, "MARK_ALL_LIMIT", 2)
+    for minute in (1, 2, 3):
+        _put(aws, ME, minute)
+
+    assert _call("POST", "/api/notifications/read-all") == (200, {"updated": 2})
+    status, body = _call("GET", "/api/notifications", query={"unread_only": "true"})
+    assert status == 200
+    assert [item["title"] for item in body["items"]] == ["Thông báo 1"]
+    assert _call("POST", "/api/notifications/read-all") == (200, {"updated": 1})
 
 
 def test_dynamodb_error_returns_503(aws, monkeypatch):

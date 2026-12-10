@@ -128,7 +128,9 @@ paths:
       tags: [notifications]
       summary: Đánh dấu tất cả đã đọc
       operationId: markAllRead
-      description: Truy vấn `unread-index` rồi `UpdateItem` từng item.
+      description: |
+        Truy vấn `unread-index` (mới nhất trước) rồi `UpdateItem` từng item. Mỗi lần gọi đánh dấu tối đa 200
+        thông báo để không vượt timeout của Lambda; còn sót thì `unread-count` vẫn > 0 và gọi lại.
       responses:
         "200":
           description: OK
