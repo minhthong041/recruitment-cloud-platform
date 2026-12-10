@@ -11,22 +11,33 @@ from django.db import connection
 from django.db.models import BooleanField, FloatField, Q
 from django.db.models.expressions import RawSQL
 
-TOKEN_RE = re.compile(r"\w+", re.UNICODE)
+HAS_WORD_CHAR_RE = re.compile(r"[^\W_]", re.UNICODE)  # có ít nhất một chữ/số (không tính "_")
+EDGE_PUNCT_RE = re.compile(r"^\W+|\W+$", re.UNICODE)
 MAX_TOKENS = 10
 
 
 def tokenize(text):
-    """Tách từ (chữ/số), viết thường, bỏ trùng, giữ thứ tự, tối đa MAX_TOKENS từ."""
+    """Tách theo khoảng trắng, viết thường, bỏ dấu câu ở hai đầu, bỏ từ không có chữ/số,
+    bỏ trùng, giữ thứ tự, tối đa MAX_TOKENS từ.
+
+    Không tách theo `\\w+` vì PostgreSQL (parser `simple`) giữ `node.js`, `asp.net` là một lexeme:
+    để nguyên từng từ, đặt trong dấu nháy để PostgreSQL tự tách bằng parser của `search_vector`.
+    """
     seen = []
-    for token in TOKEN_RE.findall(text.lower()):
-        if token not in seen:
+    for raw in text.lower().split():
+        token = EDGE_PUNCT_RE.sub("", raw)
+        if HAS_WORD_CHAR_RE.search(token) and token not in seen:
             seen.append(token)
     return seen[:MAX_TOKENS]
 
 
 def to_tsquery_text(tokens):
-    """`python dev` → `python:* & dev:*` (từ chỉ gồm \\w nên không chèn được toán tử tsquery)."""
-    return " & ".join(f"{token}:*" for token in tokens)
+    """`node.js dev` → `'node.js':* & 'dev':*` (escape `\\` và `'` nên không chèn được toán tử)."""
+
+    def quote(token):
+        return "'" + token.replace("\\", "\\\\").replace("'", "''") + "'"
+
+    return " & ".join(f"{quote(token)}:*" for token in tokens)
 
 
 def apply_search(queryset, text):

@@ -3,8 +3,9 @@
 import uuid
 from datetime import timedelta
 from decimal import Decimal
-from unittest import mock
+from unittest import mock, skipUnless
 
+from django.db import connection
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -443,6 +444,35 @@ class SearchJobsTests(ApiTestCase):
         self.assertEqual(
             self.search("?ordering=salary_desc"), [str(high.pk), str(low.pk), str(none.pk)]
         )
+
+    def test_salary_desc_uses_min_when_max_missing(self):
+        vnd = Currency.objects.get(code="VND")
+        ten_to_twenty = make_job(
+            title="10-20",
+            salary_min=Decimal("10000000"),
+            salary_max=Decimal("20000000"),
+            currency=vnd,
+        )
+        from_fifty = make_job(title="From 50", salary_min=Decimal("50000000"), currency=vnd)
+        none = make_job(title="None")
+        self.assertEqual(
+            self.search("?ordering=salary_desc"),
+            [str(from_fifty.pk), str(ten_to_twenty.pk), str(none.pk)],
+        )
+
+    def test_underscore_only_q_means_no_search(self):
+        make_job()
+        self.assertEqual(self.search("?q=_"), self.search(""))
+
+    @skipUnless(connection.vendor == "postgresql", "tsvector chỉ có trên PostgreSQL")
+    def test_q_matches_dotted_terms_on_postgresql(self):
+        node = make_job(title="Node.js Developer")
+        vue = make_job(title="Vue.js Frontend")
+        asp = make_job(title="ASP.NET Engineer")
+        make_job(title="Java Developer")
+        self.assertEqual(self.search("?q=node.js"), [str(node.pk)])
+        self.assertEqual(self.search("?q=vue.js"), [str(vue.pk)])
+        self.assertEqual(self.search("?q=asp.net"), [str(asp.pk)])
 
     def test_default_order_is_newest_and_relevance_without_q_falls_back(self):
         first = make_job(title="A")
