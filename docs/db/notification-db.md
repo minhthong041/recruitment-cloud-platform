@@ -117,4 +117,8 @@ Local: tạo bảng trên DynamoDB Local (`http://localhost:8000`) bằng script
 - `sqs_consumer`: handler `sqs_consumer.lambda_handler`; event source mapping từ hàng đợi sự kiện, bật
   `function_response_types = ["ReportBatchItemFailures"]`. Quyền: `dynamodb:PutItem`, `GetItem`, `UpdateItem` trên bảng,
   `ses:SendEmail`, cùng quyền đọc/xóa message SQS và ghi log.
+- `api`: handler `api.lambda_handler`, tích hợp API Gateway HTTP API payload 2.0 với JWT Authorizer
+  (route `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`,
+  `POST /api/notifications/read-all`; `GET /api/notifications/health` công khai — hoặc gộp `ANY /api/notifications/{proxy+}`,
+  Lambda tự định tuyến theo `rawPath`). Quyền: `dynamodb:Query` trên bảng và `index/unread-index`, `dynamodb:UpdateItem`.
 - Code nằm trong `services/notification-service/src/` (cả hai Lambda dùng chung module `notifications.py`): zip cả thư mục.

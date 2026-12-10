@@ -60,6 +60,9 @@ paths:
         (không nhận các trường này từ client). Job không tồn tại → 404.
 
         `VIEW` cùng `job_id` đã ghi trong 5 phút gần nhất thì bỏ qua: vẫn trả 202 nhưng `recorded = false`.
+
+        Ghi một item vào bảng `recommendation-events` (`sk = <thời điểm UTC có mili giây>#<event_id>`,
+        `expires_at` = 180 ngày sau). Job Service lỗi hoặc DynamoDB lỗi → 503.
       requestBody:
         required: true
         content:
@@ -148,7 +151,7 @@ components:
           example:
             event_type: ["Input should be 'VIEW', 'CLICK' or 'APPLY'"]
     DependencyUnavailable:
-      description: Job Service hoặc User Service tạm thời không trả lời
+      description: Job Service, User Service hoặc DynamoDB tạm thời không trả lời
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
