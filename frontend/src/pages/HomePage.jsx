@@ -6,6 +6,7 @@ import { apiGet } from "../api/client.js";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
 import { FeaturedCompanies, useLatestJobs } from "../components/FeaturedCompanies.jsx";
+import { useJobTracking } from "../api/tracking.js";
 import { JobGrid } from "../components/JobCard.jsx";
 import { DEFAULT_CURRENCY, JobFilters } from "../components/JobFilters.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
@@ -40,7 +41,8 @@ function readPage(params) {
 /** Danh sách việc làm công khai: khối tìm kiếm màu, dải công ty, hàng nút lọc, lưới thẻ; phân trang theo GET /api/jobs. */
 export default function HomePage() {
   const [params, setParams] = useSearchParams();
-  const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? ""]));
+  const track = useJobTracking();
+  const filters =Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? ""]));
   const page = readPage(params);
   // `currency` một mình không lọc gì (chỉ đi kèm `salary_min`), nên không tính là đang lọc.
   const hasFilters = FILTER_KEYS.some((key) => key !== "currency" && filters[key] !== "");
@@ -109,7 +111,7 @@ export default function HomePage() {
   } else {
     content = (
       <>
-        <JobGrid jobs={jobs.data.results} />
+        <JobGrid jobs={jobs.data.results} onJobClick={(job) => track(job.id, "CLICK", "search")} />
         {totalPages > 1 && (
           <Group justify="center" mt="lg">
             <Pagination value={page} onChange={(value) => update({ page: value > 1 ? value : "" })} total={totalPages} />

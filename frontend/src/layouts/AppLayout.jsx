@@ -21,6 +21,7 @@ import { useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLE_LABELS, ROLES } from "../auth/mode.js";
+import { useUnreadCount } from "../hooks/useUnreadCount.js";
 
 const PUBLIC_LINKS = [{ to: "/", label: "Việc làm", end: true }];
 
@@ -97,6 +98,25 @@ function MobileNav({ opened, onClose }) {
   );
 }
 
+/** Chuông kèm số thông báo chưa đọc (hỏi lại mỗi 30 giây khi tab đang mở). */
+function NotificationBell() {
+  const count = useUnreadCount(true);
+  const label = count > 99 ? "99+" : count;
+  return (
+    <Indicator label={label} size={16} disabled={count === 0} color="red" offset={4}>
+      <ActionIcon
+        component={Link}
+        to="/notifications"
+        variant="subtle"
+        size="lg"
+        aria-label={count > 0 ? `Thông báo (${count} chưa đọc)` : "Thông báo"}
+      >
+        <IconBell size={20} stroke={1.5} />
+      </ActionIcon>
+    </Indicator>
+  );
+}
+
 function AccountArea() {
   const { isAuthenticated, user, role, logout } = useAuth();
 
@@ -115,12 +135,7 @@ function AccountArea() {
 
   return (
     <Group gap="sm">
-      {/* TODO (Đợt 2): lấy số chưa đọc từ GET /api/notifications/unread-count */}
-      <Indicator label={0} size={16} disabled>
-        <ActionIcon component={Link} to="/notifications" variant="subtle" size="lg" aria-label="Thông báo">
-          <IconBell size={20} stroke={1.5} />
-        </ActionIcon>
-      </Indicator>
+      <NotificationBell />
       <Menu position="bottom-end" withArrow>
         <Menu.Target>
           <UnstyledButton aria-label="Tài khoản">

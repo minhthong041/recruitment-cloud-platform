@@ -5,6 +5,7 @@ import { IconAlertCircle, IconCheck, IconFileTypePdf, IconSend } from "@tabler/i
 import { useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { apiGet, apiPost } from "../api/client.js";
+import { trackJobEvent } from "../api/tracking.js";
 import { UPLOAD_RULES, uploadFile, validateUpload } from "../api/uploads.js";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLES } from "../auth/mode.js";
@@ -52,6 +53,7 @@ function ApplyForm({ jobId, onApplied, onCancel }) {
         cover_letter: blankToNull(values.cover_letter),
       });
       notifications.show({ color: "green", message: "Đã nộp hồ sơ." });
+      trackJobEvent(jobId, "APPLY", "job_detail");
       onApplied(application);
     } catch (err) {
       if (err.status === 409) {
