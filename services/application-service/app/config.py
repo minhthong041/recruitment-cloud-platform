@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     service_name: str = "application-service"
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/application_db"
     aws_region: str = "ap-southeast-1"
-    sqs_queue_url: str = ""  # Hàng đợi sự kiện nộp hồ sơ (Đợt 3)
+    sqs_queue_url: str = ""  # Hàng đợi sự kiện hồ sơ (app/events.py); trống thì không gửi
     cv_bucket_name: str = ""  # Bucket S3 private chứa CV, dùng cho Pre-signed URL (Đợt 2)
     # Bucket ảnh avatar/logo (chỉ CloudFront đọc); media_base_url là domain CloudFront của nó.
     media_bucket_name: str = ""

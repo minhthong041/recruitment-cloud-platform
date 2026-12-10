@@ -99,7 +99,7 @@ Công ty đang tuyển nhiều
   đếm tin theo `employer_id`, hiện tối đa 3 công ty, link `/companies/:employer_id`. Lỗi hoặc chưa có tin thì ẩn dải.
 - Hàng nút lọc lọc ngay khi chọn: Hình thức, Loại hình (chọn lại mục đang chọn để bỏ); Lương từ mở ô số + tiền tệ (mặc định VND),
   áp dụng khi Enter hoặc [Áp dụng]. Nút đang lọc tô nền xanh nhạt và hiện giá trị ("Từ xa", "Từ 20 triệu", "Từ 2.000 USD").
-  [Xóa lọc] xóa mọi bộ lọc. `GET /api/jobs` chỉ sắp theo tin mới nhất nên chỉ ghi chữ "Xếp theo tin mới nhất", không có lựa chọn khác.
+  [Xóa lọc] xóa mọi bộ lọc. Ô chọn "Sắp xếp" ở bên phải (Mới nhất, Liên quan nhất chỉ khi có từ khóa, Lương cao nhất) → tham số `ordering`.
 - Thẻ tin (lưới 2 cột, 1 cột trên điện thoại; nền trắng viền mảnh, rê chuột thì viền xanh, có bóng, tên đổi màu; bấm đâu cũng mở
   `/jobs/:id`): logo 44px, tên (tối đa 2 dòng) + "Tin mới" nếu đăng trong 3 ngày, công ty; nhãn lương rút gọn (cam), tỉnh,
   "Còn N ngày"/"Hạn nộp hôm nay"; tối đa 3 kỹ năng + "+N". Hình thức, loại hình chỉ có ở trang chi tiết.
@@ -107,7 +107,7 @@ Công ty đang tuyển nhiều
   tiền tệ khác ghi đủ ("2.000 – 3.000 USD"); không có lương: "Thỏa thuận".
 - Bộ lọc nằm trên URL (`?province_code=01&skills=python,sql&page=2`) để chia sẻ link và dùng nút Back; đổi bộ lọc thì về trang 1.
   `currency` chỉ gửi kèm `salary_min`.
-- Chưa có ô từ khóa: `GET /api/jobs` chưa có tham số tìm theo chữ (Full-text Search làm ở Đợt 3).
+- Ô từ khóa (chức danh, mô tả, yêu cầu) là bản nháp như hai ô còn lại, gửi `q` khi bấm [Tìm việc] hoặc Enter; có `q` thì mặc định xếp theo độ liên quan (Full-text Search ở Job Service).
 
 Không có kết quả: `EmptyState` "Không tìm thấy việc làm phù hợp". Ứng viên đã đăng nhập: ghi sự kiện `CLICK` khi bấm thẻ (`POST /api/recommendations/events`).
 
