@@ -47,7 +47,7 @@ locals {
       environment = merge(local.django_environment, {
         USER_SERVICE_URL = local.internal_urls.USER_SERVICE_URL
       })
-      secrets = local.django_db_secrets["job"]
+      secrets = merge(local.django_db_secrets["job"], local.internal_api_token_secret)
     }
     application = {
       path     = "applications"

@@ -177,7 +177,7 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
 - **Thêm API công khai:** sửa OpenAPI (`security: []`) **và** thêm route vào `routes.json`. CI (job `terraform`) chạy
   `test_routes.py` để kiểm hai nơi khớp nhau. Nếu đường dẫn chữ cố định cần đăng nhập trùng chỗ `{biến}` của một route
   công khai (ví dụ `/api/jobs/mine` và `GET /api/jobs/{id}`), test sẽ báo; thêm nó vào `protected`.
-- **`/api/users/internal/*`:** ALB trả 404 (rule priority 5), chỉ gọi được nội bộ qua Service Connect.
+- **`/api/users/internal/*`, `/api/jobs/internal/*`:** ALB trả 404 (rule priority 5), chỉ gọi được nội bộ qua Service Connect.
 - **ALB internal** (`terraform/modules/compute/alb.tf`): ở subnet private, chỉ nhận request từ VPC Link,
   chia theo đường dẫn tới target group của từng service. Health check `GET /api/<tên>/health` phải trả 200.
 - **ECS service** (`services.tf`): mỗi service 1 task 0,25 vCPU / 0,5 GB trên **Fargate Spot**,
@@ -188,7 +188,7 @@ Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Farg
 | Service | Đường dẫn | Biến môi trường | Từ Secrets Manager |
 |---|---|---|---|
 | user-service | `/api/users` | `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS=*`, `DB_PORT`, `JOB_SERVICE_URL` | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DJANGO_SECRET_KEY`, `INTERNAL_API_TOKEN` |
-| job-service | `/api/jobs` | như user-service, nhưng `USER_SERVICE_URL` thay cho `JOB_SERVICE_URL` | như user-service, trừ `INTERNAL_API_TOKEN` |
+| job-service | `/api/jobs` | như user-service, nhưng `USER_SERVICE_URL` thay cho `JOB_SERVICE_URL` | như user-service |
 | application-service | `/api/applications` | `AWS_REGION`, `JOB_SERVICE_URL`, `USER_SERVICE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME`, `MEDIA_BASE_URL`, `SQS_QUEUE_URL` | `DATABASE_URL` (key `url`), `INTERNAL_API_TOKEN` |
 | recommendation-service | `/api/recommendations` | `AWS_REGION`, `EVENTS_TABLE_NAME`, `JOB_SERVICE_URL`, `USER_SERVICE_URL` | `INTERNAL_API_TOKEN` |
 
@@ -254,7 +254,7 @@ aws logs tail /aws/apigateway/recruitment-api --since 15m   # integrationError c
 |---|---|---|
 | `JOB_SERVICE_URL` | `http://job-service:8000` | user, application, recommendation |
 | `USER_SERVICE_URL` | `http://user-service:8000` | job, application, recommendation |
-| `INTERNAL_API_TOKEN` | secret `recruitment/app/internal-api-token` (Terraform sinh, 48 ký tự) | user kiểm tra; application, recommendation gửi header `X-Internal-Token` |
+| `INTERNAL_API_TOKEN` | secret `recruitment/app/internal-api-token` (Terraform sinh, 48 ký tự) | user, job kiểm tra; application, recommendation gửi header `X-Internal-Token` |
 
 Kiểm tra service đã đăng ký (mỗi service 1 instance khi chạy 1 task; `list-services` của namespace HTTP luôn hiện số instance rỗng):
 
@@ -262,11 +262,11 @@ Kiểm tra service đã đăng ký (mỗi service 1 instance khi chạy 1 task; 
 foreach ($s in "user","job","application","recommendation") { "$s : " + (aws servicediscovery discover-instances --namespace-name recruitment --service-name $s --query "length(Instances)") }
 ```
 
-Đổi token (task chỉ đọc secret lúc khởi động, nên phải khởi động lại cả 3 service; trong lúc rollout có thể bị 403):
+Đổi token (task chỉ đọc secret lúc khởi động, nên phải khởi động lại cả 4 service; trong lúc rollout có thể bị 403):
 
 ```powershell
 terraform apply "-replace=module.compute.random_password.internal_api_token"
-foreach ($s in "user-service","application-service","recommendation-service") { aws ecs update-service --cluster recruitment-cluster --service $s --force-new-deployment --query "service.serviceName" }
+foreach ($s in "user-service","job-service","application-service","recommendation-service") { aws ecs update-service --cluster recruitment-cluster --service $s --force-new-deployment --query "service.serviceName" }
 ```
 
 ### Mở shell trong container (ECS Exec)
