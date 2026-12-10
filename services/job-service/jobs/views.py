@@ -1,7 +1,8 @@
 from urllib.parse import urlsplit
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from rest_framework import exceptions, status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -10,7 +11,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import user_client
+from . import search, user_client
 from .auth import IsEmployer
 from .models import Currency, Job, JobSkill, JobStatus, Province, Skill, WorkModel
 from .serializers import (
@@ -154,7 +155,25 @@ class JobListCreateView(APIView):
                 salary_max__isnull=True, salary_min__isnull=False
             )
             jobs = jobs.filter(no_salary | (Q(currency__code=currency) & reaches))
-        return paginated(request, jobs.order_by("-created_at", "-id"), JobSummarySerializer)
+        text = params.get("q", "").strip()
+        if text:
+            jobs = search.apply_search(jobs, text)
+        ordering = params.get("ordering") or ("relevance" if text else "newest")
+        if ordering == "relevance" and not search.has_rank(jobs):
+            ordering = "newest"  # Không có từ khóa (hoặc không xếp hạng được) thì mới nhất trước.
+        order_by = {
+            "newest": ("-created_at", "-id"),
+            "relevance": ("-rank", "-created_at", "-id"),
+            # Lương tối đa (không có thì lấy tối thiểu) rồi tối thiểu, giảm dần; không ghi lương
+            # xuống cuối. So theo số, không quy đổi tiền tệ.
+            "salary_desc": (
+                Coalesce("salary_max", "salary_min").desc(nulls_last=True),
+                F("salary_min").desc(nulls_last=True),
+                "-created_at",
+                "-id",
+            ),
+        }[ordering]
+        return paginated(request, jobs.order_by(*order_by), JobSummarySerializer)
 
     def post(self, request):
         serializer = JobWriteSerializer(data=request.data)
