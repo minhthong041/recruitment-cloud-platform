@@ -40,7 +40,6 @@ const PAGES = [
   ["/candidate/profile", "candidate", "Hồ sơ của tôi"],
   ["/candidate/applications", "candidate", "Việc đã nộp"],
   ["/candidate/recommendations", "candidate", "Gợi ý cho tôi"],
-  ["/employer/dashboard", "employer", "Tổng quan hồ sơ"],
   ["/employer/company", "employer", "Hồ sơ công ty của tôi"],
   ["/employer/jobs", "employer", "Tin tuyển dụng"],
   ["/employer/jobs/new", "employer", "Đăng tin mới"],

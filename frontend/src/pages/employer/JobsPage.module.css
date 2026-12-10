@@ -1,0 +1,35 @@
+.job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: var(--mantine-spacing-xl);
+  row-gap: var(--mantine-spacing-sm);
+  align-items: center;
+}
+
+.job:hover {
+  border-color: var(--mantine-color-peacock-2);
+}
+
+.note {
+  grid-column: 2;
+}
+
+.bar {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 62em) {
+  .job {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .stats,
+  .note {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .bar {
+    grid-row: 3;
+  }
+}

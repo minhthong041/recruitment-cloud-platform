@@ -31,7 +31,6 @@ const ROLE_LINKS = {
     { to: "/candidate/recommendations", label: "Gợi ý cho tôi" },
   ],
   [ROLES.EMPLOYER]: [
-    { to: "/employer/dashboard", label: "Tổng quan" },
     { to: "/employer/company", label: "Công ty" },
     { to: "/employer/jobs", label: "Tin tuyển dụng" },
     { to: "/employer/applications", label: "Hồ sơ nhận được" },
