@@ -7,7 +7,9 @@ Chi tiết từng trường lấy theo `docs/openapi`. Tên component trong khun
 
 | Đường dẫn | Trang | Ai xem | Người làm nội dung |
 |---|---|---|---|
-| `/` | Danh sách việc làm, tìm kiếm | Công khai | A – Thủy |
+| `/` | Trang chủ: câu tìm kiếm, việc mới đăng, công ty, các bước bắt đầu | Công khai | B – Lưu |
+| `/jobs` | Danh sách việc làm, tìm kiếm | Công khai | A – Thủy |
+| `/about` | Về chúng tôi: hành trình một hồ sơ qua AWS, 5 dịch vụ, nhóm | Công khai | B – Lưu |
 | `/jobs/:id` | Chi tiết tin, nút nộp hồ sơ | Công khai | A – Thủy (nộp hồ sơ: B – Lưu) |
 | `/companies/:id` | Hồ sơ công ty | Công khai | A – Thủy |
 | `/login`, `/register` | Đăng nhập, đăng ký (chọn vai trò) | Khách | C – Thông |
@@ -38,8 +40,9 @@ Desktop (từ 48em trở lên):
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Menu ứng viên: Việc làm · Hồ sơ của tôi · Việc đã nộp · Gợi ý cho tôi.
-- Menu nhà tuyển dụng: Việc làm · Công ty · Tin tuyển dụng · Hồ sơ nhận được.
+- Logo về trang chủ `/`. Khách: Việc làm · Về chúng tôi.
+- Menu ứng viên: Việc làm · Hồ sơ của tôi · Việc đã nộp · Gợi ý cho tôi · Về chúng tôi.
+- Menu nhà tuyển dụng: Việc làm · Công ty · Tin tuyển dụng · Hồ sơ nhận được · Về chúng tôi.
 - Khách: bên phải là [Đăng nhập] [Đăng ký]. Đã đăng nhập: chuông (số chưa đọc, `GET /api/notifications/unread-count`) và avatar mở menu (tên, vai trò, Đăng xuất).
 
 Mobile: menu thu vào nút [≡], mở `Drawer` bên trái; nút [Đăng ký] ẩn, chỉ còn [Đăng nhập].
@@ -66,7 +69,46 @@ Màu (`src/theme.js`): màu chính là xanh công `peacock` (đậm `peacock.7` 
 - Request gửi `Authorization: Bearer <ID token>`; Amplify tự làm mới token, không làm mới được thì báo hết phiên và về `/login`.
 - `npm run dev` (chế độ thử): trang đăng nhập có nút "Vào thử", trang đăng ký chỉ hướng dẫn dùng nút đó.
 
-## Danh sách việc làm (`/`)
+## Trang chủ (`/`)
+
+```
+┌─ khối xanh công đậm (peacock.9) ─────────────────────────────────────────┐
+│ Bạn muốn làm việc gì?                                                     │
+│ 62 việc làm đang tuyển, từ kế toán, bán hàng tới lập trình.               │
+│ ┌──────────────────────────────────────────────────────────────────────┐ │
+│ │ 🔍 Chức danh hoặc kỹ năng…        │ 📍 Mọi tỉnh/thành ▾ │ [Tìm việc] │ │
+│ └──────────────────────────────────────────────────────────────────────┘ │
+│ Được tuyển nhiều: (Python) (SQL) (Excel nâng cao) …                       │
+└──────────────────────────────────────────────────────────────────────────┘
+Việc mới đăng                                           Xem tất cả việc làm
+[thẻ tin] [thẻ tin]   (6 tin mới nhất, JobGrid)
+Công ty đang tuyển nhiều   (FeaturedCompanies)
+Bắt đầu chỉ với ba bước
+ Nếu bạn đang tìm việc ①②③ [Đăng ký…]   Nếu bạn đang tuyển người ①②③ [Đăng ký…]
+```
+
+- [Tìm việc] chuyển sang `/jobs?q=…&province_code=…` (bỏ tham số rỗng). Tên tỉnh trong ô bỏ tiền tố "Thành phố"/"Tỉnh".
+- Một request `GET /api/jobs?page_size=50` (dùng chung với dải công ty) cho: tổng số tin, 6 tin mới nhất, 8 kỹ năng xuất hiện nhiều nhất
+  (mỗi kỹ năng link `/jobs?skills=<slug>`). Request lỗi thì ẩn mục "Việc mới đăng", ô tìm kiếm vẫn dùng được.
+- Nút cuối mỗi cột: khách thấy "Đăng ký tài khoản…"; ứng viên thấy "Mở hồ sơ của tôi", nhà tuyển dụng thấy "Đăng tin mới" ở cột của mình.
+
+## Về chúng tôi (`/about`)
+
+Trang giới thiệu ngắn, nội dung tĩnh, không gọi API. Mỗi khối dưới banner trượt lên và hiện dần khi cuộn tới
+(IntersectionObserver); người dùng bật giảm chuyển động hoặc trình duyệt không hỗ trợ thì hiện ngay.
+
+1. Banner xanh đậm: đường dẫn "Trang chủ / Về chúng tôi", tiêu đề, một câu giới thiệu, nút [Xem việc làm] [Gặp đội ngũ];
+   bên phải là sơ đồ đường đi request (Trình duyệt → CloudFront → API Gateway → ECS → RDS/DynamoDB, ECS → SQS → Lambda → SES),
+   vẽ ra một lần khi mở trang.
+2. Ba câu định vị chữ lớn, thụt dần, hiện từng câu.
+3. Ba cột số (20.000+ dòng mã nguồn, 728 bài kiểm thử tự động, 113 tài nguyên AWS trong Terraform), đếm lên khi cuộn tới.
+   Số lấy từ repo (12/2026); chỉ số dòng mã làm tròn xuống.
+4. Tầm nhìn, Sứ mệnh, Cách làm xếp từ trên xuống: cột trái biểu tượng và tên căn giữa, cột phải một đoạn mô tả;
+   mỗi hàng hiện riêng khi cuộn tới.
+5. Đội ngũ: Thanh Thủy, Nhật Lưu, Minh Thông; chữ viết tắt tên và tối đa 2 dòng ngắn về phần phụ trách.
+6. Khối mời [Tạo tài khoản] [Xem việc làm].
+
+## Danh sách việc làm (`/jobs`)
 
 ```
 ┌─ khối màu (gradient peacock 9 → 6) ──────────────────────────────────────────┐

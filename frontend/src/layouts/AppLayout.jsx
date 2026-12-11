@@ -23,7 +23,9 @@ import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLE_LABELS, ROLES } from "../auth/mode.js";
 import { useUnreadCount } from "../hooks/useUnreadCount.js";
 
-const PUBLIC_LINKS = [{ to: "/", label: "Việc làm", end: true }];
+const PUBLIC_LINKS = [{ to: "/jobs", label: "Việc làm" }];
+// Đặt cuối menu, sau các mục theo vai trò.
+const TRAILING_LINKS = [{ to: "/about", label: "Về chúng tôi", end: true }];
 
 const ROLE_LINKS = {
   [ROLES.CANDIDATE]: [
@@ -40,7 +42,7 @@ const ROLE_LINKS = {
 
 function useMenuLinks() {
   const { role } = useAuth();
-  return [...PUBLIC_LINKS, ...(ROLE_LINKS[role] ?? [])];
+  return [...PUBLIC_LINKS, ...(ROLE_LINKS[role] ?? []), ...TRAILING_LINKS];
 }
 
 /** Mục menu đang mở: khớp đúng đường dẫn (end) hoặc là tiền tố, ví dụ /employer/jobs/new thuộc "Tin tuyển dụng". */
@@ -53,7 +55,7 @@ function DesktopNav() {
   const links = useMenuLinks();
   const { pathname } = useLocation();
   return (
-    <Group gap={4} visibleFrom="sm">
+    <Group gap={4} visibleFrom="md">
       {links.map((link) => {
         const active = isActive(pathname, link);
         return (
@@ -77,7 +79,7 @@ function MobileNav({ opened, onClose }) {
   const links = useMenuLinks();
   const { pathname } = useLocation();
   return (
-    <Drawer opened={opened} onClose={onClose} title="Menu" size="xs" hiddenFrom="sm">
+    <Drawer opened={opened} onClose={onClose} title="Menu" size="xs" hiddenFrom="md">
       <Stack gap={4}>
         {links.map((link) => {
           const active = isActive(pathname, link);
@@ -190,7 +192,7 @@ export function AppLayout() {
         <Container h="100%">
           <Group h="100%" justify="space-between" wrap="nowrap">
             <Group gap="md" wrap="nowrap">
-              <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
+              <Burger opened={opened} onClick={toggle} hiddenFrom="md" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
               <Group component={Link} to="/" gap={6} wrap="nowrap" style={{ textDecoration: "none" }}>
                 <IconBriefcase2 size={24} color="var(--mantine-primary-color-filled)" />
                 <Text fw={700} c="peacock.7">

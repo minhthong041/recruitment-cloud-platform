@@ -304,7 +304,7 @@ describe("Tracking hành vi", () => {
       [`GET /api/jobs/${JOB_ID}`]: JOB,
       "GET /api/applications/mine": { count: 0, next: null, previous: null, results: [] },
     });
-    renderAt("/", "candidate");
+    renderAt("/jobs", "candidate");
 
     const main = await screen.findByRole("main");
     await userEvent.click(await within(main).findByRole("link", { name: /Backend Developer/ }));

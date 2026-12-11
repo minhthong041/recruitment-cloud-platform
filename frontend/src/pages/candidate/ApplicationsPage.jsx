@@ -55,7 +55,7 @@ export default function ApplicationsPage() {
         description={status ? undefined : "Tìm việc phù hợp và nộp hồ sơ ngay."}
         action={
           !status && (
-            <Button component={Link} to="/" variant="light">
+            <Button component={Link} to="/jobs" variant="light">
               Tìm việc làm
             </Button>
           )
