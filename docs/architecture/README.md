@@ -22,7 +22,8 @@ Khác với v1:
 - **Thông báo** đã dựng trên AWS (PR 45): SQS `application-events` (nhận 3 lần vẫn lỗi thì sang DLQ) → Lambda `notification-consumer` →
   DynamoDB và SES (đang ở sandbox). API Gateway gọi thẳng Lambda `notification-api`.
 - **CI/CD**: GitHub Actions vào AWS qua OIDC, không lưu access key.
-- CloudWatch hiện mới có log. Dashboard và Alarm sẽ thêm vào sơ đồ khi xong việc 40.
+- **Giám sát**: CloudWatch giữ log 7 ngày, có một Dashboard và 7 Alarm (5xx, độ trễ p95, CPU của 4 service, DLQ) gửi email qua SNS.
+  Cách xem: [infra/README.md](../../infra/README.md), mục Giám sát.
 
 Tên trong sơ đồ bỏ tiền tố `recruitment-` cho gọn, ví dụ `notification-consumer` là Lambda `recruitment-notification-consumer`.
 
