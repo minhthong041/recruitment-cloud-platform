@@ -60,7 +60,7 @@ export default function RecommendationsPage() {
         title="Hiện chưa có việc mới để gợi ý"
         description="Quay lại sau hoặc tự tìm thêm việc làm."
         action={
-          <Button component={Link} to="/" variant="light">
+          <Button component={Link} to="/jobs" variant="light">
             Tìm việc làm
           </Button>
         }

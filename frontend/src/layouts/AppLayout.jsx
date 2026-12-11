@@ -55,7 +55,7 @@ function DesktopNav() {
   const links = useMenuLinks();
   const { pathname } = useLocation();
   return (
-    <Group gap={4} visibleFrom="sm">
+    <Group gap={4} visibleFrom="md">
       {links.map((link) => {
         const active = isActive(pathname, link);
         return (
@@ -79,7 +79,7 @@ function MobileNav({ opened, onClose }) {
   const links = useMenuLinks();
   const { pathname } = useLocation();
   return (
-    <Drawer opened={opened} onClose={onClose} title="Menu" size="xs" hiddenFrom="sm">
+    <Drawer opened={opened} onClose={onClose} title="Menu" size="xs" hiddenFrom="md">
       <Stack gap={4}>
         {links.map((link) => {
           const active = isActive(pathname, link);
@@ -192,7 +192,7 @@ export function AppLayout() {
         <Container h="100%">
           <Group h="100%" justify="space-between" wrap="nowrap">
             <Group gap="md" wrap="nowrap">
-              <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
+              <Burger opened={opened} onClick={toggle} hiddenFrom="md" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
               <Group component={Link} to="/" gap={6} wrap="nowrap" style={{ textDecoration: "none" }}>
                 <IconBriefcase2 size={24} color="var(--mantine-primary-color-filled)" />
                 <Text fw={700} c="peacock.7">

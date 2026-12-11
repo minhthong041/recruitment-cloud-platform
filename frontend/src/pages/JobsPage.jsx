@@ -161,7 +161,7 @@ export default function JobsPage() {
             <MultiSelect
               aria-label="Kỹ năng"
               variant="unstyled"
-              placeholder={draftSkills ? undefined : "Gõ kỹ năng: React, AWS…"}
+              placeholder={draftSkills ? undefined : "Gõ kỹ năng: Kế toán, Bán hàng, React…"}
               data={options.skills}
               value={draftSkills ? draftSkills.split(",") : []}
               onChange={(values) => setDraftSkills(values.join(","))}
