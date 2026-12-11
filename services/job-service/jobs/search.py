@@ -1,4 +1,4 @@
-"""Full-text Search cho tin tuyển dụng (cột `jobs.search_vector`, migration 0002, dựng lại ở 0005).
+"""Full-text Search cho tin tuyển dụng (cột `jobs.search_vector`, migration 0002, 0005, 0006).
 
 PostgreSQL: tsvector + GIN, khớp theo tiền tố từng từ, xếp hạng bằng ts_rank (tiêu đề trọng số A
 cao hơn mô tả/yêu cầu trọng số B). SQLite (test/CI) không có tsvector nên dùng `icontains` để
@@ -9,9 +9,16 @@ Từ có gạch nối (việc 56): "front-end", "front end" và "frontend" ra c�
   lexeme `front-end`, `front`, `end` và `frontend`), xem migration 0005.
 - Phía truy vấn: từ có gạch nối khớp "đủ các phần" hoặc "bản viết liền"; hai từ liền nhau viết
   cách ("front end") còn được thử thêm bản viết liền ("frontend").
+
+Không dấu (việc 57): "ke toan" và "kế toán" ra cùng nhóm tin. `search_vector` chứa thêm bản bỏ dấu
+(`jobs_unaccent`, extension `unaccent`, migration 0006). Câu tìm kiếm không bỏ dấu: từ gõ không dấu
+khớp bản bỏ dấu, từ gõ có dấu chỉ khớp đúng dấu (bỏ dấu cả câu thì "kế toán" khớp nhầm "an toàn").
+Câu tìm kiếm được chuẩn hóa NFC để chữ có dấu tổ hợp (NFD) khớp dữ liệu. SQLite không có `unaccent`:
+ở đó vẫn so khớp có dấu.
 """
 
 import re
+import unicodedata
 
 from django.db import connection
 from django.db.models import BooleanField, FloatField, Q
@@ -116,7 +123,7 @@ def to_q(words):
 
 def apply_search(queryset, text):
     """Lọc theo từ khóa; thêm `rank` (điểm liên quan) khi chạy trên PostgreSQL."""
-    words = tokenize(text)
+    words = tokenize(unicodedata.normalize("NFC", text))
     if not words:
         return queryset
     if connection.vendor != "postgresql":

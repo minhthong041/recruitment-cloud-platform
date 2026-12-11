@@ -500,6 +500,27 @@ class SearchJobsTests(ApiTestCase):
         self.assertEqual(self.search("?q=stack"), [str(job.pk)])
         self.assertEqual(self.search("?q=full%20stack"), [str(job.pk)])
 
+    @skipUnless(connection.vendor == "postgresql", "unaccent chỉ có trên PostgreSQL")
+    def test_q_without_accents_matches_accented_text(self):
+        general = make_job(title="Kế toán tổng hợp")
+        tax = make_job(title="Chuyên viên thuế", requirements="Có chứng chỉ kế toán")
+        make_job(title="Kiểm toán viên")
+        expected = {str(general.pk), str(tax.pk)}
+        for q in ("ke%20toan", "kế%20toán", "KE%20TOAN", "kê%CC%81%20toa%CC%81n"):
+            with self.subTest(q=q):
+                self.assertEqual(set(self.search(f"?q={q}")), expected)
+
+    @skipUnless(connection.vendor == "postgresql", "unaccent chỉ có trên PostgreSQL")
+    def test_q_without_accents_handles_d_stroke(self):
+        job = make_job(title="Nhân viên kho", description="Làm việc tại Đà Nẵng")
+        make_job(title="Nhân viên kho", description="Làm việc tại Hà Nội")
+        self.assertEqual(self.search("?q=da%20nang"), [str(job.pk)])
+        self.assertEqual(self.search("?q=%C4%91%C3%A0%20n%E1%BA%B5ng"), [str(job.pk)])
+
+    def test_q_with_typographic_quote_does_not_error(self):
+        job = make_job(title="Barista")
+        self.assertEqual(self.search("?q=%E2%80%99barista%E2%80%99"), [str(job.pk)])
+
     @skipUnless(connection.vendor == "postgresql", "bản viết liền chỉ có trong search_vector")
     def test_q_joined_word_matches_hyphenated_title(self):
         joined = make_job(title="Frontend Developer")
