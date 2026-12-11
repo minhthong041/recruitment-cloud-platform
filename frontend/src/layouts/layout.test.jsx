@@ -220,18 +220,27 @@ describe("Header", () => {
     expect(navLabels()).toEqual(["Trang chủ", "Về chúng tôi", "Việc làm", "Hồ sơ của tôi", "Việc đã nộp"]);
   });
 
-  it("guest logo links home", async () => {
+  it("logo links home", async () => {
     mockApi({});
     renderAt("/about");
     expect(await screen.findByRole("link", { name: "JobStream" })).toHaveAttribute("href", "/");
-    expect(screen.queryByRole("button", { name: "JobStream, mở menu" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tài khoản" })).toBeNull();
   });
 
-  it("employer logo opens a menu with job posts and received applications", async () => {
+  it("logo still links home when signed in; sign out lives in the avatar menu", async () => {
+    mockApi({});
+    renderAt("/about", "candidate");
+    expect(await screen.findByRole("link", { name: "JobStream" })).toHaveAttribute("href", "/");
+
+    await userEvent.click(screen.getByRole("button", { name: "Tài khoản" }));
+    expect(await screen.findByRole("menuitem", { name: "Đăng xuất", hidden: true })).toBeInTheDocument();
+  });
+
+  it("employer avatar opens a menu with job posts and received applications", async () => {
     mockApi({});
     const router = renderAt("/about", "employer");
 
-    await userEvent.click(await screen.findByRole("button", { name: "JobStream, mở menu" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Tài khoản" }));
     // Mantine đang chạy hiệu ứng mở menu nên mục còn bị coi là ẩn.
     expect(await screen.findByRole("menuitem", { name: "Đổi ảnh đại diện", hidden: true })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("menuitem", { name: "Hồ sơ nhận được", hidden: true }));
@@ -239,11 +248,11 @@ describe("Header", () => {
     expect(router.state.location.pathname).toBe("/employer/applications");
   });
 
-  it("candidate logo menu links to recommended jobs", async () => {
+  it("candidate avatar menu links to recommended jobs", async () => {
     mockApi({});
     renderAt("/about", "candidate");
 
-    await userEvent.click(await screen.findByRole("button", { name: "JobStream, mở menu" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Tài khoản" }));
     expect(await screen.findByRole("menuitem", { name: "Gợi ý việc làm", hidden: true })).toHaveAttribute(
       "href",
       "/jobs?view=recommended",
@@ -356,7 +365,7 @@ describe("Đổi ảnh đại diện", () => {
     fireEvent.change(screen.getByTestId("avatar-input"), {
       target: { files: [new File(["x"], "me.png", { type: "image/png" })] },
     });
-    // Chờ lần PUT của menu logo (thông báo "Đã đổi ảnh" của test trước có thể còn trên màn hình).
+    // Chờ lần PUT của menu avatar (thông báo "Đã đổi ảnh" của test trước có thể còn trên màn hình).
     await waitFor(() => expect(callsTo(fetch, "PUT", c.api)).toHaveLength(1));
     expect(callsTo(fetch, "PUT", c.api)[0].body[c.keyField]).toBe(c.newKey);
     // Header và form mỗi bên tạo một URL xem trước: form đã nhận sự kiện đổi ảnh.
