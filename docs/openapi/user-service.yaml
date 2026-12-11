@@ -796,7 +796,7 @@ components:
 
     Address:
       type: object
-      required: [id, ward, address_line_text1, full_address_text]
+      required: [id, ward, province, address_line_text1, address_line_text2, full_address_text]
       properties:
         id: { type: integer }
         ward: { $ref: "#/components/schemas/Ward" }
