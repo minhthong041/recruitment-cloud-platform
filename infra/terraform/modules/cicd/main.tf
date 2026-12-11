@@ -155,3 +155,21 @@ resource "aws_iam_role_policy" "deploy_frontend" {
   role   = aws_iam_role.github_deploy.id
   policy = data.aws_iam_policy_document.deploy_frontend.json
 }
+
+# Workflow deploy-lambda: chỉ thay code hai Lambda Notification, không sửa được cấu hình hay quyền.
+data "aws_iam_policy_document" "deploy_lambda" {
+  statement {
+    sid = "UpdateCode"
+    actions = [
+      "lambda:UpdateFunctionCode",
+      "lambda:GetFunctionConfiguration", # aws lambda wait function-updated
+    ]
+    resources = var.lambda_function_arns
+  }
+}
+
+resource "aws_iam_role_policy" "deploy_lambda" {
+  name   = "deploy-lambda"
+  role   = aws_iam_role.github_deploy.id
+  policy = data.aws_iam_policy_document.deploy_lambda.json
+}

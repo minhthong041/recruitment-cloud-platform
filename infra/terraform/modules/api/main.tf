@@ -89,6 +89,25 @@ moved {
   to   = aws_apigatewayv2_integration.alb_public
 }
 
+# Notification Service là Lambda, gọi thẳng không qua VPC Link. Payload 2.0: Lambda đọc người gọi
+# từ requestContext.authorizer.jwt.claims.sub nên không cần ghi đè header x-user-*.
+resource "aws_apigatewayv2_integration" "notification" {
+  api_id                 = aws_apigatewayv2_api.main.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = var.notification_lambda_invoke_arn
+  payload_format_version = "2.0"
+  timeout_milliseconds   = 30000
+}
+
+# Chỉ API này, và chỉ các route /api/notifications, được gọi Lambda.
+resource "aws_lambda_permission" "notification" {
+  statement_id  = "AllowApiGatewayInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = var.notification_lambda_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.main.execution_arn}/*/*/api/notifications*"
+}
+
 locals {
   routes = jsondecode(file("${path.module}/routes.json"))
 
@@ -96,11 +115,14 @@ locals {
   # "protected": đường dẫn cố định trùng chỗ biến của một route công khai (ví dụ /api/jobs/mine và
   # GET /api/jobs/{id}); khai báo riêng để không bị route công khai khớp trước. Xem test_routes.py.
   route_keys = toset(concat(
-    flatten([for p in var.api_paths : ["ANY /api/${p}", "ANY /api/${p}/{proxy+}"]]),
+    flatten([for p in concat(tolist(var.api_paths), ["notifications"]) : ["ANY /api/${p}", "ANY /api/${p}/{proxy+}"]]),
     local.routes.protected,
   ))
 
   public_route_keys = toset(local.routes.public)
+
+  # Route của Notification Service đi tới Lambda, các route còn lại đi tới ALB.
+  notification_prefix = " /api/notifications"
 }
 
 resource "aws_apigatewayv2_route" "service" {
@@ -108,7 +130,7 @@ resource "aws_apigatewayv2_route" "service" {
 
   api_id             = aws_apigatewayv2_api.main.id
   route_key          = each.key
-  target             = "integrations/${aws_apigatewayv2_integration.alb_auth.id}"
+  target             = "integrations/${strcontains(each.key, local.notification_prefix) ? aws_apigatewayv2_integration.notification.id : aws_apigatewayv2_integration.alb_auth.id}"
   authorization_type = "JWT"
   authorizer_id      = aws_apigatewayv2_authorizer.cognito.id
 }
@@ -119,7 +141,7 @@ resource "aws_apigatewayv2_route" "public" {
 
   api_id    = aws_apigatewayv2_api.main.id
   route_key = each.key
-  target    = "integrations/${aws_apigatewayv2_integration.alb_public.id}"
+  target    = "integrations/${strcontains(each.key, local.notification_prefix) ? aws_apigatewayv2_integration.notification.id : aws_apigatewayv2_integration.alb_public.id}"
 }
 
 resource "aws_cloudwatch_log_group" "access" {

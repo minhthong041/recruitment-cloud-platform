@@ -128,14 +128,14 @@ Mỗi service và frontend có file **`.env.example`** (được commit) mô t�
 
 | Vị trí                                          | Biến chính                                                                     |
 | ----------------------------------------------- | ------------------------------------------------------------------------------ |
-| `services/user-service`, `services/job-service` | `DJANGO_SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`; user-service thêm `INTERNAL_API_TOKEN`, `JOB_SERVICE_URL`, `JOB_SERVICE_TIMEOUT`; job-service thêm `USER_SERVICE_URL`, `USER_SERVICE_TIMEOUT` |
+| `services/user-service`, `services/job-service` | `DJANGO_SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `INTERNAL_API_TOKEN`; user-service thêm `JOB_SERVICE_URL`, `JOB_SERVICE_TIMEOUT`; job-service thêm `USER_SERVICE_URL`, `USER_SERVICE_TIMEOUT` |
 | `services/application-service`                  | `DATABASE_URL`, `SQS_QUEUE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME`, `MEDIA_BASE_URL`, `*_SERVICE_URL`, `INTERNAL_API_TOKEN` |
 | `services/recommendation-service`               | `DYNAMODB_ENDPOINT_URL`, `EVENTS_TABLE_NAME`, `*_SERVICE_URL`, `INTERNAL_API_TOKEN` |
-| `services/notification-service`                 | `NOTIFICATIONS_TABLE`, `SES_SENDER_EMAIL` (trên AWS do Terraform khai báo)     |
+| `services/notification-service`                 | `NOTIFICATIONS_TABLE`, `SES_SENDER_EMAIL`, `FRONTEND_BASE_URL` (trên AWS do Terraform khai báo) |
 | `frontend`                                      | `VITE_API_BASE_URL`, `VITE_COGNITO_*`, `VITE_MEDIA_BASE_URL`, `VITE_AUTH_MODE` |
 
-`INTERNAL_API_TOKEN` phải **giống nhau** ở user-service, application-service và recommendation-service
-(header `X-Internal-Token` khi gọi `/api/users/internal/*`). `docker compose` đã đặt sẵn một giá trị chung cho local.
+`INTERNAL_API_TOKEN` phải **giống nhau** ở user-service, job-service, application-service và recommendation-service
+(header `X-Internal-Token` khi gọi `/api/users/internal/*`, `/api/jobs/internal/*`). `docker compose` đã đặt sẵn một giá trị chung cho local.
 
 Thứ tự ưu tiên: biến môi trường thật (docker compose, ECS) > file `.env` > giá trị mặc định trong code. Vì vậy `docker compose` không bị ảnh hưởng bởi `.env` local.
 
@@ -161,12 +161,32 @@ Application Service quản lý schema bằng **Alembic** (async, driver asyncpg)
 Đổi model thì tạo migration bằng `alembic revision --autogenerate -m "<mô tả>"`, đọc lại file sinh ra rồi commit cùng thay đổi.
 `docker compose up` tự chạy `alembic upgrade head` trước khi bật service.
 
+## Dữ liệu mẫu cho demo và load test
+
+Danh mục kỹ năng ngoài IT (kinh doanh, marketing, kế toán, nhân sự, cơ khí, logistics, nhà hàng – khách sạn) được nạp bởi migration `0004` của job-service, nên `migrate` là đủ. Tin và tài khoản mẫu nạp bằng hai lệnh, **chạy theo thứ tự** (user-service cần Job Service để lấy mã kỹ năng của ứng viên):
+
+```bash
+# Trong services/job-service: 7 nhà tuyển dụng, 52 tin đang mở thuộc 6 nhóm ngành
+python manage.py seed_demo_jobs
+
+# Trong services/user-service: hồ sơ 7 công ty và 10 ứng viên (kỹ năng, kinh nghiệm, địa chỉ)
+python manage.py seed_demo_users            # cần JOB_SERVICE_URL trỏ tới job-service đang chạy
+python manage.py seed_demo_users --skip-skills   # không gọi Job Service, ứng viên không có kỹ năng
+```
+
+- Chạy lại không tạo trùng: tin khóa theo (nhà tuyển dụng, tiêu đề), tài khoản khóa theo id cố định `5eed0000-...`; chạy lại chỉ cập nhật nội dung và gia hạn hạn nộp thêm 60 ngày.
+- Xóa dữ liệu mẫu (không đụng dữ liệu thật): thêm `--clear` vào mỗi lệnh. Danh mục kỹ năng được giữ lại.
+- Đây là bản ghi trong database, không phải tài khoản Cognito: muốn đăng nhập thật phải tạo user trên Cognito.
+- Trên Windows nếu console báo lỗi `UnicodeEncodeError`, đặt `PYTHONUTF8=1` trước khi chạy.
+- Trên AWS: chạy cùng lệnh bằng ECS run-task (command override) với image của service đó và biến môi trường có sẵn của task; migrate đã chạy trong pipeline deploy. Hai nhà tuyển dụng mẫu không có trong Cognito nên chỉ hiện ở trang công ty và danh sách tin.
+- Sửa dữ liệu mẫu ở `services/job-service/jobs/demo_data.py` và `services/user-service/users/demo_data.py`; danh sách nhà tuyển dụng (id, tên công ty) hai file phải giống nhau, test của mỗi service sẽ báo nếu lệch.
+
 ## CI/CD
 
 - `ci.yml`: chạy lint (ruff), test, build frontend và build Docker image cho mọi Pull Request.
 - `deploy-ecs.yml`: tự chạy khi merge vào `main` có thay đổi trong thư mục service: build image (tag commit SHA) → push ECR → migrate database trên RDS → cập nhật ECS service. Chi tiết: [infra/README.md](infra/README.md#deploy-tự-động-github-actions).
 - `deploy-frontend.yml`: merge vào `main` có thay đổi trong `frontend/` thì build và đưa lên S3 + CloudFront (xem `infra/README.md`).
-- `deploy-lambda.yml`: deploy Lambda qua GitHub OIDC, hiện chỉ chạy thủ công; bật tự động khi Lambda được dựng. Cần khai báo các biến ghi ở đầu file.
+- `deploy-lambda.yml`: merge vào `main` có thay đổi code `services/notification-service` thì đóng gói và cập nhật hai Lambda thông báo (xem `infra/README.md`).
 
 ## Thành viên
 

@@ -63,3 +63,8 @@ variable "cloudfront_distribution_arn" {
   description = "ARN CloudFront của web, workflow deploy-frontend xóa cache sau khi đồng bộ"
   type        = string
 }
+
+variable "lambda_function_arns" {
+  description = "Lambda mà workflow deploy-lambda được cập nhật code"
+  type        = list(string)
+}

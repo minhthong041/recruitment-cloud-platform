@@ -204,8 +204,10 @@ components:
         content: { type: string, example: "Hồ sơ ứng tuyển vị trí Backend Developer đã chuyển sang trạng thái Approved." }
         link:
           type: [string, "null"]
-          description: Đường dẫn trên frontend
-          example: /candidate/applications/6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d
+          description: |
+            Đường dẫn nội bộ trên frontend (bắt đầu bằng một dấu `/`; frontend bỏ qua link khác).
+            Nhà tuyển dụng: `/employer/applications/<application_id>`; ứng viên: `/candidate/applications` (danh sách, không có trang chi tiết).
+          example: /candidate/applications
         data:
           type: object
           description: Dữ liệu để frontend hiển thị (lấy từ `data` của sự kiện, bỏ email)
