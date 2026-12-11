@@ -7,7 +7,8 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider.jsx";
 import { AppLayout } from "./AppLayout.jsx";
-import { routes } from "../router.jsx";
+import { RouteErrorPage } from "../pages/RouteErrorPage.jsx";
+import { lazyPage, routes } from "../router.jsx";
 import { callsTo, mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
 
@@ -69,6 +70,64 @@ describe("Lazy-loaded pages", () => {
 
     expect(await screen.findByLabelText("Đang tải trang")).toBeInTheDocument();
     expect(screen.getAllByRole("banner")[0]).toHaveTextContent("JobStream");
+  });
+
+  // Dùng route gốc và route bắt lỗi thật của router.jsx, chỉ thay các trang bằng một trang thử.
+  function renderRoutesWithPage(Page) {
+    const [root] = routes;
+    const [pages] = root.children;
+    const router = createMemoryRouter([{ ...root, children: [{ ...pages, children: [{ path: "/", element: <Page /> }] }] }]);
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+  }
+
+  it("keeps the loader instead of the error page while chunkReload reloads the page", async () => {
+    mockApi({});
+    // chunkReload.js chặn vite:preloadError thì import() của Vite trả về undefined thay vì ném lỗi.
+    const Reloading = lazyPage(() => Promise.resolve(undefined));
+    renderRoutesWithPage(Reloading);
+
+    expect(await screen.findByLabelText("Đang tải trang")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByLabelText("Đang tải trang")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Không mở được trang" })).not.toBeInTheDocument();
+  });
+
+  it("shows the error page inside the layout when a page chunk fails to load", async () => {
+    mockApi({});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const Broken = lazyPage(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
+    renderRoutesWithPage(Broken);
+
+    expect(await screen.findByRole("heading", { name: "Không mở được trang" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tải lại" })).toBeInTheDocument();
+    expect(screen.getAllByRole("banner")[0]).toHaveTextContent("JobStream");
+  });
+});
+
+describe("RouteErrorPage", () => {
+  it("reloads the page from the Tải lại button", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const reload = vi.fn();
+    function Throws() {
+      throw new Error("boom");
+    }
+    const router = createMemoryRouter([
+      { path: "/", element: <Throws />, errorElement: <RouteErrorPage reload={reload} /> },
+    ]);
+    render(
+      <MantineProvider theme={theme}>
+        <RouterProvider router={router} />
+      </MantineProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Tải lại" }));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 

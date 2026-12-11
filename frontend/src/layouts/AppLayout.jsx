@@ -293,7 +293,6 @@ function useRedirectOnSessionExpired() {
   }, [sessionExpired, clearSessionExpired, navigate, location]);
 }
 
-/** Khung chung của mọi trang: header (logo mở menu tài khoản, menu, chuông, avatar), phần thân và footer. */
 function PageLoader() {
   return (
     <Center py="xl" mih="40vh">
@@ -302,6 +301,7 @@ function PageLoader() {
   );
 }
 
+/** Khung chung của mọi trang: header (logo mở menu tài khoản, menu, chuông, avatar), phần thân và footer. */
 export function AppLayout() {
   const [opened, { toggle, close }] = useDisclosure(false);
   const avatar = useMyAvatar();

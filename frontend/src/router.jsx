@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate } from "react-router";
 import { RequireRole } from "./auth/RequireRole.jsx";
 import { ROLES } from "./auth/mode.js";
 import { AppLayout } from "./layouts/AppLayout.jsx";
+import { RouteErrorPage } from "./pages/RouteErrorPage.jsx";
 
 const pageLoaders = [];
 
@@ -10,10 +11,13 @@ const pageLoaders = [];
  * Trang lazy-load: mỗi trang là một chunk riêng, chỉ tải khi mở trang đó; AppLayout hiện vòng chờ trong lúc tải.
  * Trang đã tải xong (kể cả qua preloadPages) thì lần mở sau render ngay, không treo qua Suspense.
  */
-function lazyPage(load) {
+export function lazyPage(load) {
   let Loaded = null;
   const loadAndKeep = () =>
     load().then((module) => {
+      // Không tải được chunk và chunkReload.js đã chặn lỗi để tải lại trang: Vite trả về undefined thay vì ném lỗi.
+      // Giữ vòng chờ tới khi trang tải lại, không để trang lỗi chớp lên.
+      if (!module) return new Promise(() => {});
       Loaded = module.default;
       return module;
     });
@@ -55,44 +59,52 @@ const StatusPage = lazyPage(() => import("./pages/StatusPage.jsx"));
 export const routes = [
   {
     element: <AppLayout />,
+    // Lỗi của chính khung trang (AppLayout): trang lỗi thay cả màn hình.
+    errorElement: <RouteErrorPage />,
     children: [
-      { path: "/", element: <HomePage /> },
-      { path: "/jobs", element: <JobsPage /> },
-      { path: "/about", element: <AboutPage /> },
-      { path: "/policy", element: <PolicyPage /> },
-      { path: "/privacy", element: <PrivacyPage /> },
-      { path: "/jobs/:id", element: <JobDetailPage /> },
-      { path: "/companies/:id", element: <CompanyPage /> },
-      { path: "/login", element: <LoginPage /> },
-      { path: "/register", element: <RegisterPage /> },
-      { path: "/status", element: <StatusPage /> },
       {
-        element: <RequireRole />,
-        children: [{ path: "/notifications", element: <NotificationsPage /> }],
-      },
-      {
-        path: "/candidate",
-        element: <RequireRole role={ROLES.CANDIDATE} />,
+        // Lỗi của một trang (render lỗi, không tải được chunk): trang lỗi hiện trong khung, header và footer vẫn dùng được.
+        errorElement: <RouteErrorPage />,
         children: [
-          { path: "profile", element: <CandidateProfilePage /> },
-          { path: "applications", element: <CandidateApplicationsPage /> },
-          // Trang gợi ý cũ: nay là chế độ "Gợi ý cho bạn" của trang Việc làm.
-          { path: "recommendations", element: <Navigate to="/jobs?view=recommended" replace /> },
+          { path: "/", element: <HomePage /> },
+          { path: "/jobs", element: <JobsPage /> },
+          { path: "/about", element: <AboutPage /> },
+          { path: "/policy", element: <PolicyPage /> },
+          { path: "/privacy", element: <PrivacyPage /> },
+          { path: "/jobs/:id", element: <JobDetailPage /> },
+          { path: "/companies/:id", element: <CompanyPage /> },
+          { path: "/login", element: <LoginPage /> },
+          { path: "/register", element: <RegisterPage /> },
+          { path: "/status", element: <StatusPage /> },
+          {
+            element: <RequireRole />,
+            children: [{ path: "/notifications", element: <NotificationsPage /> }],
+          },
+          {
+            path: "/candidate",
+            element: <RequireRole role={ROLES.CANDIDATE} />,
+            children: [
+              { path: "profile", element: <CandidateProfilePage /> },
+              { path: "applications", element: <CandidateApplicationsPage /> },
+              // Trang gợi ý cũ: nay là chế độ "Gợi ý cho bạn" của trang Việc làm.
+              { path: "recommendations", element: <Navigate to="/jobs?view=recommended" replace /> },
+            ],
+          },
+          {
+            path: "/employer",
+            element: <RequireRole role={ROLES.EMPLOYER} />,
+            children: [
+              { path: "company", element: <CompanyProfilePage /> },
+              { path: "jobs", element: <EmployerJobsPage /> },
+              { path: "jobs/new", element: <JobFormPage /> },
+              { path: "jobs/:id/edit", element: <JobFormPage /> },
+              { path: "applications", element: <EmployerApplicationsPage /> },
+              { path: "applications/:id", element: <ApplicationDetailPage /> },
+            ],
+          },
+          { path: "*", element: <NotFoundPage /> },
         ],
       },
-      {
-        path: "/employer",
-        element: <RequireRole role={ROLES.EMPLOYER} />,
-        children: [
-          { path: "company", element: <CompanyProfilePage /> },
-          { path: "jobs", element: <EmployerJobsPage /> },
-          { path: "jobs/new", element: <JobFormPage /> },
-          { path: "jobs/:id/edit", element: <JobFormPage /> },
-          { path: "applications", element: <EmployerApplicationsPage /> },
-          { path: "applications/:id", element: <ApplicationDetailPage /> },
-        ],
-      },
-      { path: "*", element: <NotFoundPage /> },
     ],
   },
 ];
