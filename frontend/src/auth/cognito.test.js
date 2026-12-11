@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("aws-amplify", () => ({ Amplify: { configure: vi.fn() } }));
 vi.mock("aws-amplify/auth", () => ({
   autoSignIn: vi.fn(),
+  confirmResetPassword: vi.fn(),
   confirmSignUp: vi.fn(),
   fetchAuthSession: vi.fn(),
   resendSignUpCode: vi.fn(),
+  resetPassword: vi.fn(),
   signIn: vi.fn(),
   signOut: vi.fn(),
   signUp: vi.fn(),
@@ -151,6 +153,31 @@ describe("session", () => {
   });
 });
 
+describe("password reset", () => {
+  it("requests a reset code for the email", async () => {
+    amplifyAuth.resetPassword.mockResolvedValue({ nextStep: { resetPasswordStep: "CONFIRM_RESET_PASSWORD_WITH_CODE" } });
+    await cognito.requestPasswordReset("a@example.com");
+    expect(amplifyAuth.resetPassword).toHaveBeenCalledWith({ username: "a@example.com" });
+  });
+
+  it("confirms the new password with the code", async () => {
+    amplifyAuth.confirmResetPassword.mockResolvedValue(undefined);
+    await cognito.confirmPasswordReset("a@example.com", "123456", "Abcdefg1");
+    expect(amplifyAuth.confirmResetPassword).toHaveBeenCalledWith({
+      username: "a@example.com",
+      confirmationCode: "123456",
+      newPassword: "Abcdefg1",
+    });
+  });
+
+  it("propagates Cognito errors", async () => {
+    amplifyAuth.confirmResetPassword.mockRejectedValue(named("CodeMismatchException"));
+    await expect(cognito.confirmPasswordReset("a@example.com", "000000", "Abcdefg1")).rejects.toMatchObject({
+      name: "CodeMismatchException",
+    });
+  });
+});
+
 describe("cognitoErrorMessage", () => {
   it.each([
     ["UsernameExistsException", "Email này đã được đăng ký."],
@@ -168,6 +195,13 @@ describe("cognitoErrorMessage", () => {
     ["SomethingElse", "Có lỗi xảy ra, vui lòng thử lại."],
   ])("%s", (name, message) => {
     expect(cognito.cognitoErrorMessage(named(name))).toBe(message);
+  });
+
+  it("uses the reset-password wording when given overrides", () => {
+    const msg = (name) => cognito.cognitoErrorMessage(named(name), cognito.RESET_PASSWORD_MESSAGES);
+    expect(msg("InvalidParameterException")).toMatch(/chưa xác nhận email/);
+    expect(msg("CodeMismatchException")).toBe("Mã xác nhận không đúng.");
+    expect(msg("NotAuthorizedException")).not.toBe("Email hoặc mật khẩu không đúng.");
   });
 
   it("handles a missing error", () => {

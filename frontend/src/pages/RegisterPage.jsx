@@ -6,14 +6,11 @@ import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLE_LABELS, ROLES } from "../auth/mode.js";
+import { PASSWORD_RE, PASSWORD_RULE, PASSWORD_WEAK } from "../auth/password.js";
 import { targetAfterLogin } from "../auth/redirect.js";
 import { PageHeader } from "../components/PageHeader.jsx";
 import { COGNITO_NOT_CONFIGURED } from "./LoginPage.jsx";
 
-// Chính sách mật khẩu của User Pool (infra/terraform/modules/auth): ≥ 8 ký tự, chữ thường, chữ hoa, số.
-const PASSWORD_RE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
-const PASSWORD_RULE = "Tối thiểu 8 ký tự, có chữ thường, chữ hoa và số.";
-const PASSWORD_WEAK = "Mật khẩu chưa đủ mạnh: tối thiểu 8 ký tự, có chữ thường, chữ hoa và số.";
 const ROLE_OPTIONS = [ROLES.CANDIDATE, ROLES.EMPLOYER].map((value) => ({ value, label: ROLE_LABELS[value] }));
 
 function ErrorAlert({ message }) {

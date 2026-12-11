@@ -33,11 +33,11 @@ function readStoredUser() {
 }
 
 /** Gọi hàm Cognito, đổi lỗi sang câu tiếng Việt để trang hiện thẳng `error.message`. */
-async function translated(fn) {
+async function translated(fn, overrides) {
   try {
     return await fn();
   } catch (error) {
-    throw new Error(cognito.cognitoErrorMessage(error));
+    throw new Error(cognito.cognitoErrorMessage(error, overrides));
   }
 }
 
@@ -135,6 +135,17 @@ export function AuthProvider({ children }) {
 
   const resendCode = useCallback((email) => translated(() => cognito.resendCode(email)), []);
 
+  const requestPasswordReset = useCallback(
+    (email) => translated(() => cognito.requestPasswordReset(email), cognito.RESET_PASSWORD_MESSAGES),
+    [],
+  );
+
+  const confirmPasswordReset = useCallback(
+    (email, code, newPassword) =>
+      translated(() => cognito.confirmPasswordReset(email, code, newPassword), cognito.RESET_PASSWORD_MESSAGES),
+    [],
+  );
+
   // Phiên hết hạn (API trả 401 hoặc không làm mới được token): AppLayout thấy cờ này thì chuyển về /login.
   const [sessionExpired, setSessionExpired] = useState(false);
   const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
@@ -189,6 +200,8 @@ export function AuthProvider({ children }) {
       signUp,
       confirmSignUp,
       resendCode,
+      requestPasswordReset,
+      confirmPasswordReset,
       sessionExpired,
       clearSessionExpired,
     };
@@ -203,6 +216,8 @@ export function AuthProvider({ children }) {
     signUp,
     confirmSignUp,
     resendCode,
+    requestPasswordReset,
+    confirmPasswordReset,
     sessionExpired,
     clearSessionExpired,
   ]);

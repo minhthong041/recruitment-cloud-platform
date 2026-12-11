@@ -5,9 +5,11 @@
 import { Amplify } from "aws-amplify";
 import {
   autoSignIn,
+  confirmResetPassword,
   confirmSignUp,
   fetchAuthSession,
   resendSignUpCode,
+  resetPassword,
   signIn,
   signOut,
   signUp,
@@ -66,6 +68,19 @@ export async function login(email, password) {
   throw Object.assign(new Error(`Bước đăng nhập chưa hỗ trợ: ${step}`), { name: "UnsupportedSignInStep" });
 }
 
+/**
+ * Quên mật khẩu, bước 1: Cognito gửi mã tới email đã xác minh. User pool bật prevent_user_existence_errors,
+ * nên email chưa đăng ký cũng "thành công" (không lộ email nào có tài khoản).
+ */
+export async function requestPasswordReset(email) {
+  await resetPassword({ username: email });
+}
+
+/** Quên mật khẩu, bước 2: đặt mật khẩu mới bằng mã trong email. Người dùng đăng nhập lại bằng mật khẩu mới. */
+export async function confirmPasswordReset(email, code, newPassword) {
+  await confirmResetPassword({ username: email, confirmationCode: code, newPassword });
+}
+
 export async function logout() {
   await signOut();
 }
@@ -108,7 +123,15 @@ const MESSAGES = {
   UnsupportedSignInStep: "Tài khoản cần xử lý thêm (ví dụ đặt lại mật khẩu) trước khi đăng nhập, vui lòng liên hệ quản trị.",
 };
 
-/** Lỗi Cognito/Amplify → câu tiếng Việt cho người dùng. */
-export function cognitoErrorMessage(error) {
-  return MESSAGES[error?.name] ?? "Có lỗi xảy ra, vui lòng thử lại.";
+// Cùng tên lỗi nhưng nghĩa khác khi đặt lại mật khẩu.
+export const RESET_PASSWORD_MESSAGES = {
+  // Tài khoản chưa xác nhận email: Cognito không có địa chỉ đã xác minh để gửi mã.
+  InvalidParameterException: "Không gửi được mã: tài khoản chưa xác nhận email. Hãy đăng nhập để nhận lại mã xác nhận.",
+  UserNotFoundException: "Mã xác nhận không đúng.",
+  NotAuthorizedException: "Không đặt lại được mật khẩu cho tài khoản này, vui lòng liên hệ quản trị.",
+};
+
+/** Lỗi Cognito/Amplify → câu tiếng Việt cho người dùng. `overrides` thay câu theo từng luồng. */
+export function cognitoErrorMessage(error, overrides = {}) {
+  return overrides[error?.name] ?? MESSAGES[error?.name] ?? "Có lỗi xảy ra, vui lòng thử lại.";
 }

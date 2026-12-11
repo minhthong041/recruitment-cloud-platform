@@ -67,6 +67,16 @@ function CognitoLogin() {
         )}
         <TextInput label="Email" type="email" autoComplete="email" required {...form.getInputProps("email")} />
         <PasswordInput label="Mật khẩu" autoComplete="current-password" required {...form.getInputProps("password")} />
+        <Anchor
+          component={Link}
+          to="/forgot-password"
+          state={{ email: form.values.email.trim(), from: location.state?.from }}
+          size="sm"
+          ta="right"
+          mt={-8}
+        >
+          Quên mật khẩu?
+        </Anchor>
         <Button type="submit" loading={submitting}>
           Đăng nhập
         </Button>
