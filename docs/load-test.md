@@ -5,7 +5,7 @@ Mục tiêu: thấy ECS Auto Scaling tự thêm task khi có tải và bớt tas
 | API | Kịch bản | Trạng thái |
 |---|---|---|
 | `GET /api/jobs` (công khai, chỉ đọc) | [`load-test/search-jobs.js`](../load-test/search-jobs.js) | Đã chạy trên AWS ngày 11/12/2026, xem [Kết quả](#kết-quả) |
-| `POST /api/applications` (cần token, ghi dữ liệu) | [`load-test/submit-applications.js`](../load-test/submit-applications.js) | Có kịch bản, chưa chạy trên AWS, xem [Phần nộp hồ sơ](#phần-nộp-hồ-sơ) |
+| `POST /api/applications` (cần token, ghi dữ liệu) | [`load-test/submit-applications.js`](../load-test/submit-applications.js) | Đã chạy trên AWS ngày 12/12/2026, xem [Kết quả nộp hồ sơ](#kết-quả-nộp-hồ-sơ) |
 
 ## Kịch bản tìm kiếm
 
@@ -156,6 +156,23 @@ Kịch bản tự upload một CV mẫu rồi dùng chung cho mọi hồ sơ. N�
 là địa chỉ `example.vn` không có thật, SES đang ở sandbox nên từ chối gửi tới đó. Không chạy kịch bản này sau khi SES ra khỏi sandbox.
 
 Không chạy được ở local vì bản local không có S3.
+
+### Kết quả nộp hồ sơ
+
+Chạy rạng sáng 12/12/2026 từ một máy cá nhân, qua CloudFront, bằng một tài khoản ứng viên test. Application Service chạy
+1 task, giới hạn API Gateway giữ mặc định 20 request/giây.
+
+| Lần | Số hồ sơ | Tốc độ | Trả 201 / đã lưu | p50 | p95 | Lớn nhất | Tỉ lệ lỗi | 429 |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| Chạy thử | 1 | 1 request/giây | 1 / 1 | 1,25 s | 1,25 s | 1,25 s | 0% | 0 |
+| Chạy thật | 50 | 1 request/giây | 50 / 50 | 303 ms | 431 ms | 454 ms | 0% | 0 |
+
+Số liệu lấy ở dòng `{ name:submit }`. Cả hai lần đều đạt ngưỡng của kịch bản (p95 dưới 2 giây, lỗi dưới 1%, không có 429).
+Lần chạy thử chậm hơn vì là request nộp đầu tiên sau khi service vừa bật. Sau khi chạy, hàng đợi
+`recruitment-application-events` và DLQ đều còn 0 message: Lambda đã xử lý hết 51 sự kiện.
+
+Ở 1 request/giây, CPU không đủ cao để Auto Scaling thêm task, nên kết quả chỉ cho biết luồng ghi chạy ổn ở tải thấp, chưa
+cho biết năng lực tối đa của API nộp hồ sơ.
 
 ### Cách chạy
 
