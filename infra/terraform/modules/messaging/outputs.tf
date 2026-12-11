@@ -8,6 +8,11 @@ output "events_queue_arn" {
   value       = aws_sqs_queue.events.arn
 }
 
+output "events_queue_name" {
+  description = "Tên hàng đợi sự kiện, dùng cho dashboard"
+  value       = aws_sqs_queue.events.name
+}
+
 output "events_dlq_name" {
   description = "Tên DLQ, dùng cho Alarm"
   value       = aws_sqs_queue.events_dlq.name

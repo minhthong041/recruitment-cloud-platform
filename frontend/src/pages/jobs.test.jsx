@@ -9,7 +9,7 @@ import { callsTo, jsonResponse, mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
 import { safeHttpUrl } from "../utils/format.js";
 import { daysUntilDeadline, isAcceptingApplications, isNewJob, timeAgo, todayInVietnam } from "../utils/jobs.js";
-import { PAGE_SIZE } from "./HomePage.jsx";
+import { PAGE_SIZE } from "./JobsPage.jsx";
 
 const EMPLOYER = MOCK_SUBS.employer;
 const CATALOG = {
@@ -85,7 +85,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Danh sách việc làm", () => {
   it("guest sees jobs with count and links to detail", async () => {
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    renderAt("/");
+    renderAt("/jobs");
 
     expect(await screen.findByTestId("job-count")).toHaveTextContent("1 việc làm phù hợp");
     expect(screen.getByRole("link", { name: /Backend Developer/ })).toHaveAttribute("href", `/jobs/${JOB.id}`);
@@ -99,7 +99,7 @@ describe("Danh sách việc làm", () => {
     const skills = ["Python", "SQL", "Docker", "AWS"].map((name, i) => ({ id: i + 1, name, slug: name.toLowerCase() }));
     const job = { ...JOB, salary_min: "20000000.00", salary_max: "30000000.00", skills, deadline: "2099-01-01" };
     mockApi({ ...CATALOG, "GET /api/jobs": page([job], 1) });
-    renderAt("/");
+    renderAt("/jobs");
 
     const card = await screen.findByRole("link", { name: /Backend Developer/ });
     expect(card).toHaveTextContent("20 – 30 triệu");
@@ -115,7 +115,7 @@ describe("Danh sách việc làm", () => {
   it("shows featured companies ranked by number of open jobs, linking to the company page", async () => {
     const other = { ...JOB, id: "5f0c6a52-0000-4000-8000-000000000002", employer_id: "other-employer", company_name: "Công ty XYZ" };
     mockApi({ ...CATALOG, "GET /api/jobs": page([other, JOB, { ...JOB, id: "5f0c6a52-0000-4000-8000-000000000003" }], 3) });
-    renderAt("/");
+    renderAt("/jobs");
 
     const strip = await screen.findByRole("region", { name: "Công ty đang tuyển nhiều" });
     const links = within(strip).getAllByRole("link");
@@ -132,7 +132,7 @@ describe("Danh sách việc làm", () => {
       "GET /api/jobs": ({ query }) =>
         query.get("page_size") === String(PAGE_SIZE) ? page([JOB], 1) : jsonResponse(503, { detail: "Lỗi" }),
     });
-    renderAt("/");
+    renderAt("/jobs");
 
     expect(await screen.findByRole("link", { name: /Backend Developer/ })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Công ty đang tuyển nhiều" })).toBeNull();
@@ -140,7 +140,7 @@ describe("Danh sách việc làm", () => {
 
   it("filters from the URL go to the API; currency only with salary_min", async () => {
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([]) });
-    renderAt("/?province_code=01&skills=python,sql&work_model=hybrid&employment_type=FullTime&salary_min=15000000&page=2");
+    renderAt("/jobs?province_code=01&skills=python,sql&work_model=hybrid&employment_type=FullTime&salary_min=15000000&page=2");
 
     expect(await screen.findByText("Không tìm thấy việc làm phù hợp")).toBeInTheDocument();
     const query = lastJobsQuery(fetch);
@@ -158,7 +158,7 @@ describe("Danh sách việc làm", () => {
   it("skills and province apply only when pressing Tìm việc, back to page 1", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 30) });
-    const router = renderAt("/?page=2");
+    const router = renderAt("/jobs?page=2");
     await screen.findByTestId("job-count");
 
     await user.click(screen.getByRole("textbox", { name: "Tỉnh/thành" }));
@@ -173,7 +173,7 @@ describe("Danh sách việc làm", () => {
 
   it("search box shows the filters from the URL", async () => {
     mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    renderAt("/?province_code=79&skills=python");
+    renderAt("/jobs?province_code=79&skills=python");
     await screen.findByTestId("job-count");
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Tỉnh/thành" })).toHaveValue("TP. Hồ Chí Minh"));
@@ -184,7 +184,7 @@ describe("Danh sách việc làm", () => {
   it("Tìm việc without changes does not refetch", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    const router = renderAt("/?province_code=79");
+    const router = renderAt("/jobs?province_code=79");
     await screen.findByTestId("job-count");
     const before = listCalls(fetch).length;
 
@@ -196,7 +196,7 @@ describe("Danh sách việc làm", () => {
   it("work model pill filters immediately and shows the chosen value; clear removes all", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    const router = renderAt("/?province_code=79");
+    const router = renderAt("/jobs?province_code=79");
     await screen.findByTestId("job-count");
 
     await user.click(screen.getByRole("button", { name: /Hình thức/ }));
@@ -212,7 +212,7 @@ describe("Danh sách việc làm", () => {
   it("a filter pill also applies the unapplied search-box draft", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    const router = renderAt("/");
+    const router = renderAt("/jobs");
     await screen.findByTestId("job-count");
 
     await user.click(screen.getByRole("textbox", { name: "Tỉnh/thành" }));
@@ -228,7 +228,7 @@ describe("Danh sách việc làm", () => {
   it("Xóa lọc also clears an unapplied search-box draft", async () => {
     const user = userEvent.setup();
     mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    const router = renderAt("/?work_model=remote");
+    const router = renderAt("/jobs?work_model=remote");
     await screen.findByTestId("job-count");
 
     await user.click(screen.getByRole("textbox", { name: "Tỉnh/thành" }));
@@ -243,7 +243,7 @@ describe("Danh sách việc làm", () => {
 
   it("currency without salary_min does not count as a filter", async () => {
     mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    renderAt("/?currency=USD");
+    renderAt("/jobs?currency=USD");
     await screen.findByTestId("job-count");
 
     expect(screen.queryByRole("button", { name: "Xóa lọc" })).not.toBeInTheDocument();
@@ -252,7 +252,7 @@ describe("Danh sách việc làm", () => {
   it("work model pill still works when the catalog fails", async () => {
     const user = userEvent.setup();
     mockApi({ "GET /api/jobs": page([JOB], 1) });
-    renderAt("/?work_model=remote");
+    renderAt("/jobs?work_model=remote");
     await screen.findByTestId("job-count");
 
     expect(screen.getByRole("button", { name: /Từ xa/ })).toBeInTheDocument();
@@ -263,7 +263,7 @@ describe("Danh sách việc làm", () => {
   it("salary filter applies on Enter and shows on the pill", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    const router = renderAt("/");
+    const router = renderAt("/jobs");
     await screen.findByTestId("job-count");
     const before = listCalls(fetch).length;
 
@@ -281,7 +281,7 @@ describe("Danh sách việc làm", () => {
   it("keyword and sorting go to the API; the keyword applies on Tìm việc", async () => {
     const user = userEvent.setup();
     const fetch = mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    const router = renderAt("/");
+    const router = renderAt("/jobs");
     await screen.findByTestId("job-count");
 
     await user.type(screen.getByRole("textbox", { name: "Từ khóa" }), "  python dev ");
@@ -299,7 +299,7 @@ describe("Danh sách việc làm", () => {
   it("relevance sorting is offered only with a keyword", async () => {
     const user = userEvent.setup();
     mockApi({ ...CATALOG, "GET /api/jobs": page([JOB], 1) });
-    renderAt("/");
+    renderAt("/jobs");
     await screen.findByTestId("job-count");
     await user.click(screen.getByRole("textbox", { name: "Sắp xếp" }));
     expect(screen.queryByRole("option", { name: "Liên quan nhất", hidden: true })).toBeNull();
@@ -310,7 +310,7 @@ describe("Danh sách việc làm", () => {
       ...CATALOG,
       "GET /api/jobs": ({ query }) => (query.get("page_size") === String(PAGE_SIZE) ? page([JOB], 1) : page([JOB], 15)),
     });
-    renderAt("/?province_code=79");
+    renderAt("/jobs?province_code=79");
     expect(await screen.findByText("15 việc làm đang tuyển")).toBeInTheDocument();
   });
 
@@ -322,7 +322,7 @@ describe("Danh sách việc làm", () => {
       "GET /api/jobs/currencies": [],
       "GET /api/jobs": page([JOB], 1),
     });
-    renderAt("/");
+    renderAt("/jobs");
     expect(await screen.findByTestId("job-count")).toHaveTextContent("1 việc làm phù hợp");
     expect(await screen.findByText(/Không tải được danh mục/)).toBeInTheDocument();
   });
@@ -332,7 +332,7 @@ describe("Danh sách việc làm", () => {
       ...CATALOG,
       "GET /api/jobs": ({ query }) => (query.get("page") === "5" ? jsonResponse(404, { detail: "Trang không hợp lệ." }) : page([JOB], 1)),
     });
-    const router = renderAt("/?page=5");
+    const router = renderAt("/jobs?page=5");
     expect(await screen.findByTestId("job-count")).toHaveTextContent("1 việc làm phù hợp");
     expect(router.state.location.search).toBe("");
   });
@@ -355,7 +355,7 @@ describe("Chi tiết tin", () => {
     expect(screen.getByText(/^Còn \d+ ngày$/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Mô tả công việc" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Yêu cầu" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Python" })).toHaveAttribute("href", "/?skills=python");
+    expect(screen.getByRole("link", { name: "Python" })).toHaveAttribute("href", "/jobs?skills=python");
     expect(screen.getByRole("link", { name: "Xem công ty" })).toHaveAttribute("href", `/companies/${EMPLOYER}`);
     expect(await screen.findByText("3 tin đang tuyển")).toBeInTheDocument();
     expect(screen.getByText("Kết hợp")).toBeInTheDocument();

@@ -44,6 +44,11 @@ output "db_init_task_definition_arn" {
   value       = aws_ecs_task_definition.db_init.arn
 }
 
+output "rds_instance_identifier" {
+  description = "Tên (DB identifier) của RDS instance, dùng cho CloudWatch dashboard"
+  value       = aws_db_instance.postgres.identifier
+}
+
 output "rds_instance_arn" {
   description = "ARN của RDS instance, để workflow deploy kiểm tra trạng thái trước khi migrate"
   value       = aws_db_instance.postgres.arn

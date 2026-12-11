@@ -71,7 +71,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 * **IAM:** Mỗi service có Task Role / Execution Role riêng với quyền tối thiểu.
 
 ### F. Tầng Giám Sát & Vận Hành (Observability & Operations)
-* **Amazon CloudWatch:** Gom log tập trung từ Fargate, Lambda, RDS và API Gateway; Dashboard và Alarm (lỗi 5xx, độ trễ, DLQ có message, CPU ECS).
+* **Amazon CloudWatch:** Gom log tập trung từ Fargate, Lambda và API Gateway (giữ 7 ngày); một Dashboard chung và các Alarm (lỗi 5xx, độ trễ p95, DLQ có message, CPU ECS) gửi email qua **Amazon SNS**.
 * **AWS Budgets:** Cảnh báo khi chi phí vượt ngưỡng.
 * **IaC + GitHub Actions:** Dựng/gỡ toàn bộ hạ tầng bằng một lệnh; tự động build image → push ECR → deploy ECS, và cập nhật code Lambda thông báo, khi merge vào `main`.
 
