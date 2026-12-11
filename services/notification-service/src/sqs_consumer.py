@@ -247,7 +247,7 @@ def email_body(item: dict) -> str:
     base_url = n.frontend_base_url()
     if base_url and item.get("link"):
         lines += ["", f"Xem chi tiết: {base_url}{item['link']}"]
-    lines += ["", "Email tự động từ Recruitment Cloud Platform, vui lòng không trả lời."]
+    lines += ["", "Email tự động từ JobStream, vui lòng không trả lời."]
     return "\n".join(lines)
 
 
