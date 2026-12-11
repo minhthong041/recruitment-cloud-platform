@@ -202,8 +202,8 @@ python manage.py seed_demo_users --skip-skills   # không gọi Job Service, ứ
 Phần này dành cho lần dựng đầu tiên trên một tài khoản AWS, hoặc dựng lại sau `terraform destroy`. Hạ tầng đang chạy thì chỉ cần
 merge vào `main`, xem [CI/CD](#cicd). Giải thích từng thành phần và cách gỡ lỗi: [infra/README.md](infra/README.md).
 
-**Chi phí:** RDS và ALB tính tiền theo giờ kể cả khi không ai dùng, khoảng 1,4 USD mỗi ngày
-([báo cáo chi phí](docs/cost-report.md)). Làm xong nhớ [tắt hoặc gỡ](#tắt-hoặc-gỡ-hạ-tầng).
+**Chi phí:** khoảng 2,4 USD mỗi ngày khi bật đủ 4 service. Tắt hết service vẫn tốn khoảng 1,4 USD mỗi ngày, vì RDS và ALB tính
+tiền theo giờ kể cả khi không ai dùng ([báo cáo chi phí](docs/cost-report.md)). Làm xong nhớ [tắt hoặc gỡ](#tắt-hoặc-gỡ-hạ-tầng).
 
 Cần có: Terraform từ 1.10, AWS CLI v2, GitHub CLI (`gh`, đã đăng nhập, có quyền admin repo) và tài khoản AWS đã cấu hình SSO
 ([cách cài](infra/README.md#yêu-cầu)). Các lệnh dưới đây chạy bằng PowerShell, bắt đầu từ thư mục gốc của repo.
@@ -226,7 +226,15 @@ cd ../terraform
 Copy-Item terraform.tfvars.example terraform.tfvars
 ```
 
-Mở `terraform.tfvars`, điền email thật và đặt `services_enabled = false`. Dùng repo khác thì thêm `github_repository` và
+Mở `terraform.tfvars`, đặt `services_enabled = false` và thay cả ba trường email bằng địa chỉ thật, viết chữ thường:
+
+| Trường | Dùng để |
+|---|---|
+| `budget_alert_emails` | Nhận cảnh báo chi phí và cảnh báo CloudWatch |
+| `ses_sender_email` | Địa chỉ gửi email thông báo cho ứng viên và nhà tuyển dụng |
+| `ses_recipient_emails` | Các địa chỉ được nhận email thông báo. SES đang ở sandbox nên chỉ gửi được tới địa chỉ đã xác minh |
+
+Dùng repo khác thì thêm `github_repository` và
 `github_oidc_sub_prefix` ([cách lấy](infra/README.md#deploy-tự-động-github-actions)). Sau đó:
 
 ```powershell
