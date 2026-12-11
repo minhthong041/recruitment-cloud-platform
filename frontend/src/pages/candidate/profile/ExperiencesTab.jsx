@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Card, Group, Modal, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { ActionIcon, Button, Card, Group, Modal, Stack, Text, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
@@ -8,6 +8,8 @@ import { ConfirmModal } from "../../../components/ConfirmModal.jsx";
 import { EmptyState } from "../../../components/EmptyState.jsx";
 import { ErrorState } from "../../../components/ErrorState.jsx";
 import { LoadingState } from "../../../components/LoadingState.jsx";
+import { RichText } from "../../../components/RichText.jsx";
+import { RichTextarea } from "../../../components/RichTextarea.jsx";
 import { useApiData } from "../../../hooks/useApiData.js";
 import { blankToNull, formatDate } from "../../../utils/format.js";
 
@@ -65,7 +67,7 @@ function ExperienceForm({ experience, onSaved, onCancel }) {
           <TextInput type="date" label="Từ ngày" withAsterisk {...form.getInputProps("start_date")} />
           <TextInput type="date" label="Đến ngày" description="Để trống nếu đang làm" {...form.getInputProps("end_date")} />
         </Group>
-        <Textarea label="Mô tả công việc" autosize minRows={3} maxRows={8} {...form.getInputProps("description")} />
+        <RichTextarea label="Mô tả công việc" minRows={3} maxRows={8} {...form.getInputProps("description")} />
         <Group justify="flex-end">
           <Button variant="default" onClick={onCancel}>
             Hủy
@@ -135,9 +137,9 @@ export function ExperiencesTab() {
                   {formatDate(item.start_date)} – {item.end_date ? formatDate(item.end_date) : "nay"}
                 </Text>
                 {item.description && (
-                  <Text size="sm" mt={4} style={{ whiteSpace: "pre-line" }}>
+                  <RichText size="sm" mt={4}>
                     {item.description}
-                  </Text>
+                  </RichText>
                 )}
               </Stack>
               <Group gap={4} wrap="nowrap">

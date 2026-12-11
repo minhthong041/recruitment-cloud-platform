@@ -1,10 +1,11 @@
-import { Alert, Avatar, Button, FileButton, Group, NumberInput, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Avatar, Button, FileButton, Group, NumberInput, Stack, Text, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { IconInfoCircle, IconUpload } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { apiPut } from "../../../api/client.js";
 import { mediaUrl, UPLOAD_RULES, uploadFile } from "../../../api/uploads.js";
+import { RichTextarea } from "../../../components/RichTextarea.jsx";
 import { blankToNull } from "../../../utils/format.js";
 
 const PHONE_RE = /^\+?[0-9]{9,15}$/;
@@ -120,7 +121,7 @@ export function InfoTab({ email, profile, onSaved }) {
           {...form.getInputProps("phone_number")}
         />
         <NumberInput label="Số năm kinh nghiệm" min={0} max={60} allowDecimal={false} {...form.getInputProps("experience_years")} />
-        <Textarea label="Giới thiệu bản thân" autosize minRows={3} maxRows={10} {...form.getInputProps("bio")} />
+        <RichTextarea label="Giới thiệu bản thân" minRows={3} maxRows={10} {...form.getInputProps("bio")} />
 
         <Group justify="flex-end">
           <Button type="submit" loading={saving} disabled={uploading}>

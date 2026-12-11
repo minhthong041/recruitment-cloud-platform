@@ -574,8 +574,8 @@ components:
         `salary_min <= salary_max` khi có cả hai; có lương thì bắt buộc có `currency`.
       properties:
         title: { type: string, minLength: 1, maxLength: 255 }
-        description: { type: string, minLength: 1 }
-        requirements: { type: string, minLength: 1 }
+        description: { type: string, minLength: 1, description: "Markdown (frontend không chạy HTML trong nội dung)" }
+        requirements: { type: string, minLength: 1, description: "Markdown, giống `description`" }
         salary_min: { $ref: "#/components/schemas/Money" }
         salary_max: { $ref: "#/components/schemas/Money" }
         currency: { type: [string, "null"], description: Mã trong danh mục tiền tệ, example: VND }

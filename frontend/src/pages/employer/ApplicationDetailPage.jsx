@@ -22,6 +22,7 @@ import { mediaUrl } from "../../api/uploads.js";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
+import { RichText } from "../../components/RichText.jsx";
 import { StatusBadge } from "../../components/StatusBadge.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
 import { formatDate, formatDateTime } from "../../utils/format.js";
@@ -155,9 +156,7 @@ function CandidateProfile({ candidateId }) {
         </Stack>
       </Group>
       {data.bio && (
-        <Text size="sm" style={{ whiteSpace: "pre-line" }}>
-          {data.bio}
-        </Text>
+        <RichText size="sm">{data.bio}</RichText>
       )}
 
       <Text fw={500} size="sm">
