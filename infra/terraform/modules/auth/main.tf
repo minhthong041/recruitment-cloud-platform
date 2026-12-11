@@ -106,8 +106,11 @@ resource "aws_cognito_user_pool_client" "frontend" {
   prevent_user_existence_errors = "ENABLED"
   enable_token_revocation       = true
 
-  id_token_validity      = 60
-  access_token_validity  = 60
+  # JWT Authorizer chỉ kiểm chữ ký và hạn, không biết token đã bị thu hồi: sau khi đăng xuất, ID/access token đã cấp
+  # vẫn gọi được API tới khi hết hạn. Hạn ngắn giới hạn khoảng đó; Amplify tự làm mới bằng refresh token
+  # (refresh token bị thu hồi khi đăng xuất nhờ enable_token_revocation).
+  id_token_validity      = 15
+  access_token_validity  = 15
   refresh_token_validity = 30
 
   token_validity_units {

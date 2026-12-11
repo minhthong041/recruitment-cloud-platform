@@ -145,7 +145,7 @@ def test_pre_token_adds_groups_claim(groups, claim):
 
 
 def test_pre_token_refresh_token_also_has_groups_claim():
-    # Token cấp lại bằng refresh token cũng phải có claim, nếu không x-user-groups mất sau 60 phút.
+    # Token cấp lại bằng refresh token cũng phải có claim, nếu không x-user-groups mất sau 15 phút.
     result = pre_token_generation.handler(
         token_event(["employer"], trigger="TokenGeneration_RefreshTokens"), None
     )
