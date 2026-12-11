@@ -105,7 +105,9 @@ paths:
           schema: { type: string, format: uuid }
         - name: q
           in: query
-          description: Từ khóa tìm trong tiêu đề, mô tả và yêu cầu. Để trống coi như không tìm.
+          description: |
+            Từ khóa tìm trong tiêu đề, mô tả và yêu cầu; mọi từ phải khớp (khớp theo tiền tố). Để trống coi như không tìm.
+            Từ có gạch nối khớp cả bản viết cách và viết liền: `front-end`, `front end` và `frontend` ra cùng kết quả.
           schema: { type: string, maxLength: 200, example: python django }
         - name: ordering
           in: query

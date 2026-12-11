@@ -220,7 +220,7 @@ export default function HomePage() {
       </Stack>
 
       <Text c="dimmed" size="sm" ta="center">
-        Recruitment Cloud là đồ án môn Điện toán đám mây, chạy trên AWS.{" "}
+        JobStream là đồ án môn Điện toán đám mây, chạy trên AWS.{" "}
         <Anchor component={Link} to="/about" size="sm">
           Xem cách hệ thống được xây dựng
         </Anchor>
