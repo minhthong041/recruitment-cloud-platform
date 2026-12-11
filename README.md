@@ -70,6 +70,19 @@ Bản local không có SQS, Lambda, S3 và SES, nên **không upload được CV
 
 Dừng bằng `Ctrl+C`; `docker compose down` gỡ container và giữ dữ liệu PostgreSQL, thêm `-v` để xóa cả dữ liệu.
 
+### Sau mỗi lần pull
+
+Code mới có thể thêm thư viện. Thiếu bước nào thì lỗi có khi chỉ lộ ra ở một lệnh, nên chạy đủ cả ba:
+
+```powershell
+docker compose up --build        # build lại image theo requirements mới
+cd frontend; npm install         # thiếu thì npm run build lỗi dù npm test vẫn đạt (ví dụ react-markdown ở #47)
+cd ..; .\scripts\setup-venvs.ps1 # chỉ khi dùng venv; macOS/Linux: bash scripts/setup-venvs.sh
+```
+
+`setup-venvs` cài lại `requirements-dev.txt` vào venv đã có, nên venv cũ nhận được thư viện mới
+(ví dụ `moto` của recommendation-service, thiếu thì không chạy được test).
+
 ### Frontend
 
 - Khung giao diện: Mantine 8 (theme chung ở `frontend/src/theme.js`), React Router 7 (bảng route ở `frontend/src/router.jsx`).
