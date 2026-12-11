@@ -19,6 +19,9 @@ bộ lọc, từ khóa kèm bộ lọc. k6 in p95 riêng cho từng kiểu.
 | `RAMP` | `2m` | Thời gian tăng từ 1 lên đỉnh |
 | `HOLD` | `10m` | Thời gian giữ đỉnh |
 
+Giá trị mặc định **không hợp để đo trên AWS khi chỉ có 1 task**: tải tăng quá nhanh nên phần lớn request lỗi, như ở
+[lần 1](#vì-sao-lần-1-không-tự-phục-hồi). Trên AWS dùng `RAMP=20m HOLD=4m`, xem [Chạy trên AWS](#chạy-trên-aws).
+
 Giữ đỉnh 10 phút vì Auto Scaling cần CPU trên 60% trong khoảng 3 phút mới thêm task, rồi task mới mất thêm 1 đến 2 phút để nhận
 request. Trước khi bắn tải, kịch bản gọi thử từng truy vấn và dừng nếu có truy vấn lỗi hoặc không ra tin nào.
 
@@ -97,9 +100,15 @@ Số task trên dashboard có lúc lên 5, nhiều khả năng do task cũ và t
 
 - **Một task chịu khoảng 8 request/giây.** Tới 7,4 request/giây p95 vẫn dưới 0,5 giây; ở 8 request/giây CPU chạm 100% và request
   bắt đầu chờ tới 15 giây rồi lỗi 504.
+- **Mốc 15 giây nhiều khả năng là timeout của ECS Service Connect.** Proxy của Service Connect chạy cạnh container và mặc định
+  [cắt request sau 15 giây](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/service-connect-concepts-deploy.html);
+  Terraform chưa đổi giá trị này. API Gateway chờ tới 29 giây, ALB chờ tới 60 giây, và ở lần 1 ALB ghi nhận mọi lỗi 5xx đều do
+  phía task trả về. Chưa có log của proxy để xác nhận trực tiếp.
 - **3 task chịu được 22,6 request/giây**, p95 khoảng 0,2 giây, không lỗi. Bốn kiểu tìm kiếm có p95 gần nhau (163–214 ms).
 - **Auto Scaling cần khoảng 5 phút mới phản ứng.** Ở lần 2, CPU vượt 60% từ 22:47 nhưng 22:52:44 mới có yêu cầu thêm task.
 - **Hết tải thì số task giảm về 1 sau khoảng 21 phút:** lần 1 dừng lúc 22:20:55, còn 2 task lúc 22:38:54 và 1 task lúc 22:41:53.
+  Đây là cách hoạt động bình thường: Auto Scaling chỉ bớt task khi CPU dưới 54% trong 15 phút liên tiếp, và sau mỗi lần bớt phải
+  chờ ít nhất 2 phút (`scale_in_cooldown = 120`).
 - **Nghẽn ở job-service, không phải database.** CPU của RDS cao nhất 37%.
 - **Alarm hoạt động:** ở lần 1, alarm lỗi 5xx bật sau khoảng 3 phút và alarm độ trễ p95 bật sau khoảng 7 phút.
 
