@@ -1,7 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, beforeAll } from "vitest";
 import { setIdentityHeadersProvider, setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
+
+// Trang được lazy-load (router.jsx): tải trước để test render trang ngay, không phải chờ chunk.
+// Import trong beforeAll (sau khi file test đã nạp) để vi.mock của file test áp dụng cho các trang.
+beforeAll(async () => {
+  const { preloadPages } = await import("../router.jsx");
+  await preloadPages();
+});
 
 // Mantine cần các API trình duyệt mà jsdom không có.
 if (!window.matchMedia) {

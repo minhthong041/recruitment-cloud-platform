@@ -2,9 +2,11 @@ import { MantineProvider } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { lazy } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider.jsx";
+import { AppLayout } from "./AppLayout.jsx";
 import { routes } from "../router.jsx";
 import { callsTo, mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
@@ -50,6 +52,24 @@ afterEach(() => {
   notifications.clean();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("Lazy-loaded pages", () => {
+  it("keeps the header and shows a loader while a page chunk loads", async () => {
+    mockApi({});
+    const NeverLoads = lazy(() => new Promise(() => {}));
+    const router = createMemoryRouter([{ element: <AppLayout />, children: [{ path: "/", element: <NeverLoads /> }] }]);
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+
+    expect(await screen.findByLabelText("Đang tải trang")).toBeInTheDocument();
+    expect(screen.getAllByRole("banner")[0]).toHaveTextContent("JobStream");
+  });
 });
 
 describe("Header", () => {
