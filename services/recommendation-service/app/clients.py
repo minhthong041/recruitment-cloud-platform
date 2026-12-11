@@ -1,7 +1,9 @@
-"""Gọi Job Service (trên AWS qua ECS Service Connect, URL từ `JOB_SERVICE_URL`).
+"""Gọi Job Service, User Service (trên AWS qua ECS Service Connect, URL từ `JOB_SERVICE_URL`,
+`USER_SERVICE_URL`; API nội bộ kèm header `X-Internal-Token`).
 
-Không đọc database của service khác. Service kia không trả lời, quá thời gian, lỗi 5xx hoặc trả
-dữ liệu sai hợp đồng → DependencyUnavailable (503).
+Không đọc database của service khác. Job Service không trả lời, quá thời gian, lỗi 5xx hoặc trả
+dữ liệu sai hợp đồng → DependencyUnavailable (503). User Service lỗi thì không ném lỗi: gợi ý chuyển
+sang chiến lược `latest`.
 """
 
 import logging
@@ -10,10 +12,15 @@ from dataclasses import dataclass
 
 import httpx
 from fastapi import HTTPException, Request, status
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from app.config import settings
+from app.recommender import OpenJob
 
 logger = logging.getLogger(__name__)
+
+# Số tin đang mở lấy về để chấm điểm (Job Service cho tối đa 500).
+OPEN_JOBS_LIMIT = 200
 
 
 class DependencyUnavailable(HTTPException):
@@ -78,6 +85,65 @@ class ServiceClients:
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             logger.error("Job Service trả dữ liệu không đúng hợp đồng cho %s: %r", url, exc)
             raise DependencyUnavailable("Job Service") from exc
+
+    async def list_open_jobs(self, limit: int = OPEN_JOBS_LIMIT) -> list[OpenJob]:
+        """`GET /api/jobs/internal/open-with-skills`: tin đang mở, mới nhất trước, kèm `skill_ids`.
+
+        Mọi lỗi (mạng, 403 do sai token, 5xx, sai hợp đồng) → 503: không có nguồn tin để gợi ý.
+        """
+        url = f"{settings.job_service_url.rstrip('/')}/api/jobs/internal/open-with-skills"
+        try:
+            response = await self._http.get(
+                url, params={"limit": limit}, headers=_internal_headers()
+            )
+        except httpx.HTTPError as exc:
+            logger.warning("Gọi Job Service lỗi: %s %r", url, exc)
+            raise DependencyUnavailable("Job Service") from exc
+
+        if response.status_code != 200:
+            logger.warning("Job Service trả %s cho %s", response.status_code, url)
+            raise DependencyUnavailable("Job Service")
+        try:
+            return _OPEN_JOBS.validate_json(response.content)
+        except ValidationError as exc:
+            logger.error("Job Service trả dữ liệu không đúng hợp đồng cho %s: %r", url, exc)
+            raise DependencyUnavailable("Job Service") from exc
+
+    async def get_candidate_skill_ids(self, user_id: uuid.UUID) -> set[int] | None:
+        """`GET /api/users/internal/{id}/skills`: `skill_id` trong hồ sơ ứng viên.
+
+        Chưa có bản ghi users (404 có `detail`) → tập rỗng. User Service lỗi → None, không ném lỗi:
+        gợi ý vẫn trả được bằng chiến lược `latest`.
+        """
+        url = f"{settings.user_service_url.rstrip('/')}/api/users/internal/{user_id}/skills"
+        try:
+            response = await self._http.get(url, headers=_internal_headers())
+        except httpx.HTTPError as exc:
+            logger.warning("Gọi User Service lỗi: %s %r", url, exc)
+            return None
+
+        if response.status_code == 404 and _is_detail_body(response):
+            return set()
+        if response.status_code != 200:
+            logger.warning("User Service trả %s cho %s", response.status_code, url)
+            return None
+        try:
+            return {item.skill_id for item in _CANDIDATE_SKILLS.validate_json(response.content)}
+        except ValidationError as exc:
+            logger.error("User Service trả dữ liệu không đúng hợp đồng cho %s: %r", url, exc)
+            return None
+
+
+class _CandidateSkill(BaseModel):
+    skill_id: int
+
+
+_OPEN_JOBS = TypeAdapter(list[OpenJob])
+_CANDIDATE_SKILLS = TypeAdapter(list[_CandidateSkill])
+
+
+def _internal_headers() -> dict[str, str]:
+    return {"X-Internal-Token": settings.internal_api_token}
 
 
 def _is_detail_body(response: httpx.Response) -> bool:
