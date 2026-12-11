@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Group, MultiSelect, Pagination, Paper, Select, Text, Title } from "@mantine/core";
+import { Alert, Box, Button, Group, MultiSelect, Pagination, Paper, Select, Text, TextInput, Title } from "@mantine/core";
 import { IconAlertCircle, IconMapPin, IconSearch } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
@@ -15,7 +15,7 @@ import { WORK_MODEL_LABELS } from "../utils/jobs.js";
 
 export const PAGE_SIZE = 12;
 // Tham số lọc của GET /api/jobs (docs/openapi/job-service.yaml), giữ trên URL để chia sẻ link và dùng nút Back.
-const FILTER_KEYS = ["province_code", "skills", "work_model", "employment_type", "salary_min", "currency"];
+const FILTER_KEYS = ["q", "province_code", "skills", "work_model", "employment_type", "salary_min", "currency"];
 
 async function loadCatalog(signal) {
   const [provinces, skills, workModels, currencies] = await Promise.all([
@@ -47,8 +47,11 @@ export default function HomePage() {
   // `currency` một mình không lọc gì (chỉ đi kèm `salary_min`), nên không tính là đang lọc.
   const hasFilters = FILTER_KEYS.some((key) => key !== "currency" && filters[key] !== "");
 
+  const ordering = params.get("ordering") ?? "";
+
   const query = {
     ...filters,
+    ordering,
     // `currency` chỉ có tác dụng khi có `salary_min`.
     currency: filters.salary_min ? filters.currency || DEFAULT_CURRENCY : "",
     page,
@@ -61,11 +64,13 @@ export default function HomePage() {
 
   // Kỹ năng và tỉnh/thành là bản nháp: chỉ lọc khi bấm "Tìm việc" (hoặc Enter) hoặc khi chọn một nút lọc;
   // đồng bộ lại khi URL đổi (Back, link chia sẻ, phân trang).
+  const [draftQ, setDraftQ] = useState(filters.q);
   const [draftSkills, setDraftSkills] = useState(filters.skills);
   const [draftProvince, setDraftProvince] = useState(filters.province_code);
   // Theo mỗi lần điều hướng (kể cả "Xóa lọc", Back) chứ không chỉ khi giá trị đổi: bản nháp chưa áp dụng phải mất theo.
   const { key: locationKey } = useLocation();
   useEffect(() => {
+    setDraftQ(filters.q);
     setDraftSkills(filters.skills);
     setDraftProvince(filters.province_code);
   }, [locationKey]);
@@ -84,8 +89,9 @@ export default function HomePage() {
 
   function search(event) {
     event.preventDefault();
-    if (draftSkills !== filters.skills || draftProvince !== filters.province_code) {
-      update({ skills: draftSkills, province_code: draftProvince });
+    const text = draftQ.trim();
+    if (text !== filters.q || draftSkills !== filters.skills || draftProvince !== filters.province_code) {
+      update({ q: text, skills: draftSkills, province_code: draftProvince });
     }
   }
 
@@ -142,10 +148,19 @@ export default function HomePage() {
         )}
         <Paper component="form" onSubmit={search} p="xs" mt="md" radius="md">
           <Group gap="xs" wrap="wrap">
+            <TextInput
+              aria-label="Từ khóa"
+              variant="unstyled"
+              leftSection={<IconSearch size={18} stroke={1.5} />}
+              placeholder="Chức danh, từ khóa…"
+              value={draftQ}
+              onChange={(event) => setDraftQ(event.currentTarget.value)}
+              maxLength={200}
+              style={{ flex: "2 1 200px", minWidth: 0 }}
+            />
             <MultiSelect
               aria-label="Kỹ năng"
               variant="unstyled"
-              leftSection={<IconSearch size={18} stroke={1.5} />}
               placeholder={draftSkills ? undefined : "Gõ kỹ năng: React, AWS…"}
               data={options.skills}
               value={draftSkills ? draftSkills.split(",") : []}
@@ -192,7 +207,8 @@ export default function HomePage() {
         filters={filters}
         options={options}
         // Bản nháp đang hiện trong ô tìm kiếm được áp dụng cùng nút lọc, để kết quả khớp với những gì người dùng thấy.
-        onChange={(changes) => update({ skills: draftSkills, province_code: draftProvince, ...changes })}
+        onChange={(changes) => update({ q: draftQ.trim(), skills: draftSkills, province_code: draftProvince, ...changes })}
+        ordering={ordering}
         hasFilters={hasFilters}
         onClear={() => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])))}
       />

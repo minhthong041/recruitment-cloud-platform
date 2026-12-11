@@ -47,7 +47,7 @@ locals {
       environment = merge(local.django_environment, {
         USER_SERVICE_URL = local.internal_urls.USER_SERVICE_URL
       })
-      secrets = local.django_db_secrets["job"]
+      secrets = merge(local.django_db_secrets["job"], local.internal_api_token_secret)
     }
     application = {
       path     = "applications"
@@ -57,6 +57,7 @@ locals {
         CV_BUCKET_NAME    = var.cv_bucket_name
         MEDIA_BUCKET_NAME = var.media_bucket_name
         MEDIA_BASE_URL    = var.media_base_url
+        SQS_QUEUE_URL     = var.events_queue_url
       })
       secrets = merge(local.internal_api_token_secret, {
         DATABASE_URL = "${var.db_secret_arns["application"]}:url::"

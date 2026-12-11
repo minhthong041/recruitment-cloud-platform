@@ -3,9 +3,11 @@
 import uuid
 from datetime import timedelta
 from decimal import Decimal
-from unittest import mock
+from unittest import mock, skipUnless
 
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from jobs import user_client
@@ -33,6 +35,13 @@ def make_job(owner=None, skills=(), **overrides):
     for slug in skills:
         JobSkill.objects.create(job=job, skill=Skill.objects.get(slug=slug))
     return job
+
+
+def stagger(*jobs):
+    """Gán created_at tăng dần theo thứ tự truyền vào (SQLite hay trùng timestamp)."""
+    base = timezone.now() - timedelta(minutes=len(jobs))
+    for index, job in enumerate(jobs):
+        Job.objects.filter(pk=job.pk).update(created_at=base + timedelta(minutes=index))
 
 
 def payload(**overrides):
@@ -300,6 +309,7 @@ class ListJobsTests(ApiTestCase):
 
     def test_newest_first(self):
         first, second, third = make_job(), make_job(), make_job()
+        stagger(first, second, third)
         ids = [job["id"] for job in self.get()["results"]]
         self.assertEqual(ids, [str(third.pk), str(second.pk), str(first.pk)])
 
@@ -387,6 +397,106 @@ class ListJobsTests(ApiTestCase):
 
     def test_page_out_of_range_is_404(self):
         self.assertEqual(self.client.get("/api/jobs?page=9").status_code, 404)
+
+
+class SearchJobsTests(ApiTestCase):
+    def search(self, query):
+        response = self.client.get(f"/api/jobs{query}")
+        self.assertEqual(response.status_code, 200, response.content)
+        return [job["id"] for job in response.json()["results"]]
+
+    def test_q_matches_title_description_and_requirements(self):
+        by_title = make_job(title="Senior Golang Engineer")
+        by_desc = make_job(title="Dev", description="Làm việc với Golang")
+        by_req = make_job(title="Dev 2", requirements="Biết golang")
+        make_job(title="Frontend Developer")
+        found = set(self.search("?q=golang"))
+        self.assertEqual(found, {str(by_title.pk), str(by_desc.pk), str(by_req.pk)})
+
+    def test_q_all_words_must_match_and_is_case_insensitive(self):
+        job = make_job(title="Python Django Developer")
+        make_job(title="Python Tester", requirements="Kiểm thử")
+        self.assertEqual(self.search("?q=DJANGO%20python"), [str(job.pk)])
+
+    def test_q_with_special_characters_does_not_error(self):
+        make_job()
+        self.assertEqual(self.search("?q=%27%3B%20%26%20%7C%20!%20%3A*"), self.search("?q="))
+
+    def test_blank_q_means_no_search(self):
+        make_job()
+        self.assertEqual(len(self.search("?q=")), 1)
+        self.assertEqual(len(self.search("?q=%20%20")), 1)
+
+    def test_q_combines_with_filters(self):
+        hanoi = make_job(title="Python Dev")
+        make_job(title="Python Dev", province=Province.objects.get(code="79"))
+        self.assertEqual(self.search("?q=python&province_code=01"), [str(hanoi.pk)])
+
+    def test_invalid_ordering_is_400(self):
+        self.assertEqual(self.client.get("/api/jobs?ordering=bad").status_code, 400)
+
+    def test_salary_desc_puts_unpaid_last(self):
+        vnd = Currency.objects.get(code="VND")
+        low = make_job(
+            title="Low",
+            salary_min=Decimal("10000000"),
+            salary_max=Decimal("20000000"),
+            currency=vnd,
+        )
+        high = make_job(
+            title="High",
+            salary_min=Decimal("30000000"),
+            salary_max=Decimal("60000000"),
+            currency=vnd,
+        )
+        none = make_job(title="None")
+        self.assertEqual(
+            self.search("?ordering=salary_desc"), [str(high.pk), str(low.pk), str(none.pk)]
+        )
+
+    def test_salary_desc_uses_min_when_max_missing(self):
+        vnd = Currency.objects.get(code="VND")
+        ten_to_twenty = make_job(
+            title="10-20",
+            salary_min=Decimal("10000000"),
+            salary_max=Decimal("20000000"),
+            currency=vnd,
+        )
+        from_fifty = make_job(title="From 50", salary_min=Decimal("50000000"), currency=vnd)
+        none = make_job(title="None")
+        self.assertEqual(
+            self.search("?ordering=salary_desc"),
+            [str(from_fifty.pk), str(ten_to_twenty.pk), str(none.pk)],
+        )
+
+    def test_underscore_only_q_means_no_search(self):
+        make_job()
+        self.assertEqual(self.search("?q=_"), self.search(""))
+
+    @skipUnless(connection.vendor == "postgresql", "tsvector chỉ có trên PostgreSQL")
+    def test_q_matches_dotted_terms_on_postgresql(self):
+        node = make_job(title="Node.js Developer")
+        vue = make_job(title="Vue.js Frontend")
+        asp = make_job(title="ASP.NET Engineer")
+        make_job(title="Java Developer")
+        self.assertEqual(self.search("?q=node.js"), [str(node.pk)])
+        self.assertEqual(self.search("?q=vue.js"), [str(vue.pk)])
+        self.assertEqual(self.search("?q=asp.net"), [str(asp.pk)])
+
+    def test_default_order_is_newest_and_relevance_without_q_falls_back(self):
+        first = make_job(title="A")
+        second = make_job(title="B")
+        expected = [str(second.pk), str(first.pk)]
+        self.assertEqual(self.search(""), expected)
+        self.assertEqual(self.search("?ordering=relevance"), expected)
+
+    def test_pagination_with_q(self):
+        for i in range(3):
+            make_job(title=f"Python {i}")
+        data = self.client.get("/api/jobs?q=python&page_size=2").json()
+        self.assertEqual(data["count"], 3)
+        self.assertEqual(len(data["results"]), 2)
+        self.assertIn("q=python", data["next"])
 
 
 class MyJobsTests(ApiTestCase):
@@ -720,3 +830,87 @@ class MoneyPrecisionTests(ApiTestCase):
         body = self.client.get(f"/api/jobs/{job.pk}").json()
         self.assertEqual(body["salary_min"], "15000000.00")
         self.assertEqual(body["salary_max"], "25000000.50")
+
+
+TOKEN = "test-internal-token"
+OPEN_JOBS_URL = "/api/jobs/internal/open-with-skills"
+
+
+@override_settings(INTERNAL_API_TOKEN=TOKEN)
+class InternalOpenJobsTests(ApiTestCase):
+    def internal_get(self, params="", token=TOKEN):
+        self.client.credentials()
+        headers = {} if token is None else {"HTTP_X_INTERNAL_TOKEN": token}
+        return self.client.get(OPEN_JOBS_URL + params, **headers)
+
+    def test_missing_or_wrong_token_is_forbidden(self):
+        make_job()
+        self.assertEqual(self.internal_get(token=None).status_code, 403)
+        self.assertEqual(self.internal_get(token="sai").status_code, 403)
+        self.assertEqual(self.internal_get(token="").status_code, 403)
+
+    def test_unconfigured_token_is_forbidden(self):
+        with override_settings(INTERNAL_API_TOKEN=""):
+            self.assertEqual(self.internal_get(token="").status_code, 403)
+            self.assertEqual(self.internal_get(token=TOKEN).status_code, 403)
+
+    def test_user_headers_do_not_replace_token(self):
+        self.client.credentials(HTTP_X_USER_SUB=str(uuid.uuid4()), HTTP_X_USER_GROUPS="employer")
+        self.assertEqual(self.client.get(OPEN_JOBS_URL).status_code, 403)
+
+    def test_returns_open_jobs_with_sorted_skill_ids(self):
+        job = make_job(skills=["python", "django"])
+        body = self.internal_get().json()
+        self.assertEqual(len(body), 1)
+        item = body[0]
+        self.assertEqual(item["id"], str(job.pk))
+        self.assertEqual(item["title"], "Backend Developer")
+        self.assertEqual(item["employer_id"], str(job.employer_id))
+        self.assertEqual(item["province"]["code"], "01")
+        self.assertIn("name", item["province"])
+        self.assertEqual(item["company_name"], job.company_name)
+        for field in ("work_model", "employment_type", "currency", "deadline", "company_logo_key"):
+            self.assertIn(field, item)
+        self.assertEqual({s["name"] for s in item["skills"]}, {"Python", "Django"})
+        expected = sorted(
+            Skill.objects.filter(slug__in=["python", "django"]).values_list("id", flat=True)
+        )
+        self.assertEqual(item["skill_ids"], expected)
+        self.assertNotIn("description", item)
+
+    def test_job_without_skills_has_empty_list(self):
+        make_job()
+        self.assertEqual(self.internal_get().json()[0]["skill_ids"], [])
+
+    def test_no_open_jobs_returns_empty_list(self):
+        make_job(status=JobStatus.DRAFT)
+        make_job(status=JobStatus.CLOSED)
+        response = self.internal_get()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    def test_excludes_draft_closed_and_expired(self):
+        make_job(title="Còn hạn", deadline=today() + timedelta(days=1))
+        make_job(title="Hết hạn", deadline=today() - timedelta(days=1))
+        make_job(title="Nháp", status=JobStatus.DRAFT)
+        make_job(title="Đã đóng", status=JobStatus.CLOSED)
+        make_job(title="Hạn hôm nay", deadline=today())
+        titles = {item["title"] for item in self.internal_get().json()}
+        self.assertEqual(titles, {"Còn hạn", "Hạn hôm nay"})
+
+    def test_newest_first_and_limit(self):
+        stagger(*[make_job(title=f"Tin {index}") for index in range(3)])
+        titles = [item["title"] for item in self.internal_get().json()]
+        self.assertEqual(titles, ["Tin 2", "Tin 1", "Tin 0"])
+        limited = self.internal_get("?limit=2").json()
+        self.assertEqual([item["title"] for item in limited], ["Tin 2", "Tin 1"])
+
+    def test_invalid_limit_is_rejected(self):
+        for value in ("0", "501", "abc"):
+            self.assertEqual(self.internal_get(f"?limit={value}").status_code, 400, value)
+
+    def test_query_count_does_not_grow_with_jobs(self):
+        for _ in range(5):
+            make_job(skills=["python", "django"])
+        with self.assertNumQueries(2):
+            self.internal_get()

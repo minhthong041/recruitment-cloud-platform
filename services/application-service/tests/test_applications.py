@@ -4,17 +4,20 @@ Database: mặc định SQLite trong bộ nhớ (aiosqlite) để CI không cầ
 Muốn chạy trên PostgreSQL thật (enum, timestamptz, FOR UPDATE), đặt biến API_TEST_DATABASE_URL tới
 một database trống có tên kết thúc bằng `_test`, ví dụ
 postgresql+asyncpg://postgres:postgres@localhost:5433/application_api_test.
-Mỗi test tạo bảng rồi xóa bảng. Job/User Service: FakeClients. S3: moto.
+Mỗi test tạo bảng rồi xóa bảng. Job/User Service: FakeClients. S3, SQS: moto.
 """
 
+import json
 import os
 import uuid
 from datetime import date, timedelta
+from pathlib import Path
 
 import boto3
 import pytest
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator, FormatChecker
 from moto import mock_aws
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -23,11 +26,13 @@ from sqlalchemy.pool import NullPool, StaticPool
 from app.clients import DependencyUnavailable, JobInfo, UserInfo, get_service_clients
 from app.config import settings
 from app.db import Base, get_session
+from app.events import EventPublisher, get_event_publisher, make_sqs_client
 from app.main import app
 from app.routers.applications import _today_vietnam
 from app.storage import get_s3_client, make_s3_client
 
 TEST_DB_URL = os.environ.get("API_TEST_DATABASE_URL")
+EVENTS_DIR = Path(__file__).resolve().parents[3] / "docs" / "events"
 CV_BUCKET = "recruitment-cv-test"
 CANDIDATE = uuid.UUID("11111111-1111-4111-8111-111111111111")
 OTHER_CANDIDATE = uuid.UUID("22222222-2222-4222-8222-222222222222")
@@ -58,10 +63,28 @@ class FakeClients:
 
 
 class Env:
-    def __init__(self, client, clients, s3):
+    def __init__(self, client, clients, s3, sqs, queue_url):
         self.client = client
         self.clients = clients
         self.s3 = s3
+        self.sqs = sqs
+        self.queue_url = queue_url
+
+    def sent_events(self):
+        """Lấy (và xóa khỏi hàng đợi) các sự kiện đã gửi; hàng đợi Standard không bảo đảm thứ tự."""
+        messages = []
+        while True:
+            batch = self.sqs.receive_message(
+                QueueUrl=self.queue_url, MaxNumberOfMessages=10, WaitTimeSeconds=0
+            ).get("Messages", [])
+            if not batch:
+                break
+            for message in batch:
+                messages.append(json.loads(message["Body"]))
+                self.sqs.delete_message(
+                    QueueUrl=self.queue_url, ReceiptHandle=message["ReceiptHandle"]
+                )
+        return messages
 
     def headers(self, sub, groups):
         return {"x-user-sub": str(sub), "x-user-groups": groups}
@@ -127,11 +150,15 @@ def env(monkeypatch):
         app.dependency_overrides[get_session] = session_override
         app.dependency_overrides[get_service_clients] = lambda: clients
         app.dependency_overrides[get_s3_client] = lambda: s3
+        sqs = make_sqs_client()
+        queue_url = sqs.create_queue(QueueName="application-events-test")["QueueUrl"]
+        monkeypatch.setattr(settings, "sqs_queue_url", queue_url)
+        app.dependency_overrides[get_event_publisher] = lambda: EventPublisher(sqs)
         try:
             # Dùng context manager để mọi request chạy trên cùng một event loop với engine.
             with TestClient(app) as client:
                 client.portal.call(create_tables)
-                yield Env(client, clients, s3)
+                yield Env(client, clients, s3, sqs, queue_url)
                 client.portal.call(drop_tables)
         finally:
             app.dependency_overrides.clear()
@@ -482,3 +509,137 @@ def test_cv_download_url_for_owner_and_employer(env):
         assert "X-Amz-Expires=300" in body["url"]
 
     assert env.client.get(url, headers=env.headers(OTHER_CANDIDATE, "candidate")).status_code == 404
+
+
+# ---------- Sự kiện SQS (docs/events/) ----------
+
+
+def _validate_event(message):
+    schema_file = {
+        "ApplicationSubmitted": "application-submitted.schema.json",
+        "ApplicationStatusChanged": "application-status-changed.schema.json",
+    }[message["event_type"]]
+    schema = json.loads((EVENTS_DIR / schema_file).read_text(encoding="utf-8"))
+    Draft202012Validator(schema, format_checker=FormatChecker()).validate(message)
+
+
+def test_apply_sends_application_submitted_to_employer(env):
+    env.clients.users[EMPLOYER] = UserInfo(EMPLOYER, "tuyen.dung@example.com", "Công ty ABC")
+    job = env.clients.add_job()
+
+    body = env.apply(job).json()
+
+    [message] = env.sent_events()
+    _validate_event(message)
+    assert message["event_type"] == "ApplicationSubmitted"
+    assert message["occurred_at"].endswith("Z")
+    assert message["occurred_at"][:19] == body["applied_at"][:19]
+    assert message["data"] == {
+        "application_id": body["id"],
+        "job_id": str(job.id),
+        "job_title": "Backend Developer",
+        "candidate_id": str(CANDIDATE),
+        "candidate_name": "Nguyễn Văn An",
+        "employer_id": str(EMPLOYER),
+        "old_status": None,
+        "new_status": "Pending",
+        "recipient_id": str(EMPLOYER),
+        "recipient_email": "tuyen.dung@example.com",
+    }
+
+
+def test_apply_event_without_employer_record_has_null_email(env):
+    env.apply(env.clients.add_job())
+
+    [message] = env.sent_events()
+    _validate_event(message)
+    assert message["data"]["recipient_email"] is None
+
+
+def test_apply_still_succeeds_when_employer_lookup_fails(env):
+    clients = env.clients
+    original_get_user = clients.get_user
+
+    async def get_user(user_id):
+        if user_id == EMPLOYER:
+            raise DependencyUnavailable("User Service")
+        return await original_get_user(user_id)
+
+    clients.get_user = get_user
+
+    response = env.apply(clients.add_job())
+
+    assert response.status_code == 201
+    [message] = env.sent_events()
+    assert message["data"]["recipient_email"] is None
+
+
+def test_status_change_sends_event_to_candidate(env):
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+    env.sent_events()
+
+    response = env.set_status(application_id, "Approved", note="Mời bạn phỏng vấn.")
+
+    [message] = env.sent_events()
+    _validate_event(message)
+    assert message["event_type"] == "ApplicationStatusChanged"
+    assert message["occurred_at"][:19] == response.json()["history"][-1]["changed_at"][:19]
+    data = message["data"]
+    assert (data["old_status"], data["new_status"]) == ("Pending", "Approved")
+    assert data["note"] == "Mời bạn phỏng vấn."
+    assert data["recipient_id"] == str(CANDIDATE)
+    assert data["recipient_email"] == env.clients.users[CANDIDATE].email
+    assert data["employer_id"] == str(EMPLOYER)
+
+
+def test_every_event_has_unique_event_id(env):
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+    env.set_status(application_id, "Reviewed")
+    env.set_status(application_id, "Rejected")
+
+    messages = env.sent_events()
+
+    assert len(messages) == 3
+    assert len({m["event_id"] for m in messages}) == 3
+    for message in messages:
+        _validate_event(message)
+
+
+def test_failed_rejected_status_change_sends_nothing(env):
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+    env.set_status(application_id, "Approved")
+    env.sent_events()
+
+    assert env.set_status(application_id, "Rejected").status_code == 409
+    assert env.sent_events() == []
+
+
+def test_sqs_failure_keeps_data_and_returns_success(env, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "sqs_queue_url", env.queue_url + "-khong-ton-tai")
+    job = env.clients.add_job()
+
+    created = env.apply(job)
+    changed = env.set_status(created.json()["id"], "Reviewed")
+
+    assert created.status_code == 201
+    assert changed.status_code == 200
+    assert changed.json()["status"] == "Reviewed"
+    assert "lên SQS lỗi" in caplog.text
+
+
+def test_without_queue_url_nothing_is_sent_and_employer_not_looked_up(env, monkeypatch):
+    monkeypatch.setattr(settings, "sqs_queue_url", "")
+    looked_up = []
+    original_get_user = env.clients.get_user
+
+    async def get_user(user_id):
+        looked_up.append(user_id)
+        return await original_get_user(user_id)
+
+    env.clients.get_user = get_user
+
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+    assert env.set_status(application_id, "Reviewed").status_code == 200
+
+    assert looked_up == [CANDIDATE]
+    assert env.sent_events() == []

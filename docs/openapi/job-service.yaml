@@ -35,6 +35,8 @@ tags:
     description: Tin tuyển dụng
   - name: catalog
     description: Danh mục dùng chung (công khai)
+  - name: internal
+    description: API chỉ cho service khác gọi qua Service Connect (X-Internal-Token)
   - name: system
 
 paths:
@@ -63,7 +65,11 @@ paths:
       description: |
         Chỉ trả tin có `status = Open` và chưa quá hạn (`deadline` để trống hoặc `>=` ngày hôm nay theo giờ Việt Nam).
         Tin quá hạn vẫn giữ `status = Open` trong database cho tới khi nhà tuyển dụng đóng, nhưng không hiện ở đây.
-        Sắp xếp mới nhất trước (`created_at` giảm dần, trùng thì `id` giảm dần để phân trang ổn định). Các bộ lọc kết hợp với nhau bằng AND.
+        Mặc định sắp xếp mới nhất trước (`created_at` giảm dần, trùng thì `id` giảm dần để phân trang ổn định); có `q` thì
+        mặc định xếp theo độ liên quan. Các bộ lọc kết hợp với nhau bằng AND.
+
+        **Full-text Search (`q`):** PostgreSQL dùng cột `jobs.search_vector` (tsvector, GIN, cấu hình `simple`), khớp theo
+        tiền tố từng từ, mọi từ đều phải khớp (AND), tối đa 10 từ; tiêu đề trọng số cao hơn mô tả/yêu cầu. Ký tự đặc biệt bị bỏ qua.
         Tham số lọc để trống (`?province_code=`) coi như không lọc; `employment_type`, `salary_min`, `employer_id`
         sai định dạng trả 400. `province_code`, `work_model`, `skills` không có trong danh mục thì kết quả rỗng (không lỗi).
         Slug trong `skills` không phân biệt hoa/thường.
@@ -97,6 +103,17 @@ paths:
           in: query
           description: Các tin đang tuyển của một nhà tuyển dụng (trang công ty)
           schema: { type: string, format: uuid }
+        - name: q
+          in: query
+          description: Từ khóa tìm trong tiêu đề, mô tả và yêu cầu. Để trống coi như không tìm.
+          schema: { type: string, maxLength: 200, example: python django }
+        - name: ordering
+          in: query
+          description: |
+            `newest` (mặc định khi không có `q`), `relevance` (mặc định khi có `q`; không có `q` thì quay về `newest`),
+            `salary_desc` (lương tối đa — nếu không có thì lấy tối thiểu — rồi tối thiểu, giảm dần; tin không ghi lương xuống cuối).
+            `salary_desc` so sánh theo số, **không quy đổi tiền tệ**, nên chỉ chính xác khi các tin cùng tiền tệ. Giá trị khác trả 400.
+          schema: { type: string, enum: [newest, relevance, salary_desc] }
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -244,6 +261,42 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
+  /api/jobs/internal/open-with-skills:
+    get:
+      tags: [internal]
+      summary: Tin đang mở kèm danh sách skill_id (chỉ gọi nội bộ)
+      operationId: listOpenJobsWithSkillsInternal
+      description: |
+        Recommendation Service gọi qua ECS Service Connect để tính độ khớp kỹ năng giữa ứng viên
+        (`GET /api/users/internal/{id}/skills` của User Service) và các tin đang tuyển.
+        Chỉ trả tin `status = Open` và chưa quá hạn (cùng điều kiện với `GET /api/jobs`), mới nhất trước
+        (`created_at` giảm dần, trùng thì `id` giảm dần), tối đa `limit` tin; không phân trang.
+        Mỗi phần tử là `JobSummary` (không có mô tả, yêu cầu) kèm `skill_ids`, đủ để Recommendation chấm điểm và
+        hiển thị thẻ việc chỉ với một lời gọi. Tin chưa gắn kỹ năng nào có `skill_ids` là mảng rỗng.
+        Không có tin nào đang mở thì trả mảng rỗng (200).
+        Không dùng JWT vì lời gọi nội bộ không đi qua API Gateway. Bảo vệ giống `/api/users/internal/*`:
+        1. Bắt buộc header `X-Internal-Token` khớp biến môi trường `INTERNAL_API_TOKEN` (so sánh hằng thời gian);
+           thiếu hoặc sai trả 403. Service chưa cấu hình `INTERNAL_API_TOKEN` thì mọi request đều 403.
+        2. ALB phải trả 404 cho `/api/jobs/internal*` để request từ Internet qua API Gateway không tới được service
+           (cấu hình ở `infra/terraform/modules/compute/alb.tf`, thuộc phần việc của C).
+      security:
+        - internalToken: []
+      parameters:
+        - name: limit
+          in: query
+          description: Số tin tối đa trả về. Ngoài khoảng 1–500 hoặc không phải số nguyên trả 400.
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/InternalOpenJob" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "403": { $ref: "#/components/responses/InternalForbidden" }
+
   /api/jobs/skills:
     get:
       tags: [catalog]
@@ -325,6 +378,11 @@ components:
         ID token Cognito (API Gateway JWT Authorizer kiểm tra chữ ký, `iss` và `aud` = app client id).
         Service chỉ đọc `sub` và `groups` qua header `x-user-sub`, `x-user-groups` do API Gateway ghi
         từ claims đã xác thực.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Bí mật dùng chung giữa các service (biến môi trường `INTERNAL_API_TOKEN`, trên AWS lấy từ Secrets Manager).
 
   parameters:
     JobId:
@@ -365,6 +423,11 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ValidationError" }
+    InternalForbidden:
+      description: Thiếu hoặc sai header `X-Internal-Token`
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     DependencyUnavailable:
       description: User Service tạm thời không trả lời
       content:
@@ -410,6 +473,19 @@ components:
         id: { type: integer, example: 1 }
         name: { type: string, example: Python }
         slug: { type: string, example: python }
+
+    InternalOpenJob:
+      description: '`JobSummary` kèm `skill_ids` để Recommendation chấm điểm độ khớp kỹ năng.'
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          required: [skill_ids]
+          properties:
+            skill_ids:
+              type: array
+              description: Mã kỹ năng yêu cầu của tin, sắp xếp tăng dần (cùng không gian `id` với `GET /api/jobs/skills`)
+              items: { type: integer }
+              example: [1, 4, 9]
 
     Province:
       type: object

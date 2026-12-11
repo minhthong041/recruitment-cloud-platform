@@ -67,11 +67,20 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/NotificationPage" }
         "400":
-          description: "`cursor` không hợp lệ (bị sửa hoặc thuộc người dùng khác)"
+          description: |
+            `cursor` không hợp lệ (bị sửa hoặc thuộc người dùng khác) → `{ "detail": "..." }`;
+            `limit` / `unread_only` sai → `{ "<tên tham số>": ["..."] }` (giống các service khác).
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Error"
+                  - type: object
+                    additionalProperties:
+                      type: array
+                      items: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/notifications/unread-count:
     get:
@@ -90,6 +99,7 @@ paths:
                 properties:
                   count: { type: integer, minimum: 0, example: 3 }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/notifications/{id}/read:
     patch:
@@ -111,13 +121,16 @@ paths:
               schema: { $ref: "#/components/schemas/Notification" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/notifications/read-all:
     post:
       tags: [notifications]
       summary: Đánh dấu tất cả đã đọc
       operationId: markAllRead
-      description: Truy vấn `unread-index` rồi `UpdateItem` từng item.
+      description: |
+        Truy vấn `unread-index` (mới nhất trước) rồi `UpdateItem` từng item. Mỗi lần gọi đánh dấu tối đa 200
+        thông báo để không vượt timeout của Lambda; còn sót thì `unread-count` vẫn > 0 và gọi lại.
       responses:
         "200":
           description: OK
@@ -129,6 +142,7 @@ paths:
                 properties:
                   updated: { type: integer, minimum: 0, description: Số thông báo vừa được đánh dấu, example: 3 }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
 components:
   securitySchemes:
@@ -151,6 +165,11 @@ components:
   responses:
     NotFound:
       description: Không tìm thấy
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: DynamoDB lỗi hoặc không trả lời
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -199,6 +218,9 @@ components:
             candidate_name: { type: string }
             old_status: { type: [string, "null"] }
             new_status: { type: string }
+            note:
+              type: string
+              description: Lời nhắn của nhà tuyển dụng (chỉ có ở APPLICATION_STATUS_CHANGED khi có lời nhắn)
         is_read: { type: boolean }
         read_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }

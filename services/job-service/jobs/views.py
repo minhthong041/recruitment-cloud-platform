@@ -1,7 +1,8 @@
 from urllib.parse import urlsplit
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from rest_framework import exceptions, status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -10,12 +11,14 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import user_client
-from .auth import IsEmployer
+from . import search, user_client
+from .auth import HasInternalToken, IsEmployer
 from .models import Currency, Job, JobSkill, JobStatus, Province, Skill, WorkModel
 from .serializers import (
     MAX_ID,
     CurrencySerializer,
+    InternalJobFilterSerializer,
+    InternalOpenJobSerializer,
     JobFilterSerializer,
     JobSerializer,
     JobSummarySerializer,
@@ -63,6 +66,13 @@ class JobPagination(PageNumberPagination):
 def job_queryset():
     return Job.objects.select_related("province", "currency", "work_model").prefetch_related(
         "skills"
+    )
+
+
+def open_jobs(queryset):
+    """Tin nhận hồ sơ được: `Open` và chưa quá hạn (tin quá hạn vẫn `Open` trong database)."""
+    return queryset.filter(
+        Q(deadline__isnull=True) | Q(deadline__gte=today()), status=JobStatus.OPEN
     )
 
 
@@ -129,9 +139,7 @@ class JobListCreateView(APIView):
     def get(self, request):
         params = validated_query(JobFilterSerializer, request)
         # Tin quá hạn vẫn là Open trong database nhưng không hiện ở danh sách công khai.
-        jobs = job_queryset().filter(
-            Q(deadline__isnull=True) | Q(deadline__gte=today()), status=JobStatus.OPEN
-        )
+        jobs = open_jobs(job_queryset())
         if params.get("province_code"):
             jobs = jobs.filter(province_id=params["province_code"])
         if params.get("skills"):
@@ -154,7 +162,25 @@ class JobListCreateView(APIView):
                 salary_max__isnull=True, salary_min__isnull=False
             )
             jobs = jobs.filter(no_salary | (Q(currency__code=currency) & reaches))
-        return paginated(request, jobs.order_by("-created_at", "-id"), JobSummarySerializer)
+        text = params.get("q", "").strip()
+        if text:
+            jobs = search.apply_search(jobs, text)
+        ordering = params.get("ordering") or ("relevance" if text else "newest")
+        if ordering == "relevance" and not search.has_rank(jobs):
+            ordering = "newest"  # Không có từ khóa (hoặc không xếp hạng được) thì mới nhất trước.
+        order_by = {
+            "newest": ("-created_at", "-id"),
+            "relevance": ("-rank", "-created_at", "-id"),
+            # Lương tối đa (không có thì lấy tối thiểu) rồi tối thiểu, giảm dần; không ghi lương
+            # xuống cuối. So theo số, không quy đổi tiền tệ.
+            "salary_desc": (
+                Coalesce("salary_max", "salary_min").desc(nulls_last=True),
+                F("salary_min").desc(nulls_last=True),
+                "-created_at",
+                "-id",
+            ),
+        }[ordering]
+        return paginated(request, jobs.order_by(*order_by), JobSummarySerializer)
 
     def post(self, request):
         serializer = JobWriteSerializer(data=request.data)
@@ -292,3 +318,17 @@ class CurrencyListView(CatalogView):
 class WorkModelListView(CatalogView):
     model = WorkModel
     serializer_class = WorkModelSerializer
+
+
+# ---------- API nội bộ: chỉ gọi qua ECS Service Connect; từ Internet thì ALB trả 404 ----------
+
+
+class InternalOpenJobsView(APIView):
+    authentication_classes = []
+    permission_classes = [HasInternalToken]
+
+    def get(self, request):
+        params = validated_query(InternalJobFilterSerializer, request)
+        jobs = open_jobs(job_queryset())
+        jobs = jobs.order_by("-created_at", "-id")[: params["limit"]]
+        return Response(InternalOpenJobSerializer(jobs, many=True).data)
