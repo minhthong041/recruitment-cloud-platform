@@ -7,6 +7,8 @@ Toàn bộ hạ tầng được quản lý bằng Terraform để có thể dự
 | `bootstrap/` | Bucket S3 chứa Terraform state. Chạy **một lần** cho mỗi tài khoản AWS | Local (không commit) |
 | `terraform/` | Toàn bộ hạ tầng của dự án | S3 (bucket do `bootstrap/` tạo), khóa bằng `use_lockfile` |
 
+Dựng từ đầu trên một tài khoản mới: làm theo [Deploy lên AWS](../README.md#deploy-lên-aws) trong README gốc. File này giải thích chi tiết từng phần.
+
 ## Yêu cầu
 
 - Terraform >= 1.10, AWS CLI v2:
@@ -213,7 +215,7 @@ $api = (terraform output -json api | ConvertFrom-Json).api_endpoint
 foreach ($p in "users","jobs","applications","recommendations") { curl.exe -s -o NUL -w "$p : %{http_code}`n" "$api/api/$p/health" }
 ```
 
-**Đẩy image lên ECR thủ công** (chỉ cần trước lần apply đầu tiên, khi service chưa có image nào; sau đó dùng workflow deploy):
+**Đẩy image lên ECR thủ công** (chỉ khi không dùng được workflow deploy; ECR repository phải có trước):
 
 ```powershell
 $registry = (aws sts get-caller-identity --query Account --output text) + ".dkr.ecr.ap-southeast-1.amazonaws.com"
@@ -488,10 +490,6 @@ Lưu ý:
   `aws ecs update-service --cluster recruitment-cluster --service <tên>-service --task-definition recruitment-<tên>-service:<revision>`.
   Re-run cũng chạy lại migrate của commit cũ; migrate Django/Alembic không tự hạ phiên bản schema, nên migration cần tương thích với code cũ.
 - ECR chỉ giữ 10 image gần nhất mỗi repository (lifecycle policy), nên chỉ rollback được về khoảng 10 lần deploy gần nhất.
-
-## Việc cần làm (Đợt 1 — thành viên C)
-
-Xem danh sách module dự kiến ở đầu file `terraform/main.tf`.
 
 ## Lưu ý chi phí
 

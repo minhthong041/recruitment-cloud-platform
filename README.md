@@ -5,8 +5,11 @@ Nền tảng kết nối người tìm việc và nhà tuyển dụng, xây dự
 - Tổng quan kiến trúc: [docs/project_overview.md](docs/project_overview.md)
 - Kế hoạch 8 tuần: [docs/KeHoach_DoAn_CloudComputing.docx](docs/KeHoach_DoAn_CloudComputing.docx)
 - Quy trình làm việc nhóm: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Bắt đầu nhanh: [chạy local](#chạy-local) · [deploy lên AWS](#deploy-lên-aws)
 
 ## Kiến trúc tóm tắt
+
+[![Kiến trúc AWS](docs/architecture/architecture-final.drawio.png)](docs/architecture/README.md)
 
 | Service                | Công nghệ             | Lưu trữ                         | Chạy trên            | Tiền tố API            |
 | ---------------------- | --------------------- | ------------------------------- | -------------------- | ---------------------- |
@@ -40,13 +43,21 @@ Luồng request: **CloudFront (React)** → **API Gateway** (Cognito JWT Authori
 
 ## Chạy local
 
-Yêu cầu: Docker Desktop, Node.js 22, Python 3.12.
+Yêu cầu: Git, Docker Desktop (đang mở), Node.js 22. Python 3.12 chỉ cần khi chạy test hoặc service [ngoài Docker](#môi-trường-ảo-python-venv).
+Không cần tài khoản AWS hay file `.env`.
 
 ```bash
-# 1. Backend + PostgreSQL + DynamoDB Local
+git clone https://github.com/minhthong041/recruitment-cloud-platform.git
+cd recruitment-cloud-platform
+
+# 1. Backend + PostgreSQL + DynamoDB Local (tự tạo bảng). Để terminal này chạy.
 docker compose up --build
 
-# 2. Frontend (terminal khác)
+# 2. Nạp dữ liệu mẫu (terminal khác, chỉ cần một lần). Bỏ qua thì web chưa có tin nào.
+docker compose exec job-service python manage.py seed_demo_jobs
+docker compose exec user-service python manage.py seed_demo_users
+
+# 3. Frontend
 cd frontend
 npm install
 npm run dev
@@ -54,6 +65,10 @@ npm run dev
 
 Mở http://localhost:5173. Khi chạy dev, trang **Đăng nhập** có nút "Vào thử" theo vai trò (ứng viên / nhà tuyển dụng)
 để xem các trang mà chưa cần Cognito. Trang http://localhost:5173/status hiển thị trạng thái của 4 service.
+
+Bản local không có SQS, Lambda, S3 và SES, nên **không upload được CV và ảnh, không có thông báo và email**. Muốn thử trọn luồng nộp hồ sơ thì dùng bản trên AWS.
+
+Dừng bằng `Ctrl+C`; `docker compose down` gỡ container và giữ dữ liệu PostgreSQL, thêm `-v` để xóa cả dữ liệu.
 
 ### Frontend
 
@@ -63,7 +78,7 @@ Mở http://localhost:5173. Khi chạy dev, trang **Đăng nhập** có nút "V�
   khi tải dữ liệu dùng `LoadingState` / `ErrorState` / `EmptyState`; trạng thái tin và hồ sơ dùng `StatusBadge`.
   Không viết mã màu trực tiếp, lấy màu từ theme.
 - Gọi API qua `src/api/client.js` (`apiGet`, `apiPost`, ...). Lỗi luôn là `ApiError` (`status`, `message`, `fieldErrors`);
-  lỗi validate gắn vào form bằng `form.setErrors(error.fieldErrors)` (khóa phẳng như `address.province`). JWT được gắn tự động khi có đăng nhập Cognito (Đợt 2).
+  lỗi validate gắn vào form bằng `form.setErrors(error.fieldErrors)` (khóa phẳng như `address.province`). JWT được gắn tự động khi đăng nhập bằng Cognito.
 - `useAuth()` trả `user`, `role`, `isAuthenticated`, `logout`. `VITE_AUTH_MODE`: `mock` (vào thử theo vai trò) hoặc `cognito`;
   để trống thì dev là `mock`, bản build là `cognito`.
 - Chế độ `mock` không có API Gateway nên client tự gửi header `x-user-sub`, `x-user-email`, `x-user-groups`
@@ -181,6 +196,98 @@ python manage.py seed_demo_users --skip-skills   # không gọi Job Service, ứ
 - Trên Windows nếu console báo lỗi `UnicodeEncodeError`, đặt `PYTHONUTF8=1` trước khi chạy.
 - Trên AWS: chạy cùng lệnh bằng ECS run-task (command override) với image của service đó và biến môi trường có sẵn của task; migrate đã chạy trong pipeline deploy. Hai nhà tuyển dụng mẫu không có trong Cognito nên chỉ hiện ở trang công ty và danh sách tin.
 - Sửa dữ liệu mẫu ở `services/job-service/jobs/demo_data.py` và `services/user-service/users/demo_data.py`; danh sách nhà tuyển dụng (id, tên công ty) hai file phải giống nhau, test của mỗi service sẽ báo nếu lệch.
+
+## Deploy lên AWS
+
+Phần này dành cho lần dựng đầu tiên trên một tài khoản AWS, hoặc dựng lại sau `terraform destroy`. Hạ tầng đang chạy thì chỉ cần
+merge vào `main`, xem [CI/CD](#cicd). Giải thích từng thành phần và cách gỡ lỗi: [infra/README.md](infra/README.md).
+
+**Chi phí:** RDS và ALB tính tiền theo giờ kể cả khi không ai dùng, khoảng 1,4 USD mỗi ngày
+([báo cáo chi phí](docs/cost-report.md)). Làm xong nhớ [tắt hoặc gỡ](#tắt-hoặc-gỡ-hạ-tầng).
+
+Cần có: Terraform từ 1.10, AWS CLI v2, GitHub CLI (`gh`, đã đăng nhập, có quyền admin repo) và tài khoản AWS đã cấu hình SSO
+([cách cài](infra/README.md#yêu-cầu)). Các lệnh dưới đây chạy bằng PowerShell, bắt đầu từ thư mục gốc của repo.
+
+**1. Tạo bucket chứa Terraform state** (một lần cho mỗi tài khoản AWS)
+
+```powershell
+$env:AWS_PROFILE = "recruitment"
+aws sts get-caller-identity          # đúng tài khoản thì mới đi tiếp
+cd infra/bootstrap
+terraform init
+terraform apply
+terraform output -raw backend_hcl | Out-File -Encoding ascii ../terraform/backend.hcl
+```
+
+**2. Dựng hạ tầng, chưa bật service.** Lúc này ECR chưa có image nên để 0 task.
+
+```powershell
+cd ../terraform
+Copy-Item terraform.tfvars.example terraform.tfvars
+```
+
+Mở `terraform.tfvars`, điền email thật và đặt `services_enabled = false`. Dùng repo khác thì thêm `github_repository` và
+`github_oidc_sub_prefix` ([cách lấy](infra/README.md#deploy-tự-động-github-actions)). Sau đó:
+
+```powershell
+terraform init "-backend-config=backend.hcl"
+terraform plan
+terraform apply                      # tạo cả RDS và CloudFront nên mất nhiều phút
+```
+
+**3. Bấm link trong email AWS gửi tới:** *Confirm subscription* để nhận cảnh báo, và link xác minh địa chỉ của SES (hết hạn sau 24 giờ).
+
+**4. Khai báo Variables cho GitHub Actions.** Tạo Environment `aws` ở Settings → Environments, chỉ cho nhánh `main` deploy, rồi chạy:
+
+```powershell
+$o = terraform output -json | ConvertFrom-Json
+$vars = @{
+  AWS_REGION                   = $o.auth.value.region
+  AWS_DEPLOY_ROLE_ARN          = $o.cicd.value.deploy_role_arn
+  ECS_CLUSTER                  = $o.compute.value.ecs_cluster_name
+  FRONTEND_BUCKET              = $o.storage.value.bucket_names.frontend
+  CLOUDFRONT_DISTRIBUTION_ID   = $o.cdn.value.distribution_id
+  VITE_COGNITO_USER_POOL_ID    = $o.auth.value.user_pool_id
+  VITE_COGNITO_CLIENT_ID       = $o.auth.value.app_client_id
+  LAMBDA_NOTIFICATION_CONSUMER = $o.messaging.value.function_names.consumer
+  LAMBDA_NOTIFICATION_API      = $o.messaging.value.function_names.api
+}
+foreach ($name in $vars.Keys) { gh variable set $name --env aws --body $vars[$name] }
+```
+
+Dựng lại hạ tầng thì phải chạy lại bước này, vì ID của Cognito và CloudFront đã đổi.
+
+**5. Deploy code.** Workflow build image, đẩy lên ECR và tạo bảng trong database:
+
+```powershell
+gh workflow run deploy-ecs.yml -f service=all
+gh workflow run deploy-frontend.yml
+gh run list --limit 5                # chờ cả hai workflow báo success
+```
+
+Không cần chạy `deploy-lambda.yml`: Terraform đã đưa code Lambda lên ở bước 2.
+
+**6. Bật service và kiểm tra.** Đổi `services_enabled = true` trong `terraform.tfvars`, rồi:
+
+```powershell
+terraform apply
+$web = (terraform output -json cdn | ConvertFrom-Json).frontend_url
+foreach ($p in "users","jobs","applications","recommendations","notifications") { curl.exe -s -o NUL -w "$p : %{http_code}`n" "$web/api/$p/health" }
+$web                                 # mở địa chỉ này trên trình duyệt
+```
+
+Task cần vài phút để khởi động. Cả năm dòng phải ra `200`; nếu ra `503`, xem [cách kiểm tra](infra/README.md#chạy-service-ecs-alb-api-gateway).
+
+**7. Nạp dữ liệu mẫu** (tùy chọn): xem mục [Dữ liệu mẫu](#dữ-liệu-mẫu-cho-demo-và-load-test).
+
+### Tắt hoặc gỡ hạ tầng
+
+| Nhu cầu | Lệnh | Còn tốn tiền |
+|---|---|---|
+| Nghỉ vài ngày | Đặt `services_enabled = false` rồi `terraform apply`, và `aws rds stop-db-instance --db-instance-identifier recruitment-postgres` | ALB, ổ đĩa RDS, Secrets Manager. AWS tự bật lại RDS sau 7 ngày |
+| Dùng xong | `terraform destroy` trong `infra/terraform` | Gần như không (còn bucket state) |
+
+`terraform destroy` **xóa hết dữ liệu và không khôi phục được**: database (không tạo snapshot cuối), CV, ảnh và tài khoản Cognito.
 
 ## CI/CD
 

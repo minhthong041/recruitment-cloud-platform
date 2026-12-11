@@ -3,8 +3,23 @@
 Sơ đồ kiến trúc AWS (draw.io + ảnh `.png` xuất ra để đưa vào báo cáo).
 
 - `v1`: tuần 1, sơ đồ thiết kế ban đầu.
-- `v2`: Đợt 3, cập nhật theo hạ tầng thực tế. **Đây là bản đang dùng.**
-- Bản cuối: dùng cho báo cáo và slide bảo vệ.
+- `v2`: Đợt 3, cập nhật theo hạ tầng thực tế.
+- **Bản cuối** (`architecture-final`): Đợt 4, khớp với Terraform hiện tại. **Dùng bản này** cho báo cáo và slide bảo vệ.
+
+## Bản cuối
+
+![Kiến trúc AWS bản cuối](architecture-final.drawio.png)
+
+Bản gốc: [architecture-final.drawio](architecture-final.drawio). Ảnh: [architecture-final.drawio.png](architecture-final.drawio.png).
+
+Khác với v2:
+
+- **Auto Scaling**: Job và Application Service tự chạy từ 1 đến 3 task để giữ CPU trung bình quanh 60%. User và Recommendation
+  Service giữ 1 task. Số liệu đo thật: [load-test.md](../load-test.md).
+- **Giám sát vẽ thành luồng riêng**: CloudWatch (log, Dashboard, 7 Alarm) gửi cảnh báo qua SNS tới email của nhóm, và cấp số liệu
+  CPU cho Auto Scaling.
+
+Tên trong sơ đồ bỏ tiền tố `recruitment-` cho gọn, ví dụ `notification-consumer` là Lambda `recruitment-notification-consumer`.
 
 ## v2
 
@@ -24,8 +39,6 @@ Khác với v1:
 - **CI/CD**: GitHub Actions vào AWS qua OIDC, không lưu access key.
 - **Giám sát**: CloudWatch giữ log 7 ngày, có một Dashboard và 7 Alarm (5xx, độ trễ p95, CPU của 4 service, DLQ) gửi email qua SNS.
   Cách xem: [infra/README.md](../../infra/README.md), mục Giám sát.
-
-Tên trong sơ đồ bỏ tiền tố `recruitment-` cho gọn, ví dụ `notification-consumer` là Lambda `recruitment-notification-consumer`.
 
 ## v1
 
@@ -50,5 +63,5 @@ Sơ đồ bám theo [project_overview.md](../project_overview.md) và module `in
 Sửa sơ đồ: mở file `.drawio`, chỉnh xong thì xuất lại PNG (File → Export as → PNG, bật *Include a copy of my diagram*), hoặc dùng CLI:
 
 ```bash
-draw.io -x -f png -e -b 10 -o docs/architecture/architecture-v2.drawio.png docs/architecture/architecture-v2.drawio
+draw.io -x -f png -e -b 10 -o docs/architecture/architecture-final.drawio.png docs/architecture/architecture-final.drawio
 ```
