@@ -1,8 +1,8 @@
 import { MantineProvider } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { theme } from "../theme.js";
 import { RichText } from "./RichText.jsx";
 import { RichTextarea } from "./RichTextarea.jsx";
@@ -29,7 +29,8 @@ describe("RichText", () => {
       <RichText>{'<img src=x onerror="alert(1)">\n\n[bấm](javascript:alert(1)) ![ảnh](https://evil.test/a.png)'}</RichText>,
     );
     expect(container.querySelector("img, script")).toBeNull();
-    expect(screen.getByText("bấm").getAttribute("href") ?? "").not.toContain("javascript");
+    expect(container).toHaveTextContent("bấm");
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });
 
@@ -67,5 +68,47 @@ describe("RichTextarea", () => {
     expect(screen.getByRole("button", { name: "Đậm" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Sửa tiếp" }));
     expect(input).toBeVisible();
+  });
+
+  it("does not overwrite text typed after a button that changed nothing", async () => {
+    const user = userEvent.setup();
+    show(<Form />);
+    const input = screen.getByLabelText("Mô tả");
+
+    await user.type(input, "a{Enter}{Enter}{Enter}b");
+    input.setSelectionRange(2, 4);
+    await user.click(screen.getByRole("button", { name: "Đề mục" }));
+    expect(input).toHaveValue("a\n\n\nb");
+    input.setSelectionRange(5, 5);
+    await user.keyboard("cd");
+    expect(input).toHaveValue("a\n\n\nbcd");
+  });
+
+  describe("when the browser supports execCommand", () => {
+    afterEach(() => {
+      delete document.execCommand;
+    });
+
+    // jsdom không có execCommand nên các test khác chỉ đi nhánh dự phòng; trình duyệt thật đi nhánh này.
+    it("edits through insertText, keeping the selection", async () => {
+      document.execCommand = vi.fn((command, _ui, text) => {
+        const input = document.activeElement;
+        const next = input.value.slice(0, input.selectionStart) + text + input.value.slice(input.selectionEnd);
+        fireEvent.change(input, { target: { value: next } });
+        return true;
+      });
+      const user = userEvent.setup();
+      show(<Form />);
+      const input = screen.getByLabelText("Mô tả");
+
+      await user.type(input, "Lương tốt");
+      input.setSelectionRange(0, 5);
+      await user.click(screen.getByRole("button", { name: "Đậm" }));
+
+      expect(document.execCommand).toHaveBeenCalledWith("insertText", false, "**Lương**");
+      expect(input).toHaveValue("**Lương** tốt");
+      expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe("Lương");
+      expect(screen.getByRole("status").textContent).toBe("**Lương** tốt");
+    });
   });
 });

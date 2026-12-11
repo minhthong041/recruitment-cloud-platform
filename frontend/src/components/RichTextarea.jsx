@@ -38,6 +38,12 @@ export function RichTextarea({ value, onChange, ...props }) {
     const change = edit(value, input.selectionStart, input.selectionEnd);
     if (!change) return false;
     input.focus();
+    // Nội dung không đổi (ví dụ bấm "Đề mục" trên các dòng trống) thì React không chạy lại effect ở trên: vùng chọn đã lưu
+    // sẽ được đặt ở lần gõ sau và ký tự gõ tiếp ghi đè lên nó. Đặt vùng chọn ngay, không lưu lại.
+    if (change.text === value.slice(change.from, change.to)) {
+      input.setSelectionRange(change.start, change.end);
+      return true;
+    }
     input.setSelectionRange(change.from, change.to);
     selection.current = [change.start, change.end];
     // insertText giữ được Ctrl+Z của trình duyệt; nơi không hỗ trợ thì đổi giá trị trực tiếp.

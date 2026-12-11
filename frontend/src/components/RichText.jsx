@@ -16,11 +16,15 @@ const COMPONENTS = {
   h4: heading(6),
   h5: heading(6),
   h6: heading(6),
-  a: ({ href, children }) => (
-    <Anchor href={href} target="_blank" rel="noopener noreferrer nofollow" inherit>
-      {children}
-    </Anchor>
-  ),
+  // Link không an toàn bị react-markdown đổi thành href rỗng: chỉ hiện chữ, nếu không bấm vào sẽ mở lại chính trang này.
+  a: ({ href, children }) =>
+    href ? (
+      <Anchor href={href} target="_blank" rel="noopener noreferrer nofollow" inherit>
+        {children}
+      </Anchor>
+    ) : (
+      children
+    ),
 };
 const PLUGINS = [remarkBreaks];
 // Không tải ảnh từ địa chỉ bên ngoài do người dùng nhập.
