@@ -187,7 +187,7 @@ export default function AboutPage() {
             <span aria-current="page">Về chúng tôi</span>
           </Group>
           <Title order={1} className={classes.bannerTitle}>
-            Về Recruitment Cloud
+            Về JobStream
           </Title>
           <Text className={classes.bannerLead}>Nền tảng tuyển dụng trên AWS, đồ án của ba sinh viên.</Text>
           <Group gap="sm" mt="xl">
