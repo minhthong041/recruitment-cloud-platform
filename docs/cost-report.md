@@ -53,6 +53,9 @@ dù không có ai dùng. Bốn service chỉ chạy khoảng 30 giờ (119 giờ
 | 7 secret | 2,8 | 2,8 | 2,8 |
 | **Tổng** | **70,9** | **42,2** | **24,0** |
 
+Bảng tính với 1 task mỗi service. Khi tải cao, Auto Scaling có thể đưa job-service và application-service lên 3 task mỗi service.
+Mỗi task thêm tốn khoảng 0,01 USD/giờ (Fargate Spot và public IPv4), tức thêm nhiều nhất khoảng 0,04 USD/giờ cho 4 task.
+
 Ngân sách đang đặt là 20 USD/tháng. **Kể cả khi đã tắt hết service và dừng RDS, ALB vẫn làm chi phí vượt mức này.**
 
 ## Có thể cắt gì
@@ -60,7 +63,7 @@ Ngân sách đang đặt là 20 USD/tháng. **Kể cả khi đã tắt hết ser
 | Việc | Tiết kiệm | Đánh đổi |
 |---|---|---|
 | Dừng RDS khi không làm việc | 0,60 USD/ngày | Bật lại mất vài phút; AWS tự bật lại sau 7 ngày; deploy cần RDS đang chạy |
-| Đưa service về 0 task (`service_desired_count=0`) | 0,95 USD/ngày | Web không gọi được API của 4 service |
+| Đưa service về 0 task (`services_enabled=false`) | 0,95 USD/ngày | Web không gọi được API của 4 service |
 | Gỡ ALB khi nghỉ dài | 0,60 USD/ngày | Phải sửa Terraform để bật/tắt riêng ALB, hiện chưa có |
 | `terraform destroy` khi nghỉ nhiều ngày | Gần như toàn bộ | **Mất dữ liệu**: RDS không giữ snapshot cuối, tài khoản Cognito và file trong S3 cũng bị xóa |
 
@@ -72,9 +75,9 @@ mỗi giờ bật đủ, toàn hệ thống (RDS, ALB, Fargate, IPv4) tốn kho�
 
 ## Lưu ý
 
-- **Cảnh báo ngân sách hiện không báo chi phí thật.** Budget `recruitment-monthly` đang tính cả credit, nên chi phí thực tế
-  hiện là 0 USD dù đã dùng 9,48 USD. Cảnh báo thực tế (50%, 80%) và cảnh báo dự báo (100%) sẽ không gửi khi credit còn trả hết.
-  Muốn cảnh báo theo mức dùng thật thì thêm `cost_types { include_credit = false }` vào `aws_budgets_budget` trong Terraform.
+- **Cảnh báo ngân sách tính theo mức dùng thật, không trừ credit.** Budget `recruitment-monthly` đặt `include_credit = false`, vì
+  nếu trừ credit thì chi phí luôn là 0 USD và cảnh báo thực tế (50%, 80%) lẫn dự báo (100%) không bao giờ gửi. Cấu hình này có
+  hiệu lực từ lần `terraform apply` của việc 47. Mức dùng tháng 12 đã quanh 50% ngân sách, nên email cảnh báo có thể đến ngay sau đó.
 - Tài khoản đang ở gói AWS Free: còn khoảng 178 USD credit, hết hạn ngày **24/3/2027**.
 - Cost Explorer cập nhật chậm khoảng một ngày.
 

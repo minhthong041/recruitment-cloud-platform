@@ -252,7 +252,7 @@ aws logs tail /aws/apigateway/recruitment-api --since 15m   # integrationError c
 | job-service, application-service | 1 – 3 | Có, giữ CPU trung bình quanh 60% |
 | user-service, recommendation-service | 1 | Không |
 
-- Đổi khoảng bằng biến `autoscaling_min_capacity` (1 – 2) và `autoscaling_max_capacity` (tối đa 4). Mỗi task application-service
+- Đổi khoảng bằng biến `autoscaling_min_capacity` (1 – 2) và `autoscaling_max_capacity` (tối đa 3). Mỗi task application-service
   mở tới 15 kết nối database, nên tăng số task thì xem biểu đồ "RDS: số kết nối".
 - Terraform không quản lý `desired_count` nữa: `terraform apply` không ghi đè số task Auto Scaling đang đặt.
 - AWS tự tạo và quản lý các alarm `TargetTracking-*`, không sửa hay xóa tay. Lúc ít tải, alarm CPU thấp ở trạng thái `ALARM` là

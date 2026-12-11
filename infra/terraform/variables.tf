@@ -61,8 +61,8 @@ variable "autoscaling_max_capacity" {
   default     = 3
 
   validation {
-    condition     = var.autoscaling_max_capacity >= var.autoscaling_min_capacity && var.autoscaling_max_capacity <= 4
-    error_message = "autoscaling_max_capacity phải từ autoscaling_min_capacity đến 4 để giữ chi phí và số kết nối RDS."
+    condition     = var.autoscaling_max_capacity >= var.autoscaling_min_capacity && var.autoscaling_max_capacity <= 3
+    error_message = "autoscaling_max_capacity phải từ autoscaling_min_capacity đến 3 để giữ chi phí và số kết nối RDS."
   }
 }
 
