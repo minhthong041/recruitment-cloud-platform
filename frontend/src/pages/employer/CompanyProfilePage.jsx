@@ -10,6 +10,7 @@ import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
 import { RichTextarea } from "../../components/RichTextarea.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
+import { notifyProfileSaved } from "../../hooks/useMyAvatar.js";
 import { blankToNull } from "../../utils/format.js";
 
 const WEBSITE_RE = /^https?:\/\/\S+$/i;
@@ -89,6 +90,7 @@ function CompanyForm({ profile, onSaved }) {
       form.resetDirty(toFormValues(saved));
       notifications.show({ color: "green", message: "Đã lưu hồ sơ công ty." });
       onSaved(saved);
+      notifyProfileSaved(saved);
     } catch (error) {
       if (error.fieldErrors) form.setErrors(error.fieldErrors);
       notifications.show({ color: "red", message: error.message });

@@ -1,0 +1,32 @@
+.footer {
+  margin-top: auto;
+  color: var(--mantine-color-white);
+  background: linear-gradient(135deg, var(--mantine-color-peacock-9), var(--mantine-color-peacock-7));
+}
+
+.muted {
+  color: var(--mantine-color-peacock-1);
+}
+
+.icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--mantine-color-peacock-1);
+}
+
+.link {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-peacock-0);
+  overflow-wrap: anywhere;
+}
+
+a.link:hover {
+  color: var(--mantine-color-white);
+}
+
+/* Cột Liên hệ rộng hơn để email không bị ngắt dòng. */
+@media (min-width: $mantine-breakpoint-md) {
+  .grid {
+    grid-template-columns: 1.2fr 1.8fr 1fr 1fr;
+  }
+}

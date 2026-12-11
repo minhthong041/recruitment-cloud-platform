@@ -16,33 +16,58 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
-import { IconBell, IconBriefcase2, IconLogout } from "@tabler/icons-react";
-import { useEffect } from "react";
+import {
+  IconBell,
+  IconBriefcase2,
+  IconBuilding,
+  IconCamera,
+  IconChevronDown,
+  IconFileText,
+  IconInbox,
+  IconLogout,
+  IconSend,
+  IconSparkles,
+  IconUser,
+} from "@tabler/icons-react";
+import { useEffect, useRef } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLE_LABELS, ROLES } from "../auth/mode.js";
+import { useMyAvatar } from "../hooks/useMyAvatar.js";
 import { useUnreadCount } from "../hooks/useUnreadCount.js";
+import { SiteFooter } from "./SiteFooter.jsx";
 
-const PUBLIC_LINKS = [{ to: "/jobs", label: "Việc làm" }];
-// Đặt cuối menu, sau các mục theo vai trò.
-const TRAILING_LINKS = [{ to: "/about", label: "Về chúng tôi", end: true }];
+// Đứng trước các mục theo vai trò.
+const PUBLIC_LINKS = [
+  { to: "/", label: "Trang chủ", end: true },
+  { to: "/about", label: "Về chúng tôi", end: true },
+  { to: "/jobs", label: "Việc làm" },
+];
 
 const ROLE_LINKS = {
   [ROLES.CANDIDATE]: [
-    { to: "/candidate/profile", label: "Hồ sơ của tôi" },
-    { to: "/candidate/applications", label: "Việc đã nộp" },
-    { to: "/candidate/recommendations", label: "Gợi ý cho tôi" },
+    { to: "/candidate/profile", label: "Hồ sơ của tôi", icon: IconUser },
+    { to: "/candidate/applications", label: "Việc đã nộp", icon: IconSend },
   ],
   [ROLES.EMPLOYER]: [
-    { to: "/employer/company", label: "Công ty" },
-    { to: "/employer/jobs", label: "Tin tuyển dụng" },
-    { to: "/employer/applications", label: "Hồ sơ nhận được" },
+    { to: "/employer/company", label: "Công ty", icon: IconBuilding },
+    { to: "/employer/jobs", label: "Tin tuyển dụng", icon: IconFileText },
+    { to: "/employer/applications", label: "Hồ sơ nhận được", icon: IconInbox },
   ],
+};
+
+// Menu mở từ logo: các trang theo vai trò, ứng viên thêm lối tắt tới gợi ý việc làm.
+const BRAND_MENU_LINKS = {
+  [ROLES.CANDIDATE]: [
+    ...ROLE_LINKS[ROLES.CANDIDATE],
+    { to: "/jobs?view=recommended", label: "Gợi ý việc làm", icon: IconSparkles },
+  ],
+  [ROLES.EMPLOYER]: ROLE_LINKS[ROLES.EMPLOYER],
 };
 
 function useMenuLinks() {
   const { role } = useAuth();
-  return [...PUBLIC_LINKS, ...(ROLE_LINKS[role] ?? []), ...TRAILING_LINKS];
+  return [...PUBLIC_LINKS, ...(ROLE_LINKS[role] ?? [])];
 }
 
 /** Mục menu đang mở: khớp đúng đường dẫn (end) hoặc là tiền tố, ví dụ /employer/jobs/new thuộc "Tin tuyển dụng". */
@@ -55,7 +80,7 @@ function DesktopNav() {
   const links = useMenuLinks();
   const { pathname } = useLocation();
   return (
-    <Group gap={4} visibleFrom="md">
+    <Group gap={4} visibleFrom="lg">
       {links.map((link) => {
         const active = isActive(pathname, link);
         return (
@@ -79,7 +104,7 @@ function MobileNav({ opened, onClose }) {
   const links = useMenuLinks();
   const { pathname } = useLocation();
   return (
-    <Drawer opened={opened} onClose={onClose} title="Menu" size="xs" hiddenFrom="md">
+    <Drawer opened={opened} onClose={onClose} title="Menu" size="xs" hiddenFrom="lg">
       <Stack gap={4}>
         {links.map((link) => {
           const active = isActive(pathname, link);
@@ -119,7 +144,90 @@ function NotificationBell() {
   );
 }
 
-function AccountArea() {
+function Brand({ withChevron = false }) {
+  return (
+    <Group gap={6} wrap="nowrap">
+      <IconBriefcase2 size={24} color="var(--mantine-primary-color-filled)" />
+      <Text fw={700} c="peacock.7">
+        Recruitment Cloud
+      </Text>
+      {withChevron && <IconChevronDown size={16} color="var(--mantine-color-peacock-7)" />}
+    </Group>
+  );
+}
+
+function displayName(user) {
+  return user.name ?? user.email ?? "?";
+}
+
+/** Logo: khách bấm về trang chủ; đã đăng nhập thì mở menu (ảnh đại diện, các trang theo vai trò). */
+function BrandMenu({ avatar }) {
+  const { isAuthenticated, user, role } = useAuth();
+  const inputRef = useRef(null);
+  const links = BRAND_MENU_LINKS[role];
+
+  if (!isAuthenticated || !links) {
+    return (
+      <UnstyledButton component={Link} to="/">
+        <Brand />
+      </UnstyledButton>
+    );
+  }
+
+  return (
+    <>
+      <Menu position="bottom-start" width={260} withArrow shadow="md">
+        <Menu.Target>
+          <UnstyledButton aria-label="Menu tài khoản">
+            <Brand withChevron />
+          </UnstyledButton>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Group gap="sm" p="sm" wrap="nowrap">
+            <Avatar src={avatar.src} color="peacock" radius="xl" size="lg">
+              {displayName(user).charAt(0).toUpperCase()}
+            </Avatar>
+            <div style={{ minWidth: 0 }}>
+              <Text size="sm" fw={600} truncate>
+                {displayName(user)}
+              </Text>
+              <Text size="xs" c="dimmed">
+                {ROLE_LABELS[role] ?? role}
+              </Text>
+            </div>
+          </Group>
+          <Menu.Item
+            leftSection={<IconCamera size={16} />}
+            onClick={() => inputRef.current?.click()}
+            disabled={avatar.uploading}
+          >
+            {avatar.uploading ? "Đang tải ảnh lên…" : "Đổi ảnh đại diện"}
+          </Menu.Item>
+          <Menu.Divider />
+          {links.map(({ to, label, icon: Icon }) => (
+            <Menu.Item key={to} component={Link} to={to} leftSection={<Icon size={16} />}>
+              {label}
+            </Menu.Item>
+          ))}
+        </Menu.Dropdown>
+      </Menu>
+      {/* Ngoài Menu.Dropdown: menu đóng khi bấm mục, input vẫn còn để nhận file. */}
+      <input
+        ref={inputRef}
+        type="file"
+        accept={avatar.accept}
+        hidden
+        data-testid="avatar-input"
+        onChange={(event) => {
+          avatar.changeAvatar(event.currentTarget.files?.[0]);
+          event.currentTarget.value = "";
+        }}
+      />
+    </>
+  );
+}
+
+function AccountArea({ avatar }) {
   const { isAuthenticated, user, role, logout } = useAuth();
 
   if (!isAuthenticated) {
@@ -141,14 +249,14 @@ function AccountArea() {
       <Menu position="bottom-end" withArrow>
         <Menu.Target>
           <UnstyledButton aria-label="Tài khoản">
-            <Avatar color="peacock" radius="xl" size="md">
-              {(user.name ?? user.email ?? "?").charAt(0).toUpperCase()}
+            <Avatar src={avatar.src} color="peacock" radius="xl" size="md">
+              {displayName(user).charAt(0).toUpperCase()}
             </Avatar>
           </UnstyledButton>
         </Menu.Target>
         <Menu.Dropdown>
           <Menu.Label>
-            <Text size="sm" fw={500}>{user.name ?? user.email}</Text>
+            <Text size="sm" fw={500}>{displayName(user)}</Text>
             <Text size="xs" c="dimmed">{ROLE_LABELS[role] ?? role}</Text>
           </Menu.Label>
           <Menu.Item leftSection={<IconLogout size={16} />} onClick={logout}>
@@ -181,37 +289,34 @@ function useRedirectOnSessionExpired() {
   }, [sessionExpired, clearSessionExpired, navigate, location]);
 }
 
-/** Khung chung của mọi trang: header (logo, menu theo vai trò, chuông, tài khoản) và phần thân. */
+/** Khung chung của mọi trang: header (logo mở menu tài khoản, menu, chuông, avatar), phần thân và footer. */
 export function AppLayout() {
   const [opened, { toggle, close }] = useDisclosure(false);
+  const avatar = useMyAvatar();
   useRedirectOnSessionExpired();
 
   return (
-    <AppShell header={{ height: 60 }} padding="md" bg="gray.0">
+    <AppShell header={{ height: 60 }} bg="gray.0">
       <AppShell.Header>
         <Container h="100%">
           <Group h="100%" justify="space-between" wrap="nowrap">
             <Group gap="md" wrap="nowrap">
-              <Burger opened={opened} onClick={toggle} hiddenFrom="md" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
-              <Group component={Link} to="/" gap={6} wrap="nowrap" style={{ textDecoration: "none" }}>
-                <IconBriefcase2 size={24} color="var(--mantine-primary-color-filled)" />
-                <Text fw={700} c="peacock.7">
-                  Recruitment Cloud
-                </Text>
-              </Group>
+              <Burger opened={opened} onClick={toggle} hiddenFrom="lg" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
+              <BrandMenu avatar={avatar} />
               <DesktopNav />
             </Group>
-            <AccountArea />
+            <AccountArea avatar={avatar} />
           </Group>
         </Container>
       </AppShell.Header>
 
       <MobileNav opened={opened} onClose={close} />
 
-      <AppShell.Main>
-        <Container py="md">
+      <AppShell.Main style={{ display: "flex", flexDirection: "column", minHeight: "100dvh" }}>
+        <Container py="xl" w="100%">
           <Outlet />
         </Container>
+        <SiteFooter />
       </AppShell.Main>
     </AppShell>
   );

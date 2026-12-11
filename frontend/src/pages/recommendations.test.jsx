@@ -3,11 +3,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AuthProvider, MOCK_SUBS } from "../../auth/AuthProvider.jsx";
-import { routes } from "../../router.jsx";
-import { callsTo, jsonResponse, mockApi } from "../../test/fetchMock.js";
-import { theme } from "../../theme.js";
-import { LIMIT } from "./RecommendationsPage.jsx";
+import { AuthProvider, MOCK_SUBS } from "../auth/AuthProvider.jsx";
+import { LIMIT } from "../components/RecommendedJobs.jsx";
+import { routes } from "../router.jsx";
+import { callsTo, jsonResponse, mockApi as mockRoutes } from "../test/fetchMock.js";
+import { theme } from "../theme.js";
 
 const SUB = MOCK_SUBS.candidate;
 const JOB_ID = "5f0c6a52-0000-4000-8000-000000000001";
@@ -42,6 +42,17 @@ const HISTORY = {
   ],
 };
 
+// Trang Việc làm còn tải danh sách tin và danh mục: trả rỗng để chỉ còn phần gợi ý.
+const JOBS_PAGE = {
+  "GET /api/jobs": { count: 0, results: [] },
+  "GET /api/jobs/provinces": [],
+  "GET /api/jobs/skills": [],
+  "GET /api/jobs/work-models": [],
+  "GET /api/jobs/currencies": [],
+};
+const mockApi = (routes) => mockRoutes({ ...JOBS_PAGE, ...routes });
+const RECOMMENDED = "/jobs?view=recommended";
+
 function renderAt(path) {
   sessionStorage.setItem(
     "rcp.mockUser",
@@ -60,10 +71,10 @@ function renderAt(path) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Gợi ý cho tôi", () => {
+describe("Việc làm – chế độ Gợi ý cho bạn", () => {
   it("shows cards with reasons and the history explanation", async () => {
     const fetch = mockApi({ "GET /api/recommendations": HISTORY });
-    renderAt("/candidate/recommendations");
+    renderAt(RECOMMENDED);
 
     const cards = await screen.findAllByTestId("recommendation");
     expect(cards).toHaveLength(2);
@@ -84,7 +95,7 @@ describe("Gợi ý cho tôi", () => {
       "GET /api/recommendations": HISTORY,
       "POST /api/recommendations/events": jsonResponse(202, { recorded: true, event_id: "x" }),
     });
-    renderAt("/candidate/recommendations");
+    renderAt(RECOMMENDED);
 
     const [first] = await screen.findAllByTestId("recommendation");
     await userEvent.click(within(first).getByRole("link", { name: /Backend Developer/ }));
@@ -100,7 +111,7 @@ describe("Gợi ý cho tôi", () => {
 
   it("profile strategy explains it uses profile skills", async () => {
     mockApi({ "GET /api/recommendations": { ...HISTORY, strategy: "profile" } });
-    renderAt("/candidate/recommendations");
+    renderAt(RECOMMENDED);
 
     expect(await screen.findByText(/kỹ năng trong hồ sơ của bạn/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Thêm kỹ năng vào hồ sơ" })).toBeNull();
@@ -114,7 +125,7 @@ describe("Gợi ý cho tôi", () => {
       "GET /api/jobs/skills": [{ id: 1, name: "Python", slug: "python" }],
       "GET /api/users/me/skills": [],
     });
-    const router = renderAt("/candidate/recommendations");
+    const router = renderAt(RECOMMENDED);
 
     expect(await screen.findByText(/các việc mới đăng/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Thêm kỹ năng vào hồ sơ" }));
@@ -125,10 +136,11 @@ describe("Gợi ý cho tôi", () => {
 
   it("empty result (no open jobs or all applied) suggests searching", async () => {
     mockApi({ "GET /api/recommendations": { strategy: "latest", items: [] } });
-    renderAt("/candidate/recommendations");
+    const router = renderAt(RECOMMENDED);
 
     expect(await screen.findByText("Hiện chưa có việc mới để gợi ý")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Tìm việc làm" })).toHaveAttribute("href", "/jobs");
+    await userEvent.click(screen.getByRole("button", { name: "Xem tất cả việc làm" }));
+    expect(router.state.location.search).toBe("");
   });
 
   it("503 shows the error and retry reloads", async () => {
@@ -141,11 +153,51 @@ describe("Gợi ý cho tôi", () => {
           : HISTORY;
       },
     });
-    renderAt("/candidate/recommendations");
+    renderAt(RECOMMENDED);
 
     expect(await screen.findByText("Job Service không phản hồi, thử lại sau.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));
     expect(await screen.findAllByTestId("recommendation")).toHaveLength(2);
+  });
+});
+
+describe("Việc làm – nút chuyển chế độ", () => {
+  it("candidate switches to recommendations and back", async () => {
+    mockApi({ "GET /api/recommendations": HISTORY });
+    const router = renderAt("/jobs");
+
+    await userEvent.click(await screen.findByText("Gợi ý cho bạn"));
+    expect(await screen.findAllByTestId("recommendation")).toHaveLength(2);
+    expect(router.state.location.search).toBe("?view=recommended");
+
+    await userEvent.click(screen.getByText("Tất cả việc làm"));
+    expect(router.state.location.search).toBe("");
+    expect(screen.queryByTestId("recommendation")).toBeNull();
+  });
+
+  it("old recommendations page redirects to the jobs page", async () => {
+    mockApi({ "GET /api/recommendations": HISTORY });
+    const router = renderAt("/candidate/recommendations");
+
+    expect(await screen.findAllByTestId("recommendation")).toHaveLength(2);
+    expect(router.state.location.pathname).toBe("/jobs");
+  });
+
+  it("guests and employers do not see the switch", async () => {
+    sessionStorage.removeItem("rcp.mockUser");
+    const fetch = mockApi({});
+    const router = createMemoryRouter(routes, { initialEntries: [RECOMMENDED] });
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+
+    expect(await screen.findByText("Không tìm thấy việc làm phù hợp")).toBeInTheDocument();
+    expect(screen.queryByText("Gợi ý cho bạn")).toBeNull();
+    expect(callsTo(fetch, "GET", "/api/recommendations")).toHaveLength(0);
   });
 });
 

@@ -1,11 +1,10 @@
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
 import { RequireRole } from "./auth/RequireRole.jsx";
 import { ROLES } from "./auth/mode.js";
 import { AppLayout } from "./layouts/AppLayout.jsx";
 import AboutPage from "./pages/AboutPage.jsx";
 import CandidateApplicationsPage from "./pages/candidate/ApplicationsPage.jsx";
 import CandidateProfilePage from "./pages/candidate/ProfilePage.jsx";
-import RecommendationsPage from "./pages/candidate/RecommendationsPage.jsx";
 import CompanyPage from "./pages/CompanyPage.jsx";
 import ApplicationDetailPage from "./pages/employer/ApplicationDetailPage.jsx";
 import EmployerApplicationsPage from "./pages/employer/ApplicationsPage.jsx";
@@ -44,7 +43,8 @@ export const routes = [
         children: [
           { path: "profile", element: <CandidateProfilePage /> },
           { path: "applications", element: <CandidateApplicationsPage /> },
-          { path: "recommendations", element: <RecommendationsPage /> },
+          // Trang gợi ý cũ: nay là chế độ "Gợi ý cho bạn" của trang Việc làm.
+          { path: "recommendations", element: <Navigate to="/jobs?view=recommended" replace /> },
         ],
       },
       {

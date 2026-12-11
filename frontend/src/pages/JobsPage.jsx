@@ -1,8 +1,24 @@
-import { Alert, Box, Button, Group, MultiSelect, Pagination, Paper, Select, Text, TextInput, Title } from "@mantine/core";
-import { IconAlertCircle, IconMapPin, IconSearch } from "@tabler/icons-react";
+import {
+  Alert,
+  Box,
+  Button,
+  Center,
+  Group,
+  MultiSelect,
+  Pagination,
+  Paper,
+  SegmentedControl,
+  Select,
+  Text,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { IconAlertCircle, IconList, IconMapPin, IconSearch, IconSparkles } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { apiGet } from "../api/client.js";
+import { useAuth } from "../auth/AuthProvider.jsx";
+import { ROLES } from "../auth/mode.js";
 import { EmptyState } from "../components/EmptyState.jsx";
 import { ErrorState } from "../components/ErrorState.jsx";
 import { FeaturedCompanies, useLatestJobs } from "../components/FeaturedCompanies.jsx";
@@ -10,12 +26,15 @@ import { useJobTracking } from "../api/tracking.js";
 import { JobGrid } from "../components/JobCard.jsx";
 import { DEFAULT_CURRENCY, JobFilters } from "../components/JobFilters.jsx";
 import { LoadingState } from "../components/LoadingState.jsx";
+import { RecommendedJobs } from "../components/RecommendedJobs.jsx";
 import { useApiData } from "../hooks/useApiData.js";
 import { WORK_MODEL_LABELS } from "../utils/jobs.js";
 
 export const PAGE_SIZE = 12;
 // Tham số lọc của GET /api/jobs (docs/openapi/job-service.yaml), giữ trên URL để chia sẻ link và dùng nút Back.
 const FILTER_KEYS = ["q", "province_code", "skills", "work_model", "employment_type", "salary_min", "currency"];
+// `?view=recommended`: ứng viên xem việc làm gợi ý (GET /api/recommendations) thay cho kết quả tìm kiếm.
+export const RECOMMENDED_VIEW = "recommended";
 
 async function loadCatalog(signal) {
   const [provinces, skills, workModels, currencies] = await Promise.all([
@@ -38,10 +57,42 @@ function readPage(params) {
   return Number.isFinite(page) && page > 1 ? page : 1;
 }
 
-/** Danh sách việc làm công khai: khối tìm kiếm màu, dải công ty, hàng nút lọc, lưới thẻ; phân trang theo GET /api/jobs. */
+function ViewSwitch({ value, onChange }) {
+  const item = (icon, label, view) => ({
+    value: view,
+    label: (
+      <Center style={{ gap: 6 }}>
+        {icon}
+        <span>{label}</span>
+      </Center>
+    ),
+  });
+  return (
+    <SegmentedControl
+      aria-label="Chế độ xem"
+      value={value}
+      onChange={onChange}
+      color="peacock"
+      radius="xl"
+      mb="md"
+      data={[
+        item(<IconList size={16} />, "Tất cả việc làm", "all"),
+        item(<IconSparkles size={16} />, "Gợi ý cho bạn", RECOMMENDED_VIEW),
+      ]}
+    />
+  );
+}
+
+/**
+ * Danh sách việc làm công khai: khối tìm kiếm màu, dải công ty, hàng nút lọc, lưới thẻ; phân trang theo GET /api/jobs.
+ * Ứng viên có thêm nút chuyển sang việc làm gợi ý.
+ */
 export default function JobsPage() {
   const [params, setParams] = useSearchParams();
+  const { role } = useAuth();
   const track = useJobTracking();
+  const canRecommend = role === ROLES.CANDIDATE;
+  const recommended = canRecommend && params.get("view") === RECOMMENDED_VIEW;
   const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? ""]));
   const page = readPage(params);
   // `currency` một mình không lọc gì (chỉ đi kèm `salary_min`), nên không tính là đang lọc.
@@ -83,6 +134,7 @@ export default function JobsPage() {
         else next.set(key, String(value));
       }
       if (!("page" in changes)) next.delete("page"); // đổi bộ lọc thì về trang 1
+      if (!("view" in changes)) next.delete("view"); // tìm kiếm, lọc thì quay về danh sách tất cả
       return next;
     });
   }
@@ -90,7 +142,7 @@ export default function JobsPage() {
   function search(event) {
     event.preventDefault();
     const text = draftQ.trim();
-    if (text !== filters.q || draftSkills !== filters.skills || draftProvince !== filters.province_code) {
+    if (recommended || text !== filters.q || draftSkills !== filters.skills || draftProvince !== filters.province_code) {
       update({ q: text, skills: draftSkills, province_code: draftProvince });
     }
   }
@@ -203,26 +255,39 @@ export default function JobsPage() {
 
       <FeaturedCompanies latest={latest} />
 
-      <JobFilters
-        filters={filters}
-        options={options}
-        // Bản nháp đang hiện trong ô tìm kiếm được áp dụng cùng nút lọc, để kết quả khớp với những gì người dùng thấy.
-        onChange={(changes) => update({ q: draftQ.trim(), skills: draftSkills, province_code: draftProvince, ...changes })}
-        ordering={ordering}
-        hasFilters={hasFilters}
-        onClear={() => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])))}
-      />
-
-      {showCount && (
-        <Text mb="sm" data-testid="job-count">
-          <Text span fw={700} c="peacock.7">
-            {jobs.data.count.toLocaleString("vi-VN")}
-          </Text>{" "}
-          việc làm phù hợp
-        </Text>
+      {canRecommend && (
+        <ViewSwitch
+          value={recommended ? RECOMMENDED_VIEW : "all"}
+          onChange={(view) => update({ view: view === RECOMMENDED_VIEW ? view : "" })}
+        />
       )}
 
-      {content}
+      {recommended ? (
+        <RecommendedJobs onShowAll={() => update({ view: "" })} />
+      ) : (
+        <>
+          <JobFilters
+            filters={filters}
+            options={options}
+            // Bản nháp đang hiện trong ô tìm kiếm được áp dụng cùng nút lọc, để kết quả khớp với những gì người dùng thấy.
+            onChange={(changes) => update({ q: draftQ.trim(), skills: draftSkills, province_code: draftProvince, ...changes })}
+            ordering={ordering}
+            hasFilters={hasFilters}
+            onClear={() => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])))}
+          />
+
+          {showCount && (
+            <Text mb="sm" data-testid="job-count">
+              <Text span fw={700} c="peacock.7">
+                {jobs.data.count.toLocaleString("vi-VN")}
+              </Text>{" "}
+              việc làm phù hợp
+            </Text>
+          )}
+
+          {content}
+        </>
+      )}
     </>
   );
 }

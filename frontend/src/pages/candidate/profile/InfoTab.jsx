@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { apiPut } from "../../../api/client.js";
 import { mediaUrl, UPLOAD_RULES, uploadFile } from "../../../api/uploads.js";
 import { RichTextarea } from "../../../components/RichTextarea.jsx";
+import { notifyProfileSaved } from "../../../hooks/useMyAvatar.js";
 import { blankToNull } from "../../../utils/format.js";
 
 const PHONE_RE = /^\+?[0-9]{9,15}$/;
@@ -74,6 +75,7 @@ export function InfoTab({ email, profile, onSaved }) {
       form.resetDirty(toFormValues(saved));
       notifications.show({ color: "green", message: "Đã lưu thông tin cá nhân." });
       onSaved(saved);
+      notifyProfileSaved(saved);
     } catch (error) {
       if (error.fieldErrors) form.setErrors(error.fieldErrors);
       notifications.show({ color: "red", message: error.message });

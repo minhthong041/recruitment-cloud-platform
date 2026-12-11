@@ -41,7 +41,7 @@ const PAGES = [
   ["/notifications", "candidate", "Thông báo"],
   ["/candidate/profile", "candidate", "Hồ sơ của tôi"],
   ["/candidate/applications", "candidate", "Việc đã nộp"],
-  ["/candidate/recommendations", "candidate", "Gợi ý cho tôi"],
+  ["/candidate/recommendations", "candidate", "Tìm công việc phù hợp với bạn"],
   ["/employer/company", "employer", "Hồ sơ công ty của tôi"],
   ["/employer/jobs", "employer", "Tin tuyển dụng"],
   ["/employer/jobs/new", "employer", "Đăng tin mới"],
@@ -140,17 +140,19 @@ describe("routing", () => {
 
   it("menu follows role", async () => {
     renderAt("/", "employer");
-    expect((await screen.findAllByRole("link", { name: "Hồ sơ nhận được" })).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole("link", { name: "Hồ sơ nhận được", hidden: true })).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "Gợi ý cho tôi" })).toBeNull();
   });
 
   it("highlights the current menu item", async () => {
     renderAt("/employer/jobs/new", "employer");
-    const current = await screen.findByRole("link", { name: "Tin tuyển dụng" });
+    // Menu ngang chỉ hiện từ 1200px, jsdom rộng 1024px: tính cả phần tử bị CSS ẩn.
+    const current = await screen.findByRole("link", { name: "Tin tuyển dụng", hidden: true });
     expect(current).toHaveAttribute("data-variant", "light");
     expect(current).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Việc làm" })).toHaveAttribute("data-variant", "subtle");
-    expect(screen.getByRole("link", { name: "Việc làm" })).not.toHaveAttribute("aria-current");
+    const jobs = screen.getByRole("link", { name: "Việc làm", hidden: true });
+    expect(jobs).toHaveAttribute("data-variant", "subtle");
+    expect(jobs).not.toHaveAttribute("aria-current");
   });
 
   it("unknown path shows 404", async () => {

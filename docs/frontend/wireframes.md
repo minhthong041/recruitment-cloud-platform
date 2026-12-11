@@ -16,7 +16,7 @@ Chi tiết từng trường lấy theo `docs/openapi`. Tên component trong khun
 | `/notifications` | Thông báo | Đã đăng nhập | B – Lưu |
 | `/candidate/profile` | Hồ sơ ứng viên: thông tin, kỹ năng, kinh nghiệm, địa chỉ | `candidate` | B – Lưu (việc 25) |
 | `/candidate/applications` | Hồ sơ đã nộp | `candidate` | B – Lưu |
-| `/candidate/recommendations` | Việc làm gợi ý | `candidate` | B – Lưu |
+| `/candidate/recommendations` | Chuyển sang `/jobs?view=recommended` (trang cũ, giữ cho link cũ) | `candidate` | B – Lưu |
 | `/employer/company` | Hồ sơ công ty của tôi | `employer` | A – Thủy |
 | `/employer/jobs` | Tin của tôi | `employer` | A – Thủy |
 | `/employer/jobs/new`, `/employer/jobs/:id/edit` | Đăng / sửa tin | `employer` | A – Thủy |
@@ -27,7 +27,7 @@ Chi tiết từng trường lấy theo `docs/openapi`. Tên component trong khun
 
 ## Layout chung
 
-Desktop (từ 48em trở lên):
+Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡]):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
@@ -40,9 +40,16 @@ Desktop (từ 48em trở lên):
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Logo về trang chủ `/`. Khách: Việc làm · Về chúng tôi.
-- Menu ứng viên: Việc làm · Hồ sơ của tôi · Việc đã nộp · Gợi ý cho tôi · Về chúng tôi.
-- Menu nhà tuyển dụng: Việc làm · Công ty · Tin tuyển dụng · Hồ sơ nhận được · Về chúng tôi.
+- Logo: khách bấm về trang chủ `/`; đã đăng nhập thì mở menu: avatar + tên + vai trò, [Đổi ảnh đại diện], các trang theo vai trò
+  (ứng viên: Hồ sơ của tôi · Việc đã nộp · Gợi ý việc làm; nhà tuyển dụng: Công ty · Tin tuyển dụng · Hồ sơ nhận được).
+  Đổi ảnh: upload qua `POST /api/applications/uploads` rồi `PUT` lại hồ sơ với key mới (ứng viên `avatar_key`, nhà tuyển dụng
+  `logo_key` của công ty); chưa có hồ sơ thì chuyển tới trang hồ sơ. Avatar góc phải hiện cùng ảnh.
+- Khách: Trang chủ · Về chúng tôi · Việc làm.
+- Menu ứng viên: Trang chủ · Về chúng tôi · Việc làm · Hồ sơ của tôi · Việc đã nộp.
+- Menu nhà tuyển dụng: Trang chủ · Về chúng tôi · Việc làm · Công ty · Tin tuyển dụng · Hồ sơ nhận được.
+- Footer nền peacock: JobStream + 3 biểu tượng YouTube, Facebook, Instagram; Liên hệ (email nhóm trưởng, số điện thoại, địa chỉ
+  97 Man Thiện); Về JobStream (Về chúng tôi, Tin tức, Cơ hội nghề nghiệp); Điều khoản (Chính sách, Bảo mật); dòng bản quyền.
+  Mục chưa có trang hiện dạng chữ, không làm link.
 - Khách: bên phải là [Đăng nhập] [Đăng ký]. Đã đăng nhập: chuông (số chưa đọc, `GET /api/notifications/unread-count`) và avatar mở menu (tên, vai trò, Đăng xuất).
 
 Mobile: menu thu vào nút [≡], mở `Drawer` bên trái; nút [Đăng ký] ẩn, chỉ còn [Đăng nhập].
@@ -152,6 +159,10 @@ Công ty đang tuyển nhiều
 - Ô từ khóa (chức danh, mô tả, yêu cầu) là bản nháp như hai ô còn lại, gửi `q` khi bấm [Tìm việc] hoặc Enter; có `q` thì mặc định xếp theo độ liên quan (Full-text Search ở Job Service).
 
 Không có kết quả: `EmptyState` "Không tìm thấy việc làm phù hợp". Ứng viên đã đăng nhập: ghi sự kiện `CLICK` khi bấm thẻ (`POST /api/recommendations/events`).
+
+Ứng viên có thêm nút chuyển [Tất cả việc làm | Gợi ý cho bạn] dưới dải công ty. "Gợi ý cho bạn" (`?view=recommended`) thay hàng
+nút lọc và lưới kết quả bằng việc làm gợi ý (`GET /api/recommendations?limit=12`): câu giải thích theo `strategy`, thẻ kèm lý do,
+nút [Làm mới]; bấm thẻ ghi `CLICK` với `source = recommendation`. Bấm [Tìm việc] hoặc chọn lại "Tất cả việc làm" thì về danh sách.
 
 ## Chi tiết tin (`/jobs/:id`)
 
