@@ -23,7 +23,9 @@ import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLE_LABELS, ROLES } from "../auth/mode.js";
 import { useUnreadCount } from "../hooks/useUnreadCount.js";
 
-const PUBLIC_LINKS = [{ to: "/", label: "Việc làm", end: true }];
+const PUBLIC_LINKS = [{ to: "/jobs", label: "Việc làm" }];
+// Đặt cuối menu, sau các mục theo vai trò.
+const TRAILING_LINKS = [{ to: "/about", label: "Về chúng tôi", end: true }];
 
 const ROLE_LINKS = {
   [ROLES.CANDIDATE]: [
@@ -40,7 +42,7 @@ const ROLE_LINKS = {
 
 function useMenuLinks() {
   const { role } = useAuth();
-  return [...PUBLIC_LINKS, ...(ROLE_LINKS[role] ?? [])];
+  return [...PUBLIC_LINKS, ...(ROLE_LINKS[role] ?? []), ...TRAILING_LINKS];
 }
 
 /** Mục menu đang mở: khớp đúng đường dẫn (end) hoặc là tiền tố, ví dụ /employer/jobs/new thuộc "Tin tuyển dụng". */
