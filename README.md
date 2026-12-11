@@ -76,9 +76,12 @@ Code mới có thể thêm thư viện. Chạy ở thư mục gốc của repo:
 
 ```powershell
 docker compose up --build -d     # build lại image theo requirements mới; -d chạy nền để gõ tiếp lệnh sau
-cd frontend; npm install; cd ..  # thiếu thư viện thì npm test và npm run build đều lỗi (ví dụ react-markdown ở #47)
+cd frontend; npm ci; cd ..       # cài đúng theo package-lock.json; thiếu thư viện thì npm test và npm run build đều lỗi (ví dụ react-markdown)
 .\scripts\setup-venvs.ps1        # chỉ khi dùng venv; macOS/Linux: bash scripts/setup-venvs.sh
 ```
+
+Backend chạy nền nên xem log bằng `docker compose logs -f`, dừng bằng `docker compose stop` (hoặc `down`).
+Nếu đang chạy `docker compose up` ở terminal khác thì dừng phiên đó trước, vì `up -d` sẽ tạo lại container và làm phiên đó thoát.
 
 `setup-venvs` cài lại `requirements-dev.txt` vào venv đã có, nên venv cũ nhận được thư viện mới
 (ví dụ `moto` của recommendation-service, thiếu thì không chạy được test).
