@@ -72,12 +72,12 @@ Dừng bằng `Ctrl+C`; `docker compose down` gỡ container và giữ dữ li�
 
 ### Sau mỗi lần pull
 
-Code mới có thể thêm thư viện. Thiếu bước nào thì lỗi có khi chỉ lộ ra ở một lệnh, nên chạy đủ cả ba:
+Code mới có thể thêm thư viện. Chạy ở thư mục gốc của repo:
 
 ```powershell
-docker compose up --build        # build lại image theo requirements mới
-cd frontend; npm install         # thiếu thì npm run build lỗi dù npm test vẫn đạt (ví dụ react-markdown ở #47)
-cd ..; .\scripts\setup-venvs.ps1 # chỉ khi dùng venv; macOS/Linux: bash scripts/setup-venvs.sh
+docker compose up --build -d     # build lại image theo requirements mới; -d chạy nền để gõ tiếp lệnh sau
+cd frontend; npm install; cd ..  # thiếu thư viện thì npm test và npm run build đều lỗi (ví dụ react-markdown ở #47)
+.\scripts\setup-venvs.ps1        # chỉ khi dùng venv; macOS/Linux: bash scripts/setup-venvs.sh
 ```
 
 `setup-venvs` cài lại `requirements-dev.txt` vào venv đã có, nên venv cũ nhận được thư viện mới
