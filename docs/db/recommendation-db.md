@@ -43,12 +43,41 @@ Nhờ có bản sao, lúc tính gợi ý chỉ cần một `Query` mà không ph
 
 ## Thuật toán gợi ý (content-based, đủ cho đồ án)
 
-1. Truy vấn #2 lấy tối đa 50 sự kiện gần nhất.
-2. Cộng điểm cho từng kỹ năng: `APPLY` = 3, `CLICK` = 2, `VIEW` = 1, nhân hệ số giảm dần theo thời gian.
-   Tương tự cho `province_code` và `work_model`.
-3. Gọi Job Service tìm các job `Open` khớp các kỹ năng / tỉnh có điểm cao nhất.
-4. Loại job đã `APPLY`, xếp hạng theo tổng điểm khớp, trả về top 10.
-5. **Cold start** (chưa có sự kiện nào): dùng kỹ năng trong hồ sơ ứng viên (User Service), nếu vẫn trống thì trả các job `Open` mới nhất.
+Đã chốt ở việc 45, gộp hai cách từng ghi trong tài liệu: file kế hoạch ghi "độ trùng kỹ năng
+(Jaccard) giữa ứng viên và job + trọng số hành vi", bản cũ của mục này chỉ ghi "cộng điểm theo hành vi".
+Công thức dưới đây là Jaccard, với kỹ năng của ứng viên lấy từ hành vi (có trọng số) hoặc từ hồ sơ.
+Code: `services/recommendation-service/app/recommender.py`.
+
+**Đầu vào** (gọi song song):
+- Job Service `GET /api/jobs/internal/open-with-skills?limit=200` (kèm `X-Internal-Token`): các tin `Open`
+  chưa quá hạn, mới nhất trước, kèm `skill_ids`. Lỗi → 503.
+- Truy vấn #2: tối đa 50 sự kiện gần nhất.
+- Truy vấn #4: **mọi** tin đã `APPLY` (đọc hết các trang, không chỉ trong 50 sự kiện), để loại ra.
+  DynamoDB lỗi → 503, vì không loại được tin đã nộp.
+
+**Chiến lược `history`** (có sự kiện):
+1. Trọng số mỗi sự kiện = `APPLY` 3, `CLICK` 2, `VIEW` 1, nhân `0,5^(số ngày đã qua / 14)` (giảm một nửa sau 14 ngày).
+2. Cộng trọng số theo từng kỹ năng (`skills`), tỉnh (`province_code`), hình thức (`work_model`) của sự kiện,
+   rồi chia cho giá trị lớn nhất của từng chiều để về khoảng (0, 1]. Gọi là mức quan tâm `u`.
+3. Độ khớp kỹ năng của tin có tập kỹ năng `J` là **Jaccard có trọng số**:
+   `Σ_{k∈J} u_k / (|J| + Σ_{k∉J} u_k)`. Bằng 1 khi tin có đúng các kỹ năng ứng viên quan tâm nhất;
+   tin có thêm kỹ năng không liên quan thì điểm giảm.
+4. Điểm = `10 × (0,7 × khớp kỹ năng + 0,2 × u[tỉnh của tin] + 0,1 × u[hình thức của tin])`.
+   Tin không khớp kỹ năng lẫn tỉnh thì bỏ (chỉ có 3 hình thức làm việc nên trùng hình thức là quá chung chung).
+5. Loại tin đã `APPLY`, xếp điểm giảm dần (bằng điểm thì tin mới hơn trước), lấy `limit` tin (mặc định 10).
+
+**Chiến lược `profile`**: dùng khi chưa có sự kiện, hoặc sự kiện không khớp tin nào đang mở (ví dụ chỉ xem các tin
+đã đóng). Gọi User Service `GET /api/users/internal/{id}/skills`; điểm = `10 × Jaccard(skill_id hồ sơ, skill_ids tin)`,
+bỏ tin điểm 0.
+
+**Chiến lược `latest`**: chưa có cả hai, hoặc User Service lỗi (không trả 503): các tin mới nhất, điểm 0.
+
+Số tin trả về có thể ít hơn `limit`: `history`/`profile` chỉ trả tin có điểm > 0, không bù bằng tin mới nhất.
+`reasons` là câu ngắn để hiển thị dưới thẻ việc, ví dụ "Khớp kỹ năng bạn quan tâm: Python, Django",
+"Cùng tỉnh/thành bạn hay xem: Hồ Chí Minh", "Hình thức làm việc bạn hay chọn: Từ xa",
+"Khớp kỹ năng trong hồ sơ: Python", "Tin mới đăng".
+
+Giới hạn đã biết: chỉ chấm điểm 200 tin đang mở mới nhất; đủ cho dữ liệu đồ án, cần phân trang nếu nhiều tin hơn.
 
 ## Lưu ý khi ghi sự kiện
 
