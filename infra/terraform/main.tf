@@ -19,6 +19,10 @@ resource "aws_budgets_budget" "monthly" {
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
+  cost_types {
+    include_credit = false
+  }
+
   # Báo sớm khi chi phí thực tế vượt 50% và 80% ngân sách tháng.
   dynamic "notification" {
     for_each = [50, 80]
@@ -114,26 +118,28 @@ module "storage" {
 module "compute" {
   source = "./modules/compute"
 
-  project_name           = var.project_name
-  vpc_id                 = module.network.vpc_id
-  private_subnet_ids     = module.network.private_subnet_ids
-  public_subnet_ids      = module.network.public_subnet_ids
-  alb_security_group_id  = module.network.alb_security_group_id
-  ecs_security_group_id  = module.network.ecs_security_group_id
-  ecr_repository_urls    = { for name, repo in aws_ecr_repository.service : name => repo.repository_url }
-  db_secret_arns         = module.database.db_secret_arns
-  db_port                = module.database.rds_port
-  events_table_name      = module.database.dynamodb_table_names.recommendation_events
-  events_table_arn       = module.database.dynamodb_table_arns.recommendation_events
-  cv_bucket_name         = module.storage.bucket_names["cv"]
-  media_bucket_name      = module.storage.bucket_names["media"]
-  cv_bucket_arn          = module.storage.bucket_arns["cv"]
-  media_bucket_arn       = module.storage.bucket_arns["media"]
-  media_base_url         = module.cdn.media_base_url
-  events_queue_url       = module.messaging.events_queue_url
-  events_queue_arn       = module.messaging.events_queue_arn
-  desired_count          = var.service_desired_count
-  enable_execute_command = var.enable_ecs_exec
+  project_name             = var.project_name
+  vpc_id                   = module.network.vpc_id
+  private_subnet_ids       = module.network.private_subnet_ids
+  public_subnet_ids        = module.network.public_subnet_ids
+  alb_security_group_id    = module.network.alb_security_group_id
+  ecs_security_group_id    = module.network.ecs_security_group_id
+  ecr_repository_urls      = { for name, repo in aws_ecr_repository.service : name => repo.repository_url }
+  db_secret_arns           = module.database.db_secret_arns
+  db_port                  = module.database.rds_port
+  events_table_name        = module.database.dynamodb_table_names.recommendation_events
+  events_table_arn         = module.database.dynamodb_table_arns.recommendation_events
+  cv_bucket_name           = module.storage.bucket_names["cv"]
+  media_bucket_name        = module.storage.bucket_names["media"]
+  cv_bucket_arn            = module.storage.bucket_arns["cv"]
+  media_bucket_arn         = module.storage.bucket_arns["media"]
+  media_base_url           = module.cdn.media_base_url
+  events_queue_url         = module.messaging.events_queue_url
+  events_queue_arn         = module.messaging.events_queue_arn
+  services_enabled         = var.services_enabled
+  autoscaling_min_capacity = var.autoscaling_min_capacity
+  autoscaling_max_capacity = var.autoscaling_max_capacity
+  enable_execute_command   = var.enable_ecs_exec
 }
 
 module "auth" {

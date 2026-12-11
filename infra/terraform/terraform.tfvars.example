@@ -9,8 +9,8 @@ budget_alert_emails = [
   "thanh-vien-c@example.com",
 ]
 
-# Số task mỗi ECS service (0–2). Đặt 0 khi nghỉ để không tính tiền task; ALB vẫn tính phí.
-service_desired_count = 1
+# Bật 4 ECS service. Đặt false khi nghỉ để mọi service về 0 task; ALB vẫn tính phí.
+services_enabled = true
 
 # Email thông báo (SES). Địa chỉ nào cũng phải bấm link xác minh AWS gửi sau khi apply. Viết chữ thường.
 ses_sender_email = "email-nhom@example.com"

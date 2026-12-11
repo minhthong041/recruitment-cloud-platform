@@ -38,10 +38,32 @@ variable "vpc_cidr" {
   default     = "10.0.0.0/16"
 }
 
-variable "service_desired_count" {
-  description = "Số task mỗi ECS service; đặt 0 khi không làm việc để tiết kiệm (ALB vẫn tính phí)"
+variable "services_enabled" {
+  description = "Bật các ECS service. Đặt false khi nghỉ: mọi service về 0 task (ALB vẫn tính phí)"
+  type        = bool
+  default     = true
+}
+
+variable "autoscaling_min_capacity" {
+  description = "Số task tối thiểu mỗi service khi đang bật"
   type        = number
   default     = 1
+
+  validation {
+    condition     = var.autoscaling_min_capacity >= 1 && var.autoscaling_min_capacity <= 2
+    error_message = "autoscaling_min_capacity phải từ 1 đến 2. Muốn tắt service thì đặt services_enabled = false."
+  }
+}
+
+variable "autoscaling_max_capacity" {
+  description = "Số task tối đa của job-service và application-service khi có tải"
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.autoscaling_max_capacity >= var.autoscaling_min_capacity && var.autoscaling_max_capacity <= 3
+    error_message = "autoscaling_max_capacity phải từ autoscaling_min_capacity đến 3 để giữ chi phí và số kết nối RDS."
+  }
 }
 
 variable "enable_ecs_exec" {

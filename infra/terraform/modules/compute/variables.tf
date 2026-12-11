@@ -73,15 +73,25 @@ variable "media_bucket_arn" {
   type        = string
 }
 
-variable "desired_count" {
-  description = "Số task mỗi service. Đặt 0 khi không làm việc để không tốn tiền Fargate (ALB vẫn tính phí)"
-  type        = number
-  default     = 1
+variable "services_enabled" {
+  description = "false thì mọi service về 0 task"
+  type        = bool
+}
 
-  validation {
-    condition     = var.desired_count >= 0 && var.desired_count <= 2
-    error_message = "desired_count phải từ 0 đến 2 để giữ chi phí thấp."
-  }
+variable "autoscaling_min_capacity" {
+  description = "Số task tối thiểu mỗi service khi đang bật"
+  type        = number
+}
+
+variable "autoscaling_max_capacity" {
+  description = "Số task tối đa của service có Auto Scaling"
+  type        = number
+}
+
+variable "autoscaling_cpu_target" {
+  description = "CPU trung bình (%) mà Auto Scaling giữ"
+  type        = number
+  default     = 60
 }
 
 variable "enable_execute_command" {

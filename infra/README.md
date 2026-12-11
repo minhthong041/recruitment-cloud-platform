@@ -224,14 +224,16 @@ foreach ($s in "user-service","job-service","application-service","recommendatio
 }
 ```
 
-**Tắt/bật task** (biến `service_desired_count`, mặc định 1):
+**Tắt/bật task** (biến `services_enabled`, mặc định `true`):
 
 ```powershell
-terraform apply "-var=service_desired_count=0"   # khi nghỉ: API trả 503
-terraform apply                                   # làm việc tiếp: về 1 task mỗi service
+terraform apply "-var=services_enabled=false"   # khi nghỉ: cả 4 service về 0 task, API trả 503
+terraform apply "-var=services_enabled=true"    # làm việc tiếp: mỗi service lên lại 1 task
 ```
 
-Muốn giữ 0 lâu dài thì đặt `service_desired_count = 0` trong `terraform.tfvars`, để `terraform apply` sau không bật lại.
+Lệnh `terraform apply` không kèm `-var` sẽ theo giá trị trong `terraform.tfvars`. Muốn giữ trạng thái tắt lâu dài thì đặt
+`services_enabled = false` trong file đó. Biến cũ `service_desired_count` không còn tác dụng: nếu `terraform.tfvars` chỉ có dòng
+này, Terraform chỉ cảnh báo rồi **bật cả 4 service**.
 
 Khi service không lên (`runningCount = 0` hoặc target `unhealthy`):
 
@@ -239,6 +241,29 @@ Khi service không lên (`runningCount = 0` hoặc target `unhealthy`):
 aws ecs describe-services --cluster recruitment-cluster --services user-service --query "services[0].events[:5].message"
 aws logs tail /ecs/recruitment/user-service --since 15m
 aws logs tail /aws/apigateway/recruitment-api --since 15m   # integrationError cho biết lỗi ở VPC Link hay ALB
+```
+
+### Auto Scaling (ECS)
+
+`terraform/modules/compute/autoscaling.tf` để AWS giữ số task của mỗi service trong khoảng tối thiểu – tối đa:
+
+| Service | Số task | Tự tăng giảm |
+|---|---|---|
+| job-service, application-service | 1 – 3 | Có, giữ CPU trung bình quanh 60% |
+| user-service, recommendation-service | 1 | Không |
+
+- Đổi khoảng bằng biến `autoscaling_min_capacity` (1 – 2) và `autoscaling_max_capacity` (tối đa 3). Mỗi task application-service
+  mở tới 15 kết nối database, nên tăng số task thì xem biểu đồ "RDS: số kết nối".
+- Terraform không quản lý `desired_count` nữa: `terraform apply` không ghi đè số task Auto Scaling đang đặt.
+- AWS tự tạo và quản lý các alarm `TargetTracking-*`, không sửa hay xóa tay. Lúc ít tải, alarm CPU thấp ở trạng thái `ALARM` là
+  bình thường và không gửi email.
+- Số task xem ở biểu đồ "ECS: số task" trên [dashboard](#giám-sát-cloudwatch-sns). Giảm task chậm hơn tăng task: cần CPU thấp
+  một lúc (khoảng 15 phút).
+
+Xem lịch sử tăng giảm và lý do:
+
+```powershell
+aws application-autoscaling describe-scaling-activities --service-namespace ecs --query "ScalingActivities[:10].[StartTime,ResourceId,Description,Cause]" --output table
 ```
 
 ### Gọi nội bộ giữa các service (ECS Service Connect)
@@ -354,7 +379,7 @@ Mở dashboard (API Gateway, ECS, RDS, SQS/DLQ, Lambda và trạng thái các al
 - **Email nhận cảnh báo** lấy từ `budget_alert_emails` trong `terraform.tfvars`. Sau khi `apply`, mỗi người phải bấm
   **Confirm subscription** trong email của AWS Notifications (kiểm tra cả thư mục spam); chưa xác nhận thì không nhận được gì.
   Đừng bấm link *unsubscribe* ở cuối email cảnh báo: địa chỉ đó sẽ bị gỡ khỏi topic.
-- **Khi `service_desired_count = 0`** mà vẫn có người mở web, API trả 503 nên `recruitment-api-5xx` có thể bật. Đó là bình thường.
+- **Khi `services_enabled = false`** mà vẫn có người mở web, API trả 503 nên `recruitment-api-5xx` có thể bật. Đó là bình thường.
 - **Biểu đồ lỗi Lambda không tính message hỏng:** consumer báo lỗi từng message (`ReportBatchItemFailures`) nên lần chạy vẫn
   tính là thành công. Message hỏng xem ở DLQ.
 - **Alarm DLQ** giữ nguyên trạng thái khi thiếu số liệu, vì hàng đợi không hoạt động quá 6 giờ sẽ ngừng gửi số liệu. Sau khi dọn
@@ -456,7 +481,7 @@ Lưu ý:
   nếu đang stop thì dừng ngay với thông báo rõ ràng: bật RDS (`aws rds start-db-instance --db-instance-identifier recruitment-postgres`),
   chờ `available` rồi bấm **Re-run failed jobs**.
 - Migration chỉ được mở rộng schema (xem `CONTRIBUTING.md`): migrate chạy trước khi thay task, nên code cũ chạy trên schema mới.
-- Khi `service_desired_count = 0`, workflow vẫn migrate, đăng ký revision mới và `update-service`; lần bật task sau chạy đúng image mới.
+- Khi `services_enabled = false`, workflow vẫn migrate, đăng ký revision mới và `update-service`; lần bật task sau chạy đúng image mới.
 - Rollback: `workflow_dispatch` luôn chạy trên đầu nhánh `main` (Environment `aws` chỉ cho `main`), nên không chọn được commit cũ.
   Thay vào đó, mở lần chạy cũ trong tab Actions và bấm **Re-run all jobs** (chạy lại đúng commit đó), hoặc trỏ service về revision trước:
   `aws ecs update-service --cluster recruitment-cluster --service <tên>-service --task-definition recruitment-<tên>-service:<revision>`.
@@ -476,7 +501,7 @@ Xem danh sách module dự kiến ở đầu file `terraform/main.tf`.
 - Phần chạy service (nếu bật cả tháng): ALB khoảng 20 USD, 4 task Fargate Spot khoảng 14 USD, 4 public IPv4 khoảng 15 USD,
   2 secret Django khoảng 0,8 USD. API Gateway HTTP API khoảng 1 USD mỗi triệu request, VPC Link không tính phí.
 - CloudFront: gói miễn phí vĩnh viễn 1 TB dữ liệu và 10 triệu request mỗi tháng, đồ án dùng không hết; distribution không tính phí theo giờ.
-- Khi không làm việc: `terraform apply "-var=service_desired_count=0"` và stop RDS. ALB vẫn tính phí theo giờ;
+- Khi không làm việc: `terraform apply "-var=services_enabled=false"` và stop RDS. ALB vẫn tính phí theo giờ;
   nghỉ nhiều ngày thì `terraform destroy`.
-- AWS Budget chỉ **cảnh báo**, không tự tắt tài nguyên. Nhận email cảnh báo thì kiểm tra Cost Explorer ngay.
+- AWS Budget tính theo mức dùng thật, không trừ credit, và chỉ **cảnh báo**, không tự tắt tài nguyên. Nhận email cảnh báo thì kiểm tra Cost Explorer ngay.
 - Email nhận cảnh báo của Budget không cần xác nhận, nhưng nên kiểm tra thư mục spam lần đầu.
