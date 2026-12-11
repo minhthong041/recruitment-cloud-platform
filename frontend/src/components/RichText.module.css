@@ -1,0 +1,24 @@
+.root {
+  overflow-wrap: anywhere;
+}
+
+.root > * {
+  margin-block: 0;
+}
+
+.root > * + * {
+  margin-top: var(--mantine-spacing-xs);
+}
+
+.root ul,
+.root ol {
+  padding-inline-start: 1.5rem;
+}
+
+.root li > p {
+  margin-block: 0;
+}
+
+.root pre {
+  white-space: pre-wrap;
+}

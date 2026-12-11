@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Card, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
+import { Alert, Anchor, Button, Card, Group, MultiSelect, NumberInput, Select, SimpleGrid, Stack, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { IconInfoCircle } from "@tabler/icons-react";
@@ -8,6 +8,7 @@ import { apiGet, apiPatch, apiPost } from "../../api/client.js";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
+import { RichTextarea } from "../../components/RichTextarea.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
 import { blankToNull } from "../../utils/format.js";
 
@@ -172,8 +173,8 @@ function JobForm({ catalog, job, needCompany }) {
                 data={skillOptions}
                 {...form.getInputProps("skill_ids")}
               />
-              <Textarea label="Mô tả công việc" withAsterisk autosize minRows={5} maxRows={16} {...form.getInputProps("description")} />
-              <Textarea label="Yêu cầu" withAsterisk autosize minRows={4} maxRows={16} {...form.getInputProps("requirements")} />
+              <RichTextarea label="Mô tả công việc" withAsterisk minRows={5} maxRows={16} {...form.getInputProps("description")} />
+              <RichTextarea label="Yêu cầu" withAsterisk minRows={4} maxRows={16} {...form.getInputProps("requirements")} />
             </Stack>
           </fieldset>
 
