@@ -1,4 +1,4 @@
-# Điểm vào của hạ tầng. Mỗi nhóm tài nguyên sẽ là một module trong ./modules (làm trong Đợt 1).
+# Điểm vào của hạ tầng. Mỗi nhóm tài nguyên là một module trong ./modules.
 #
 #   modules/network      VPC 2 AZ, subnet public/private, Security Group
 #   modules/database     RDS PostgreSQL (Single-AZ khi dev), DynamoDB tables
