@@ -1,6 +1,6 @@
-# Recruitment Cloud Platform
+# JobStream
 
-Nền tảng kết nối người tìm việc và nhà tuyển dụng, xây dựng theo kiến trúc **Polyglot Microservices** và triển khai trên **AWS**. Đây là đồ án môn Điện toán đám mây của nhóm 3 thành viên.
+JobStream là nền tảng kết nối người tìm việc và nhà tuyển dụng, xây dựng theo kiến trúc **Polyglot Microservices** và triển khai trên **AWS**. Đây là đồ án môn Điện toán đám mây của nhóm 3 thành viên.
 
 - Tổng quan kiến trúc: [docs/project_overview.md](docs/project_overview.md)
 - Kế hoạch 8 tuần: [docs/KeHoach_DoAn_CloudComputing.docx](docs/KeHoach_DoAn_CloudComputing.docx)
