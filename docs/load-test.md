@@ -195,7 +195,8 @@ cho biết năng lực tối đa của API nộp hồ sơ.
    ```
 
    Lệnh lấy token của tài khoản đang đăng nhập (trình duyệt có thể còn token cũ của tài khoản khác). Token dùng được
-   15 phút và có quyền như đang đăng nhập: không gửi cho ai, không lưu vào file.
+   15 phút (lần chạy dài hơn 15 phút phải chia nhỏ và lấy token mới) và có quyền như đang đăng nhập: không gửi cho ai,
+   không lưu vào file.
 
 4. Chạy thử một hồ sơ, rồi chạy thật, ở thư mục gốc của repo:
 
