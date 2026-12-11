@@ -803,6 +803,8 @@ class UserClientTests(TestCase):
             __enter__=lambda s: io.BytesIO(json.dumps(body).encode()), __exit__=lambda *a: False
         )
 
+    # Cố định URL: .env local (chép từ .env.example) đặt USER_SERVICE_URL=http://localhost:8001.
+    @override_settings(USER_SERVICE_URL="http://user-service:8000")
     @mock.patch("jobs.user_client.urlopen")
     def test_ok_and_url(self, urlopen):
         urlopen.return_value = self.response({"company_name": "ABC", "logo_key": None})
