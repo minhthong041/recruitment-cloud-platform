@@ -4,8 +4,8 @@ Mục tiêu: thấy ECS Auto Scaling tự thêm task khi có tải và bớt tas
 
 | API | Kịch bản | Trạng thái |
 |---|---|---|
-| `GET /api/jobs` (công khai, chỉ đọc) | [`load-test/search-jobs.js`](../load-test/search-jobs.js) | Có kịch bản, **chưa chạy trên AWS** |
-| `POST /api/applications` (cần token, ghi dữ liệu) | Chưa có | Xem [Phần nộp hồ sơ](#phần-nộp-hồ-sơ) |
+| `GET /api/jobs` (công khai, chỉ đọc) | [`load-test/search-jobs.js`](../load-test/search-jobs.js) | Đã chạy trên AWS ngày 11/12/2026, xem [Kết quả](#kết-quả) |
+| `POST /api/applications` (cần token, ghi dữ liệu) | Chưa có | Chưa làm, xem [Phần nộp hồ sơ](#phần-nộp-hồ-sơ) |
 
 ## Kịch bản tìm kiếm
 
@@ -56,10 +56,11 @@ Báo cả nhóm trước: web có thể chậm và alarm có thể gửi email t
    k6 run -e BASE_URL=$web -e PEAK_RPS=5 -e RAMP=15s -e HOLD=30s load-test/search-jobs.js
    ```
 
-4. **Chạy thật** (khoảng 13 phút), giữ dashboard mở. Nếu CPU của job-service chưa vượt 60% thì tăng `PEAK_RPS` rồi chạy lại:
+4. **Chạy thật** (khoảng 25 phút), giữ dashboard mở. Nên tăng tải từ từ: với mặc định `RAMP=2m`, 1 task quá tải
+   trước khi Auto Scaling kịp phản ứng và phần lớn request lỗi (xem [lần 1](#vì-sao-lần-1-không-tự-phục-hồi)).
 
    ```powershell
-   k6 run -e BASE_URL=$web -e PEAK_RPS=30 load-test/search-jobs.js
+   k6 run -e BASE_URL=$web -e PEAK_RPS=25 -e RAMP=20m -e HOLD=4m load-test/search-jobs.js
    ```
 
 5. **Chờ khoảng 20 phút** sau khi hết tải để thấy số task giảm, rồi lấy lịch sử tăng giảm và chụp dashboard:
@@ -77,16 +78,62 @@ Báo cả nhóm trước: web có thể chậm và alarm có thể gửi email t
 
 ## Kết quả
 
-Chưa chạy trên AWS. Sau mỗi lần chạy, thêm một dòng và ảnh dashboard:
+Chạy tối 11/12/2026 từ một máy cá nhân, qua CloudFront, với 52 tin mẫu. Giới hạn API Gateway nâng tạm lên 100 request/giây.
+Job Service chạy task 0,25 vCPU, tối thiểu 1 và tối đa 3 task.
 
-| Ngày | API | Đỉnh (request/giây) | Số task (trước → cao nhất → sau) | p95 | Tỉ lệ lỗi | Chi phí |
-|---|---|---:|---|---:|---:|---:|
+| Lần | API | Cách tăng tải | Số task (trước → cao nhất → sau) | Request hoàn thành | p50 | p95 | Tỉ lệ lỗi |
+|---|---|---|---|---:|---:|---:|---:|
+| 1 (22:08–22:20) | `GET /api/jobs` | 1 → 30 request/giây trong 2 phút, giữ 10 phút | 1 → 3 → 1 | 15.096 | 15,06 s | 15,12 s | 75,4% |
+| 2 (22:43–23:01) | `GET /api/jobs` | 1 → khoảng 23 request/giây trong 18,5 phút | 1 → 3 → tắt service | 13.701 | 0,08 s | 15,06 s | 7,1% |
 
-Cost Explorer cập nhật chậm khoảng một ngày, nên cột chi phí điền vào hôm sau.
+Cả hai lần đều không đạt ngưỡng của kịch bản (p95 dưới 2 giây, lỗi dưới 1%), vì có lúc tải vượt sức của các task đang chạy.
+Không có request nào bị 429. Chi phí của đợt test: **chưa có**, điền khi Cost Explorer có số liệu ngày 11/12.
+
+![CloudWatch Dashboard trong lúc chạy hai lần load test](load-test/2026-12-11-dashboard.png)
+
+Số task trên dashboard có lúc lên 5, nhiều khả năng do task cũ và task thay thế cùng chạy một lúc. Auto Scaling không đặt quá 3.
+
+### Nhận xét
+
+- **Một task chịu khoảng 8 request/giây.** Tới 7,4 request/giây p95 vẫn dưới 0,5 giây; ở 8 request/giây CPU chạm 100% và request
+  bắt đầu chờ tới 15 giây rồi lỗi 504.
+- **3 task chịu được 22,6 request/giây**, p95 khoảng 0,2 giây, không lỗi. Bốn kiểu tìm kiếm có p95 gần nhau (163–214 ms).
+- **Auto Scaling cần khoảng 5 phút mới phản ứng.** Ở lần 2, CPU vượt 60% từ 22:47 nhưng 22:52:44 mới có yêu cầu thêm task.
+- **Hết tải thì số task giảm về 1 sau khoảng 21 phút:** lần 1 dừng lúc 22:20:55, còn 2 task lúc 22:38:54 và 1 task lúc 22:41:53.
+- **Nghẽn ở job-service, không phải database.** CPU của RDS cao nhất 37%.
+- **Alarm hoạt động:** ở lần 1, alarm lỗi 5xx bật sau khoảng 3 phút và alarm độ trễ p95 bật sau khoảng 7 phút.
+
+### Lần 2 theo từng giai đoạn
+
+| Thời gian | Tải (request/giây) | p95 mỗi phút | CPU | Request lỗi | Số task |
+|---|---:|---:|---:|---:|---|
+| 22:43–22:48 | 1,2–7,4 | 0,13–0,45 s | 8–83% | 0 | 1 |
+| 22:49–22:52 | 8,0–13,2 | 3,7–15,1 s | 75–100% | 926 | 1, lên 2 ở cuối |
+| 22:53–22:54 | 13,8–15,4 | 15,0 rồi 5,6 s | 51–77% | 48 | 2 |
+| 22:55–23:01 | 15,8–22,6 | 0,15–0,26 s | 40–59% | 0 | 3 |
+
+![Tải, độ trễ, CPU và số task ở lần 2](load-test/2026-12-11-run2.png)
+
+### Vì sao lần 1 không tự phục hồi
+
+Tải tăng nhanh hơn tốc độ thêm task. Task quá tải không kịp trả lời health check của ALB trong 5 giây nên bị coi là hỏng, ECS
+dừng nó và tạo task mới. Số task đang phục vụ vì vậy giảm đi đúng lúc cần nhiều nhất. Log của ECS ghi ít nhất 4 task bị thay như vậy.
+
+Hướng cải thiện, chưa làm:
+
+- Tăng số task tối thiểu trước giờ cao điểm hoặc trước buổi demo.
+- Nới health check để task quá tải tạm thời không bị thay.
+- Thêm task theo số request trên mỗi task, phản ứng sớm hơn so với theo CPU.
+
+### Giới hạn của số liệu
+
+- Mỗi kịch bản chỉ chạy một lần. Lần 2 dự kiến lên 25 request/giây rồi giữ 4 phút, nhưng bị ngắt ở phút 18,5.
+- Ở lần 1, k6 dùng hết 300 người dùng ảo nên bỏ 5.213 lượt gửi; tải thật tới hệ thống thấp hơn 30 request/giây.
+- 52 tin là ít, chưa cho biết tốc độ tìm kiếm khi có nhiều dữ liệu.
 
 ## Phần nộp hồ sơ
 
-Làm sau khi có kết quả tìm kiếm. Cần chốt trước:
+Chưa làm. Cần chốt trước:
 
 - **Token:** app client chỉ cho đăng nhập SRP, nên k6 không tự lấy ID token được.
 - **Dữ liệu:** mỗi ứng viên chỉ nộp một lần cho mỗi tin, nên cần nhiều cặp ứng viên và tin.
