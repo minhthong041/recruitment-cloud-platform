@@ -59,7 +59,7 @@ docker compose exec user-service python manage.py seed_demo_users
 
 # 3. Frontend
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -69,6 +69,28 @@ Mở http://localhost:5173. Khi chạy dev, trang **Đăng nhập** có nút "V�
 Bản local không có SQS, Lambda, S3 và SES, nên **không upload được CV và ảnh, không có thông báo và email**. Muốn thử trọn luồng nộp hồ sơ thì dùng bản trên AWS.
 
 Dừng bằng `Ctrl+C`; `docker compose down` gỡ container và giữ dữ liệu PostgreSQL, thêm `-v` để xóa cả dữ liệu.
+
+### Sau mỗi lần pull
+
+Code mới có thể thêm thư viện. Dừng `npm run dev` nếu đang chạy, rồi chạy ở thư mục gốc của repo:
+
+```powershell
+docker compose up --build -d     # build lại image và chạy nền
+cd frontend; npm ci; cd ..       # cài lại thư viện frontend
+.\scripts\setup-venvs.ps1        # chỉ khi dùng venv; macOS/Linux: bash scripts/setup-venvs.sh
+```
+
+Backend chạy nền nên xem log bằng `docker compose logs -f`, dừng bằng `docker compose stop` (hoặc `down`).
+Nếu đang chạy `docker compose up` ở terminal khác thì dừng phiên đó trước, vì `up -d` sẽ tạo lại container và làm phiên đó thoát.
+Migration tự chạy khi container khởi động, không cần chạy `migrate` bằng tay.
+DynamoDB Local chỉ lưu trong bộ nhớ: container `dynamodb` khởi động lại hoặc bị tạo lại thì dữ liệu hành vi ở local mất, còn bảng được tự tạo lại.
+
+`npm ci` xóa `node_modules` rồi cài đúng theo `package-lock.json`. Trên Windows, `npm run dev` đang chạy có thể khóa file
+và làm lệnh này lỗi `EPERM`. Thiếu thư viện (ví dụ `react-markdown`) thì `npm test` và `npm run build` đều lỗi.
+Chỉ dùng `npm install <tên-gói>` khi thêm thư viện mới.
+
+`setup-venvs` cài lại `requirements-dev.txt` vào venv đã có, nên venv cũ nhận được thư viện mới
+(ví dụ `moto` của recommendation-service, thiếu thì không chạy được test).
 
 ### Frontend
 
