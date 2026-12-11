@@ -9,22 +9,38 @@
 export const RELOAD_STORAGE_KEY = "rcp.chunkReloadAt";
 export const RELOAD_WINDOW_MS = 10_000;
 
+/** Trạng thái của một trang đang chạy: đã gọi reload() thì chờ trang tải lại, không xử lý lỗi nào nữa. */
+export function createReloadState() {
+  return { reloading: false };
+}
+
+const pageState = createReloadState();
+
 export function handleChunkLoadError(
   event,
-  { storage = window.sessionStorage, reload = () => window.location.reload(), now = Date.now() } = {},
+  {
+    storage = window.sessionStorage,
+    reload = () => window.location.reload(),
+    now = Date.now(),
+    state = pageState,
+  } = {},
 ) {
-  let last = 0;
-  try {
-    last = Number(storage.getItem(RELOAD_STORAGE_KEY)) || 0;
-  } catch {
-    // sessionStorage bị chặn: vẫn tải lại, chấp nhận không chống lặp được.
+  // Một trang có thể phát nhiều sự kiện (mỗi file phụ thuộc lỗi một lần, cộng chunk của trang).
+  // Đã gọi reload() thì chặn mọi sự kiện sau, để trang lỗi không chớp lên trước khi trang tải lại xong.
+  if (state.reloading) {
+    event.preventDefault();
+    return true;
   }
-  if (last && now - last < RELOAD_WINDOW_MS) return false;
   try {
+    const last = Number(storage.getItem(RELOAD_STORAGE_KEY)) || 0;
+    if (last && now - last < RELOAD_WINDOW_MS) return false;
     storage.setItem(RELOAD_STORAGE_KEY, String(now));
   } catch {
-    // như trên
+    // sessionStorage bị chặn: không nhớ được lần tải lại trước (biến trong bộ nhớ cũng mất khi trang tải lại),
+    // nên không tự tải lại để tránh lặp vô hạn; trang lỗi có nút "Tải lại" cho người dùng.
+    return false;
   }
+  state.reloading = true;
   event.preventDefault();
   reload();
   return true;

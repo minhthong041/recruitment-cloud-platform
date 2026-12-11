@@ -9,6 +9,7 @@ import { AuthProvider } from "../auth/AuthProvider.jsx";
 import { AppLayout } from "./AppLayout.jsx";
 import { RouteErrorPage } from "../pages/RouteErrorPage.jsx";
 import { lazyPage, routes } from "../router.jsx";
+import "../test/preloadPages.js";
 import { callsTo, mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
 

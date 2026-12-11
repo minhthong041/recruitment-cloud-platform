@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleChunkLoadError, RELOAD_STORAGE_KEY, RELOAD_WINDOW_MS, reloadOnChunkLoadError } from "./chunkReload.js";
+import {
+  createReloadState,
+  handleChunkLoadError,
+  RELOAD_STORAGE_KEY,
+  RELOAD_WINDOW_MS,
+  reloadOnChunkLoadError,
+} from "./chunkReload.js";
 
 function memoryStorage(initial = {}) {
   const data = { ...initial };
@@ -18,7 +24,7 @@ describe("handleChunkLoadError", () => {
     const reload = vi.fn();
     const event = { preventDefault: vi.fn() };
 
-    expect(handleChunkLoadError(event, { storage, reload, now: 50_000 })).toBe(true);
+    expect(handleChunkLoadError(event, { storage, reload, now: 50_000, state: createReloadState() })).toBe(true);
     expect(reload).toHaveBeenCalledOnce();
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(storage.data[RELOAD_STORAGE_KEY]).toBe("50000");
@@ -29,7 +35,14 @@ describe("handleChunkLoadError", () => {
     const reload = vi.fn();
     const event = { preventDefault: vi.fn() };
 
-    expect(handleChunkLoadError(event, { storage, reload, now: 50_000 + RELOAD_WINDOW_MS - 1 })).toBe(false);
+    expect(
+      handleChunkLoadError(event, {
+        storage,
+        reload,
+        now: 50_000 + RELOAD_WINDOW_MS - 1,
+        state: createReloadState(),
+      }),
+    ).toBe(false);
     expect(reload).not.toHaveBeenCalled();
     expect(event.preventDefault).not.toHaveBeenCalled();
   });
@@ -38,11 +51,27 @@ describe("handleChunkLoadError", () => {
     const storage = memoryStorage({ [RELOAD_STORAGE_KEY]: "50000" });
     const reload = vi.fn();
 
-    expect(handleChunkLoadError({ preventDefault() {} }, { storage, reload, now: 50_000 + RELOAD_WINDOW_MS })).toBe(true);
+    const state = createReloadState();
+    expect(
+      handleChunkLoadError({ preventDefault() {} }, { storage, reload, now: 50_000 + RELOAD_WINDOW_MS, state }),
+    ).toBe(true);
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("still reloads when sessionStorage is blocked", () => {
+  it("blocks every later event once a reload has started", () => {
+    const storage = memoryStorage();
+    const reload = vi.fn();
+    const state = createReloadState();
+    const first = { preventDefault: vi.fn() };
+    const second = { preventDefault: vi.fn() };
+
+    expect(handleChunkLoadError(first, { storage, reload, now: 50_000, state })).toBe(true);
+    expect(handleChunkLoadError(second, { storage, reload, now: 50_001, state })).toBe(true);
+    expect(second.preventDefault).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("does not reload when sessionStorage is blocked, so it cannot loop", () => {
     const storage = {
       getItem: () => {
         throw new Error("blocked");
@@ -52,9 +81,11 @@ describe("handleChunkLoadError", () => {
       },
     };
     const reload = vi.fn();
+    const event = { preventDefault: vi.fn() };
 
-    expect(handleChunkLoadError({ preventDefault() {} }, { storage, reload, now: 1 })).toBe(true);
-    expect(reload).toHaveBeenCalledOnce();
+    expect(handleChunkLoadError(event, { storage, reload, now: 1, state: createReloadState() })).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
   });
 });
 

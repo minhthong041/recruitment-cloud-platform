@@ -8,6 +8,7 @@ import { AuthProvider } from "./auth/AuthProvider.jsx";
 import { formatSalary, JobCard } from "./components/JobCard.jsx";
 import { StatusBadge } from "./components/StatusBadge.jsx";
 import { routes } from "./router.jsx";
+import "./test/preloadPages.js";
 import { theme } from "./theme.js";
 
 function signInAs(role) {
