@@ -17,7 +17,7 @@ Khác với v1:
 - **CloudFront là cửa vào duy nhất** của web: `/` tới S3 frontend, `/media/*` tới bucket ảnh (OAC), `/api/*` tới API Gateway.
   Trình duyệt không gọi thẳng API Gateway nên không cần CORS cho API. Upload vẫn đi thẳng lên S3.
 - **ECS Service Connect**: service gọi nhau bằng `http://<tên>-service:8000`, không qua ALB. API nội bộ (`/api/<tên>/internal`)
-  cần header `X-Internal-Token` và bị ALB trả 404 nếu gọi từ ngoài (phần của `jobs` có hiệu lực sau khi apply PR 45).
+  cần header `X-Internal-Token` và bị ALB trả 404 nếu gọi từ ngoài.
 - **Fargate Spot**, mỗi service một task. Auto Scaling để Đợt 4 nên đã bỏ khỏi sơ đồ.
 - **Thông báo** đã dựng trên AWS (PR 45): SQS `application-events` (nhận 3 lần vẫn lỗi thì sang DLQ) → Lambda `notification-consumer` →
   DynamoDB và SES (đang ở sandbox). API Gateway gọi thẳng Lambda `notification-api`.
