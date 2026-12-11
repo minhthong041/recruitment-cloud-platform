@@ -170,14 +170,15 @@ module "messaging" {
 module "monitoring" {
   source = "./modules/monitoring"
 
-  project_name          = var.project_name
-  alert_emails          = var.budget_alert_emails
-  api_id                = module.api.api_id
-  ecs_cluster_name      = module.compute.ecs_cluster_name
-  ecs_service_names     = module.compute.ecs_service_names
-  queue_name            = module.messaging.events_queue_name
-  dlq_name              = module.messaging.events_dlq_name
-  lambda_function_names = values(module.messaging.function_names)
+  project_name            = var.project_name
+  alert_emails            = var.budget_alert_emails
+  api_id                  = module.api.api_id
+  ecs_cluster_name        = module.compute.ecs_cluster_name
+  ecs_service_names       = module.compute.ecs_service_names
+  rds_instance_identifier = module.database.rds_instance_identifier
+  queue_name              = module.messaging.events_queue_name
+  dlq_name                = module.messaging.events_dlq_name
+  lambda_function_names   = values(module.messaging.function_names)
 }
 
 module "cdn" {

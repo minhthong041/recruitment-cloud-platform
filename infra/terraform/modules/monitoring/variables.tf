@@ -23,6 +23,11 @@ variable "ecs_service_names" {
   type        = list(string)
 }
 
+variable "rds_instance_identifier" {
+  description = "Tên (DB identifier) của RDS instance hiển thị trên dashboard"
+  type        = string
+}
+
 variable "dlq_name" {
   description = "Tên dead-letter queue của hàng đợi sự kiện hồ sơ"
   type        = string
