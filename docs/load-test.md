@@ -20,7 +20,9 @@ bộ lọc, từ khóa kèm bộ lọc. k6 in p95 riêng cho từng kiểu.
 | `HOLD` | `10m` | Thời gian giữ đỉnh |
 
 Giữ đỉnh 10 phút vì Auto Scaling cần CPU trên 60% trong khoảng 3 phút mới thêm task, rồi task mới mất thêm 1 đến 2 phút để nhận
-request. k6 báo không đạt khi p95 từ 2 giây, lỗi từ 1%, hoặc có request bị API Gateway chặn (429).
+request. Trước khi bắn tải, kịch bản gọi thử từng truy vấn và dừng nếu có truy vấn lỗi hoặc không ra tin nào.
+
+k6 báo không đạt khi p95 từ 2 giây, lỗi từ 1%, hoặc có request bị API Gateway chặn (429).
 
 Cài [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) trên Windows:
 
@@ -28,7 +30,7 @@ Cài [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) trên Windows:
 winget install --id GrafanaLabs.k6 --source winget
 ```
 
-Thử kịch bản ở local (job-service đang chạy ở cổng 8002):
+Thử kịch bản ở local (job-service đang chạy ở cổng 8002 và đã nạp `seed_demo_jobs`):
 
 ```powershell
 k6 run -e PEAK_RPS=3 -e RAMP=5s -e HOLD=10s load-test/search-jobs.js
@@ -66,10 +68,10 @@ Báo cả nhóm trước: web có thể chậm và alarm có thể gửi email t
    aws application-autoscaling describe-scaling-activities --service-namespace ecs --resource-id service/recruitment-cluster/job-service --query "ScalingActivities[:10].[StartTime,Description,Cause]" --output table
    ```
 
-6. **Dọn lại:** tắt service và trả giới hạn về 20 request/giây (không truyền `api_rate_limit` là về mặc định). Không dùng RDS nữa
-   thì stop.
+6. **Dọn lại:** tắt service và trả giới hạn về 20 request/giây. Không dùng RDS nữa thì stop.
 
    ```powershell
+   # Không truyền lại api_rate_limit: giới hạn tự về mặc định 20 request/giây.
    terraform apply "-var=services_enabled=false"
    ```
 

@@ -15,10 +15,11 @@ const throttled = new Rate("throttled");
 const SEARCHES = [
   { name: "newest", queries: [""] },
   { name: "keyword", queries: ["q=kế toán", "q=marketing", "q=python", "q=nhân viên", "q=kho"] },
-  { name: "filter", queries: ["province_code=01", "province_code=79", "skills=sales", "skills=python,react", "salary_min=15000000"] },
+  { name: "filter", queries: ["province_code=01", "province_code=79", "skills=excel", "skills=python,react", "salary_min=15000000"] },
   { name: "keyword_filter", queries: ["q=nhân viên&province_code=79", "q=kế toán&ordering=salary_desc"] },
 ];
 
+const jobsUrl = (query) => `${BASE_URL}/api/jobs${query && `?${encodeURI(query)}`}`;
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 export const options = {
@@ -47,17 +48,19 @@ export const options = {
   summaryTrendStats: ["avg", "med", "p(95)", "p(99)", "max"],
 };
 
-// Dừng ngay nếu service đang tắt hoặc sai địa chỉ, thay vì bắn hàng nghìn request lỗi.
+// Gọi thử mỗi truy vấn một lần. Dừng ngay nếu service đang tắt, hoặc có truy vấn không ra tin nào: truy vấn rỗng chạy nhẹ
+// hơn nên làm p95 đẹp hơn thực tế.
 export function setup() {
-  const res = http.get(`${BASE_URL}/api/jobs`, { tags: { name: "setup" } });
-  if (res.status !== 200) throw new Error(`GET ${BASE_URL}/api/jobs trả ${res.status}: service đã bật chưa?`);
-  console.log(`${res.json("count")} tin đang mở, đỉnh ${PEAK_RPS} request/giây`);
+  for (const query of SEARCHES.flatMap(({ queries }) => queries)) {
+    const res = http.get(jobsUrl(query), { tags: { name: "setup" } });
+    if (res.status !== 200) throw new Error(`GET ${res.url} trả ${res.status}: service đã bật chưa?`);
+    if (!res.json("count")) throw new Error(`GET ${res.url} không ra tin nào: đã nạp seed_demo_jobs chưa?`);
+  }
 }
 
 export default function () {
   const search = pick(SEARCHES);
-  const query = encodeURI(pick(search.queries));
-  const res = http.get(`${BASE_URL}/api/jobs${query && `?${query}`}`, { tags: { name: search.name }, timeout: "30s" });
+  const res = http.get(jobsUrl(pick(search.queries)), { tags: { name: search.name }, timeout: "30s" });
   throttled.add(res.status === 429);
   check(res, { "trả 200": (r) => r.status === 200 });
 }
