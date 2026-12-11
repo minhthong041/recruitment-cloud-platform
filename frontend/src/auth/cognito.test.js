@@ -197,11 +197,14 @@ describe("cognitoErrorMessage", () => {
     expect(cognito.cognitoErrorMessage(named(name))).toBe(message);
   });
 
-  it("uses the reset-password wording when given overrides", () => {
-    const msg = (name) => cognito.cognitoErrorMessage(named(name), cognito.RESET_PASSWORD_MESSAGES);
-    expect(msg("InvalidParameterException")).toMatch(/chưa xác nhận email/);
-    expect(msg("CodeMismatchException")).toBe("Mã xác nhận không đúng.");
-    expect(msg("NotAuthorizedException")).not.toBe("Email hoặc mật khẩu không đúng.");
+  it("uses step-specific reset-password wording when given overrides", () => {
+    const req = (name) => cognito.cognitoErrorMessage(named(name), cognito.REQUEST_RESET_MESSAGES);
+    const confirm = (name) => cognito.cognitoErrorMessage(named(name), cognito.CONFIRM_RESET_MESSAGES);
+    expect(req("InvalidParameterException")).toMatch(/chưa xác nhận email/);
+    expect(confirm("InvalidParameterException")).toBe("Thông tin không hợp lệ, vui lòng kiểm tra mã và mật khẩu mới.");
+    expect(confirm("UserNotFoundException")).toBe("Mã xác nhận không đúng.");
+    expect(confirm("CodeMismatchException")).toBe("Mã xác nhận không đúng.");
+    expect(confirm("NotAuthorizedException")).not.toBe("Email hoặc mật khẩu không đúng.");
   });
 
   it("handles a missing error", () => {

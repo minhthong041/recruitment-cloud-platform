@@ -123,10 +123,16 @@ const MESSAGES = {
   UnsupportedSignInStep: "Tài khoản cần xử lý thêm (ví dụ đặt lại mật khẩu) trước khi đăng nhập, vui lòng liên hệ quản trị.",
 };
 
-// Cùng tên lỗi nhưng nghĩa khác khi đặt lại mật khẩu.
-export const RESET_PASSWORD_MESSAGES = {
-  // Tài khoản chưa xác nhận email: Cognito không có địa chỉ đã xác minh để gửi mã.
-  InvalidParameterException: "Không gửi được mã: tài khoản chưa xác nhận email. Hãy đăng nhập để nhận lại mã xác nhận.",
+// Bước 1 (gửi mã): InvalidParameterException nghĩa là tài khoản chưa xác nhận email.
+export const REQUEST_RESET_MESSAGES = {
+  InvalidParameterException:
+    "Không gửi được mã: tài khoản chưa xác nhận email. Hãy xác nhận email trước rồi đặt lại mật khẩu.",
+  NotAuthorizedException: "Không đặt lại được mật khẩu cho tài khoản này, vui lòng liên hệ quản trị.",
+};
+
+// Bước 2 (đặt lại mật khẩu): cùng tên lỗi nhưng mang nghĩa khác lúc đăng nhập/xác nhận đăng ký.
+export const CONFIRM_RESET_MESSAGES = {
+  InvalidParameterException: "Thông tin không hợp lệ, vui lòng kiểm tra mã và mật khẩu mới.",
   UserNotFoundException: "Mã xác nhận không đúng.",
   NotAuthorizedException: "Không đặt lại được mật khẩu cho tài khoản này, vui lòng liên hệ quản trị.",
 };

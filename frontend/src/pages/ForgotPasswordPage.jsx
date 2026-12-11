@@ -10,11 +10,12 @@ import { targetAfterLogin } from "../auth/redirect.js";
 import { PageHeader } from "../components/PageHeader.jsx";
 import { COGNITO_NOT_CONFIGURED } from "./LoginPage.jsx";
 
-function ErrorAlert({ message }) {
+function ErrorAlert({ message, children }) {
   if (!message) return null;
   return (
     <Alert color="red" icon={<IconAlertCircle />}>
       {message}
+      {children}
     </Alert>
   );
 }
@@ -30,24 +31,30 @@ function BackToLogin() {
   );
 }
 
-function RequestForm({ onSent }) {
+function RequestForm({ initialEmail, onSent }) {
   const { requestPasswordReset } = useAuth();
   const location = useLocation();
   const [error, setError] = useState(null);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const form = useForm({
-    initialValues: { email: location.state?.email ?? "" },
+    initialValues: { email: initialEmail },
     validate: { email: isEmail("Email không hợp lệ.") },
   });
 
   async function handleSubmit({ email }) {
+    const trimmed = email.trim();
     setError(null);
+    setUnconfirmedEmail(null);
     setSubmitting(true);
     try {
-      await requestPasswordReset(email.trim());
-      onSent(email.trim());
+      await requestPasswordReset(trimmed);
+      onSent(trimmed);
     } catch (err) {
       setError(err.message);
+      if (err.code === "InvalidParameterException") {
+        setUnconfirmedEmail(trimmed);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -57,7 +64,19 @@ function RequestForm({ onSent }) {
     <form onSubmit={form.onSubmit(handleSubmit)} noValidate>
       <Stack>
         <Text size="sm">Nhập email đã đăng ký, hệ thống sẽ gửi mã để đặt lại mật khẩu.</Text>
-        <ErrorAlert message={error} />
+        <ErrorAlert message={error}>
+          {unconfirmedEmail && (
+            <Text size="sm" mt={4}>
+              <Anchor
+                component={Link}
+                to="/register"
+                state={{ confirmEmail: unconfirmedEmail, from: location.state?.from }}
+              >
+                Đi tới xác nhận email
+              </Anchor>
+            </Text>
+          )}
+        </ErrorAlert>
         <TextInput label="Email" type="email" autoComplete="email" required {...form.getInputProps("email")} />
         <Button type="submit" loading={submitting}>
           Gửi mã
@@ -122,9 +141,9 @@ function ResetForm({ email, onBack }) {
           label="Mã xác nhận"
           inputMode="numeric"
           autoComplete="one-time-code"
-          maxLength={6}
           required
           {...form.getInputProps("code")}
+          onChange={(event) => form.setFieldValue("code", event.currentTarget.value.replace(/\s+/g, "").slice(0, 6))}
         />
         <PasswordInput
           label="Mật khẩu mới"
@@ -158,7 +177,8 @@ function ResetForm({ email, onBack }) {
 export default function ForgotPasswordPage() {
   const { isMock, cognitoReady, isAuthenticated, role } = useAuth();
   const location = useLocation();
-  const [email, setEmail] = useState(null);
+  const [draftEmail, setDraftEmail] = useState(() => location.state?.email ?? "");
+  const [sentEmail, setSentEmail] = useState(null);
 
   if (isAuthenticated) {
     return <Navigate to={targetAfterLogin(location.state?.from, role)} replace />;
@@ -180,10 +200,18 @@ export default function ForgotPasswordPage() {
         {COGNITO_NOT_CONFIGURED}
       </Alert>
     );
-  } else if (email) {
-    content = <ResetForm email={email} onBack={() => setEmail(null)} />;
+  } else if (sentEmail) {
+    content = <ResetForm email={sentEmail} onBack={() => setSentEmail(null)} />;
   } else {
-    content = <RequestForm onSent={setEmail} />;
+    content = (
+      <RequestForm
+        initialEmail={draftEmail}
+        onSent={(value) => {
+          setDraftEmail(value);
+          setSentEmail(value);
+        }}
+      />
+    );
   }
 
   return (
