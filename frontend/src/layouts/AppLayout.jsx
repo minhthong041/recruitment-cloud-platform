@@ -36,6 +36,7 @@ import { BRAND_NAME, BrandMark, BrandWordmark } from "../components/BrandLogo.js
 import { useMyAvatar } from "../hooks/useMyAvatar.js";
 import { useUnreadCount } from "../hooks/useUnreadCount.js";
 import classes from "./AppLayout.module.css";
+import { scrollKey } from "../utils/scroll.js";
 import { SiteFooter } from "./SiteFooter.jsx";
 
 // Đứng trước các mục theo vai trò.
@@ -299,7 +300,7 @@ export function AppLayout() {
   return (
     <AppShell header={{ height: 60 }} bg="gray.0">
       {/* Mở trang mới (ví dụ link ở footer) thì cuộn lên đầu; Quay lại thì về chỗ cũ. */}
-      <ScrollRestoration />
+      <ScrollRestoration getKey={scrollKey} />
       <AppShell.Header>
         <Container h="100%">
           <Group h="100%" justify="space-between" wrap="nowrap">

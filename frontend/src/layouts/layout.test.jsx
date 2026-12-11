@@ -278,6 +278,19 @@ describe("Trang Chính sách và Bảo mật", () => {
     expect(screen.getByText(/Ảnh đại diện và logo công ty là ảnh công khai/)).toBeInTheDocument();
   });
 
+  it("typing another address in the same tab opens the page at the top", async () => {
+    // Trang tải mới nào cũng có khóa lịch sử "default"; vị trí cuộn của trang trước lưu theo khóa đó.
+    sessionStorage.setItem("react-router-scroll-positions", JSON.stringify({ default: 1500 }));
+    mockApi({});
+    vi.spyOn(window, "scrollTo");
+
+    renderAt("/privacy");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Chính sách bảo mật" })).toBeInTheDocument();
+    await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 0));
+    expect(window.scrollTo).not.toHaveBeenCalledWith(0, 1500);
+  });
+
   it("policy page lists numbered sections", async () => {
     mockApi({});
     renderAt("/policy");

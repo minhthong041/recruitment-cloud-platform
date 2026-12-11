@@ -50,7 +50,7 @@ Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡])
   `logo_key` của công ty); chưa có hồ sơ thì chuyển tới trang hồ sơ. Avatar góc phải hiện cùng ảnh. Form hồ sơ đang mở nhận
   key mới qua sự kiện `rcp:avatar-changed`, nên bấm "Lưu" sau đó không đặt lại ảnh cũ.
 - Điện thoại: tên web cỡ chữ nhỏ, một dòng; dưới 360px chỉ còn biểu tượng logo để chuông và avatar không bị đè.
-- Mở trang mới thì cuộn lên đầu (`ScrollRestoration`); bấm Quay lại thì về vị trí cũ.
+- Mở trang mới (bấm link hoặc gõ địa chỉ) thì cuộn lên đầu; bấm Quay lại hoặc tải lại trang thì về vị trí cũ (`ScrollRestoration` với khóa trong `src/utils/scroll.js`).
 - Khách: Trang chủ · Về chúng tôi · Việc làm.
 - Menu ứng viên: Trang chủ · Về chúng tôi · Việc làm · Hồ sơ của tôi · Việc đã nộp.
 - Menu nhà tuyển dụng: Trang chủ · Về chúng tôi · Việc làm · Công ty · Tin tuyển dụng · Hồ sơ nhận được.

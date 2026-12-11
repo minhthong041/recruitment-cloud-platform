@@ -8,7 +8,10 @@ import { RouterProvider } from "react-router/dom";
 import { AuthProvider } from "./auth/AuthProvider.jsx";
 import { createAppRouter } from "./router.jsx";
 import { theme } from "./theme.js";
+import { forgetScrollOnNewVisit } from "./utils/scroll.js";
 
+// Phải chạy trước khi router đọc vị trí cuộn đã lưu.
+forgetScrollOnNewVisit();
 const router = createAppRouter();
 
 createRoot(document.getElementById("root")).render(
