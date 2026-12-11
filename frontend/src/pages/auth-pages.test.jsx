@@ -23,6 +23,8 @@ vi.mock("../auth/cognito.js", async (importOriginal) => {
     register: vi.fn(),
     confirmRegistration: vi.fn(),
     resendCode: vi.fn(),
+    requestPasswordReset: vi.fn(),
+    confirmPasswordReset: vi.fn(),
   };
 });
 
@@ -98,6 +100,15 @@ describe("Đăng nhập (Cognito)", () => {
   it("links to the register page", async () => {
     renderAt("/login");
     expect(await screen.findByRole("link", { name: /Chưa có tài khoản/ })).toHaveAttribute("href", "/register");
+  });
+
+  it("forgot-password link carries the typed email", async () => {
+    const user = userEvent.setup();
+    const router = renderAt("/login");
+    await user.type(await screen.findByRole("textbox", { name: "Email" }), "hr@example.com");
+    await user.click(screen.getByRole("link", { name: "Quên mật khẩu?" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/forgot-password"));
+    expect(await screen.findByRole("textbox", { name: "Email" })).toHaveValue("hr@example.com");
   });
 });
 
@@ -216,5 +227,111 @@ describe("Đăng ký (Cognito)", () => {
     vi.stubEnv("VITE_AUTH_MODE", "mock");
     renderAt("/register");
     expect(await screen.findByText(/Chế độ thử không cần đăng ký/)).toBeInTheDocument();
+  });
+});
+
+async function requestCode(user, email = "hr@example.com") {
+  await user.type(await screen.findByRole("textbox", { name: "Email" }), email);
+  await user.click(screen.getByRole("button", { name: "Gửi mã" }));
+}
+
+async function fillReset(user, { code = "123456", password = "Newpass1", again = password } = {}) {
+  await user.type(await screen.findByRole("textbox", { name: "Mã xác nhận" }), code);
+  await user.type(screen.getByLabelText(/^Mật khẩu mới/), password);
+  await user.type(screen.getByLabelText(/^Nhập lại mật khẩu mới/), again);
+  await user.click(screen.getByRole("button", { name: "Đặt lại mật khẩu" }));
+}
+
+describe("Quên mật khẩu (Cognito)", () => {
+  it("sends the code then resets the password and goes to login", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.requestPasswordReset).mockResolvedValue(undefined);
+    vi.mocked(cognito.confirmPasswordReset).mockResolvedValue(undefined);
+    const router = renderAt("/forgot-password");
+    await requestCode(user);
+    expect(cognito.requestPasswordReset).toHaveBeenCalledWith("hr@example.com");
+    expect(await screen.findByText(/mã đặt lại mật khẩu đã được gửi/)).toBeInTheDocument();
+    await fillReset(user);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    expect(cognito.confirmPasswordReset).toHaveBeenCalledWith("hr@example.com", "123456", "Newpass1");
+    expect(await screen.findByText(/Đã đặt lại mật khẩu/)).toBeInTheDocument();
+  });
+
+  it("weak or mismatched password is rejected before calling Cognito", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.requestPasswordReset).mockResolvedValue(undefined);
+    renderAt("/forgot-password");
+    await requestCode(user);
+    await fillReset(user, { password: "short" });
+    expect(await screen.findByText(/Mật khẩu chưa đủ mạnh/)).toBeInTheDocument();
+    expect(cognito.confirmPasswordReset).not.toHaveBeenCalled();
+  });
+
+  it("wrong code shows the message and stays on the page", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.requestPasswordReset).mockResolvedValue(undefined);
+    vi.mocked(cognito.confirmPasswordReset).mockRejectedValue(named("CodeMismatchException"));
+    const router = renderAt("/forgot-password");
+    await requestCode(user);
+    await fillReset(user);
+    expect(await screen.findByText("Mã xác nhận không đúng.")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/forgot-password");
+  });
+
+  it("unconfirmed account explains why no code is sent and links to confirm email", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.requestPasswordReset).mockRejectedValue(named("InvalidParameterException"));
+    const router = renderAt("/forgot-password");
+    await requestCode(user);
+    expect(await screen.findByText(/tài khoản chưa xác nhận email/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Mã xác nhận" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Đi tới xác nhận email" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/register"));
+    expect(await screen.findByText(/chưa xác nhận email/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Gửi lại mã" })).toBeInTheDocument();
+  });
+
+  it("step 2 InvalidParameterException does not show the unconfirmed-email message", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.requestPasswordReset).mockResolvedValue(undefined);
+    vi.mocked(cognito.confirmPasswordReset).mockRejectedValue(named("InvalidParameterException"));
+    renderAt("/forgot-password");
+    await requestCode(user);
+    await fillReset(user);
+    expect(await screen.findByText("Thông tin không hợp lệ, vui lòng kiểm tra mã và mật khẩu mới.")).toBeInTheDocument();
+  });
+
+  it("pasting a code with spaces strips whitespace without truncating the last digit", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.requestPasswordReset).mockResolvedValue(undefined);
+    vi.mocked(cognito.confirmPasswordReset).mockResolvedValue(undefined);
+    const router = renderAt("/forgot-password");
+    await requestCode(user);
+    const codeInput = await screen.findByRole("textbox", { name: "Mã xác nhận" });
+    await user.click(codeInput);
+    await user.paste(" 123456");
+    expect(codeInput).toHaveValue("123456");
+    await user.type(screen.getByLabelText(/^Mật khẩu mới/), "Newpass1");
+    await user.type(screen.getByLabelText(/^Nhập lại mật khẩu mới/), "Newpass1");
+    await user.click(screen.getByRole("button", { name: "Đặt lại mật khẩu" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    expect(cognito.confirmPasswordReset).toHaveBeenCalledWith("hr@example.com", "123456", "Newpass1");
+  });
+
+  it("resends the code and keeps the typed email when switching back", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.requestPasswordReset).mockResolvedValue(undefined);
+    renderAt("/forgot-password");
+    await requestCode(user);
+    await user.click(await screen.findByRole("button", { name: "Gửi lại mã" }));
+    await waitFor(() => expect(cognito.requestPasswordReset).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole("button", { name: "Dùng email khác" }));
+    expect(await screen.findByRole("textbox", { name: "Email" })).toHaveValue("hr@example.com");
+  });
+
+  it("mock mode explains there is no reset", async () => {
+    vi.stubEnv("VITE_AUTH_MODE", "mock");
+    renderAt("/forgot-password");
+    expect(await screen.findByText(/không có chức năng đặt lại mật khẩu/)).toBeInTheDocument();
   });
 });
