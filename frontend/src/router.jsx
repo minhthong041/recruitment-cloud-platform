@@ -65,6 +65,7 @@ const EmployerApplicationsPage = lazyPage(() => import("./pages/employer/Applica
 const CompanyProfilePage = lazyPage(() => import("./pages/employer/CompanyProfilePage.jsx"));
 const JobFormPage = lazyPage(() => import("./pages/employer/JobFormPage.jsx"));
 const EmployerJobsPage = lazyPage(() => import("./pages/employer/JobsPage.jsx"));
+const ForgotPasswordPage = lazyPage(() => import("./pages/ForgotPasswordPage.jsx"));
 const HomePage = lazyPage(() => import("./pages/HomePage.jsx"));
 const JobDetailPage = lazyPage(() => import("./pages/JobDetailPage.jsx"));
 const JobsPage = lazyPage(() => import("./pages/JobsPage.jsx"));
@@ -96,6 +97,7 @@ export const routes = [
           { path: "/companies/:id", element: <CompanyPage /> },
           { path: "/login", element: <LoginPage /> },
           { path: "/register", element: <RegisterPage /> },
+          { path: "/forgot-password", element: <ForgotPasswordPage /> },
           { path: "/status", element: <StatusPage /> },
           {
             element: <RequireRole />,
