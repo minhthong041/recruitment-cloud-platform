@@ -4,7 +4,7 @@ from fastapi import FastAPI
 
 from app.clients import create_http_client
 from app.errors import install_error_handlers
-from app.routers import events, health
+from app.routers import events, health, recommendations
 
 API_PREFIX = "/api/recommendations"
 
@@ -27,3 +27,4 @@ install_error_handlers(app)  # lỗi validate trả 400 {field: [msg]} giống U
 
 app.include_router(health.router, prefix=API_PREFIX)
 app.include_router(events.router, prefix=API_PREFIX)
+app.include_router(recommendations.router, prefix=API_PREFIX)
