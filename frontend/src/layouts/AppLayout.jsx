@@ -18,7 +18,6 @@ import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import {
   IconBell,
-  IconBriefcase2,
   IconBuilding,
   IconCamera,
   IconChevronDown,
@@ -30,11 +29,13 @@ import {
   IconUser,
 } from "@tabler/icons-react";
 import { useEffect, useRef } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLE_LABELS, ROLES } from "../auth/mode.js";
+import { BRAND_NAME, BrandMark, BrandWordmark } from "../components/BrandLogo.jsx";
 import { useMyAvatar } from "../hooks/useMyAvatar.js";
 import { useUnreadCount } from "../hooks/useUnreadCount.js";
+import classes from "./AppLayout.module.css";
 import { SiteFooter } from "./SiteFooter.jsx";
 
 // Đứng trước các mục theo vai trò.
@@ -147,10 +148,9 @@ function NotificationBell() {
 function Brand({ withChevron = false }) {
   return (
     <Group gap={6} wrap="nowrap">
-      <IconBriefcase2 size={24} color="var(--mantine-primary-color-filled)" />
-      <Text fw={700} c="peacock.7">
-        Recruitment Cloud
-      </Text>
+      <BrandMark size={32} />
+      {/* Một dòng; chữ nhỏ hơn trên điện thoại để chừa chỗ cho chuông và avatar. */}
+      <BrandWordmark fz={{ base: "md", sm: "lg" }} className={classes.brandText} />
       {withChevron && <IconChevronDown size={16} color="var(--mantine-color-peacock-7)" />}
     </Group>
   );
@@ -168,7 +168,8 @@ function BrandMenu({ avatar }) {
 
   if (!isAuthenticated || !links) {
     return (
-      <UnstyledButton component={Link} to="/">
+      // aria-label: trên màn rất hẹp chữ logo bị ẩn, link vẫn cần tên.
+      <UnstyledButton component={Link} to="/" aria-label={BRAND_NAME}>
         <Brand />
       </UnstyledButton>
     );
@@ -178,7 +179,7 @@ function BrandMenu({ avatar }) {
     <>
       <Menu position="bottom-start" width={260} withArrow shadow="md">
         <Menu.Target>
-          <UnstyledButton aria-label="Menu tài khoản">
+          <UnstyledButton aria-label={`${BRAND_NAME}, mở menu`}>
             <Brand withChevron />
           </UnstyledButton>
         </Menu.Target>
@@ -232,7 +233,7 @@ function AccountArea({ avatar }) {
 
   if (!isAuthenticated) {
     return (
-      <Group gap="xs">
+      <Group gap="xs" wrap="nowrap">
         <Button component={Link} to="/login" variant="default" size="sm">
           Đăng nhập
         </Button>
@@ -244,7 +245,7 @@ function AccountArea({ avatar }) {
   }
 
   return (
-    <Group gap="sm">
+    <Group gap="sm" wrap="nowrap">
       <NotificationBell />
       <Menu position="bottom-end" withArrow>
         <Menu.Target>
@@ -297,10 +298,12 @@ export function AppLayout() {
 
   return (
     <AppShell header={{ height: 60 }} bg="gray.0">
+      {/* Mở trang mới (ví dụ link ở footer) thì cuộn lên đầu; Quay lại thì về chỗ cũ. */}
+      <ScrollRestoration />
       <AppShell.Header>
         <Container h="100%">
           <Group h="100%" justify="space-between" wrap="nowrap">
-            <Group gap="md" wrap="nowrap">
+            <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
               <Burger opened={opened} onClick={toggle} hiddenFrom="lg" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
               <BrandMenu avatar={avatar} />
               <DesktopNav />

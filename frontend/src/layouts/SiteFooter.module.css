@@ -30,3 +30,10 @@ a.link:hover {
     grid-template-columns: 1.2fr 1.8fr 1fr 1fr;
   }
 }
+
+.logoBadge {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-white);
+}

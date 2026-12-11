@@ -33,7 +33,7 @@ Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡])
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ [≡] Recruitment Cloud   Việc làm  <menu theo vai trò>        (🔔 3)  (N) │  ← AppShell.Header, cao 60
+│ [≡] [logo] JobStream    Việc làm  <menu theo vai trò>        (🔔 3)  (N) │  ← AppShell.Header, cao 60
 ├──────────────────────────────────────────────────────────────────────────┤
 │  PageHeader: Tiêu đề trang                           [Nút hành động]     │
 │  Mô tả ngắn                                                              │
@@ -42,10 +42,15 @@ Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡])
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
+- Tên web **JobStream**, biểu tượng ở `frontend/public/logo.png` (nền trong suốt), chữ hai màu như logo. Tab trình duyệt dùng
+  `favicon.ico` và các PNG trong `frontend/public` (khai báo ở `index.html`).
 - Logo: khách bấm về trang chủ `/`; đã đăng nhập thì mở menu: avatar + tên + vai trò, [Đổi ảnh đại diện], các trang theo vai trò
   (ứng viên: Hồ sơ của tôi · Việc đã nộp · Gợi ý việc làm; nhà tuyển dụng: Công ty · Tin tuyển dụng · Hồ sơ nhận được).
   Đổi ảnh: upload qua `POST /api/applications/uploads` rồi `PUT` lại hồ sơ với key mới (ứng viên `avatar_key`, nhà tuyển dụng
-  `logo_key` của công ty); chưa có hồ sơ thì chuyển tới trang hồ sơ. Avatar góc phải hiện cùng ảnh.
+  `logo_key` của công ty); chưa có hồ sơ thì chuyển tới trang hồ sơ. Avatar góc phải hiện cùng ảnh. Form hồ sơ đang mở nhận
+  key mới qua sự kiện `rcp:avatar-changed`, nên bấm "Lưu" sau đó không đặt lại ảnh cũ.
+- Điện thoại: tên web cỡ chữ nhỏ, một dòng; dưới 360px chỉ còn biểu tượng logo để chuông và avatar không bị đè.
+- Mở trang mới thì cuộn lên đầu (`ScrollRestoration`); bấm Quay lại thì về vị trí cũ.
 - Khách: Trang chủ · Về chúng tôi · Việc làm.
 - Menu ứng viên: Trang chủ · Về chúng tôi · Việc làm · Hồ sơ của tôi · Việc đã nộp.
 - Menu nhà tuyển dụng: Trang chủ · Về chúng tôi · Việc làm · Công ty · Tin tuyển dụng · Hồ sơ nhận được.
@@ -162,9 +167,11 @@ Công ty đang tuyển nhiều
 
 Không có kết quả: `EmptyState` "Không tìm thấy việc làm phù hợp". Ứng viên đã đăng nhập: ghi sự kiện `CLICK` khi bấm thẻ (`POST /api/recommendations/events`).
 
-Ứng viên có thêm nút chuyển [Tất cả việc làm | Gợi ý cho bạn] dưới dải công ty. "Gợi ý cho bạn" (`?view=recommended`) thay hàng
+Ứng viên có thêm nút chuyển [Tất cả việc làm | Gợi ý cho bạn] ngay dưới khối tìm kiếm, trên dải công ty (điện thoại: chữ nhỏ,
+trải hết bề ngang). "Gợi ý cho bạn" (`?view=recommended`) thay hàng
 nút lọc và lưới kết quả bằng việc làm gợi ý (`GET /api/recommendations?limit=12`): câu giải thích theo `strategy`, thẻ kèm lý do,
-nút [Làm mới]; bấm thẻ ghi `CLICK` với `source = recommendation`. Bấm [Tìm việc] hoặc chọn lại "Tất cả việc làm" thì về danh sách.
+nút [Làm mới]; bấm thẻ ghi `CLICK` với `source = recommendation`. Ở chế độ này trang không gọi `GET /api/jobs` cho danh sách
+bị ẩn. Bấm [Tìm việc] hoặc chọn lại "Tất cả việc làm" thì về danh sách.
 
 ## Chi tiết tin (`/jobs/:id`)
 

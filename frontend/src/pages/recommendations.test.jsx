@@ -53,11 +53,13 @@ const JOBS_PAGE = {
 const mockApi = (routes) => mockRoutes({ ...JOBS_PAGE, ...routes });
 const RECOMMENDED = "/jobs?view=recommended";
 
-function renderAt(path) {
-  sessionStorage.setItem(
-    "rcp.mockUser",
-    JSON.stringify({ sub: SUB, email: "candidate@example.com", "cognito:groups": ["candidate"] }),
-  );
+function renderAt(path, role = "candidate") {
+  if (role) {
+    sessionStorage.setItem(
+      "rcp.mockUser",
+      JSON.stringify({ sub: MOCK_SUBS[role], email: `${role}@example.com`, "cognito:groups": [role] }),
+    );
+  }
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(
     <MantineProvider theme={theme}>
@@ -84,6 +86,12 @@ describe("Việc làm – chế độ Gợi ý cho bạn", () => {
     expect(within(cards[1]).queryByRole("list")).toBeNull();
     expect(screen.getByText(/những việc bạn đã xem/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Thêm kỹ năng vào hồ sơ" })).toBeNull();
+
+    // Danh sách tìm kiếm bị ẩn nên không tải (lời gọi /api/jobs còn lại là dải công ty, không có `page`).
+    const searchCalls = callsTo(fetch, "GET", "/api/jobs").filter((c) =>
+      new URL(c.url, "http://localhost").searchParams.has("page"),
+    );
+    expect(searchCalls).toHaveLength(0);
 
     const call = callsTo(fetch, "GET", "/api/recommendations")[0];
     expect(new URL(call.url, "http://localhost").searchParams.get("limit")).toBe(String(LIMIT));
@@ -183,17 +191,12 @@ describe("Việc làm – nút chuyển chế độ", () => {
     expect(router.state.location.pathname).toBe("/jobs");
   });
 
-  it("guests and employers do not see the switch", async () => {
-    sessionStorage.removeItem("rcp.mockUser");
+  it.each([
+    ["guests", null],
+    ["employers", "employer"],
+  ])("%s do not see the switch", async (_, role) => {
     const fetch = mockApi({});
-    const router = createMemoryRouter(routes, { initialEntries: [RECOMMENDED] });
-    render(
-      <MantineProvider theme={theme}>
-        <AuthProvider>
-          <RouterProvider router={router} />
-        </AuthProvider>
-      </MantineProvider>,
-    );
+    renderAt(RECOMMENDED, role);
 
     expect(await screen.findByText("Không tìm thấy việc làm phù hợp")).toBeInTheDocument();
     expect(screen.queryByText("Gợi ý cho bạn")).toBeNull();

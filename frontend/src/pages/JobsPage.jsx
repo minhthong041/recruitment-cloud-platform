@@ -13,6 +13,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { IconAlertCircle, IconList, IconMapPin, IconSearch, IconSparkles } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
@@ -58,6 +59,8 @@ function readPage(params) {
 }
 
 function ViewSwitch({ value, onChange }) {
+  // Điện thoại: chữ nhỏ hơn và trải hết bề ngang để hai nút không tràn ra ngoài màn hình 320px.
+  const narrow = useMediaQuery("(max-width: 36em)");
   const item = (icon, label, view) => ({
     value: view,
     label: (
@@ -75,6 +78,8 @@ function ViewSwitch({ value, onChange }) {
       color="peacock"
       radius="xl"
       mb="md"
+      size={narrow ? "xs" : "sm"}
+      fullWidth={narrow}
       data={[
         item(<IconList size={16} />, "Tất cả việc làm", "all"),
         item(<IconSparkles size={16} />, "Gợi ý cho bạn", RECOMMENDED_VIEW),
@@ -109,7 +114,11 @@ export default function JobsPage() {
     page_size: PAGE_SIZE,
   };
   const queryKey = JSON.stringify(query);
-  const jobs = useApiData((signal) => apiGet("/api/jobs", { query, signal }), [queryKey]);
+  // Chế độ gợi ý ẩn danh sách tìm kiếm nên không gọi GET /api/jobs.
+  const jobs = useApiData(
+    (signal) => (recommended ? Promise.resolve(null) : apiGet("/api/jobs", { query, signal })),
+    [queryKey, recommended],
+  );
   const catalog = useApiData(loadCatalog, []);
   const latest = useLatestJobs();
 
@@ -157,8 +166,11 @@ export default function JobsPage() {
   const totalPages = jobs.data ? Math.max(1, Math.ceil(jobs.data.count / PAGE_SIZE)) : 1;
 
   let content;
-  if (jobs.loading) content = <LoadingState />;
+  if (recommended) content = null; // danh sách tìm kiếm bị ẩn, không tải
+  else if (jobs.loading) content = <LoadingState />;
   else if (jobs.error) content = <ErrorState error={jobs.error} onRetry={jobs.reload} />;
+  // Vừa rời chế độ gợi ý: lượt render đầu chưa bắt đầu tải nên `data` còn null.
+  else if (!jobs.data) content = <LoadingState />;
   else if (jobs.data.results.length === 0) {
     content = (
       <EmptyState
@@ -253,14 +265,15 @@ export default function JobsPage() {
         </Alert>
       )}
 
-      <FeaturedCompanies latest={latest} />
-
+      {/* Ngay dưới ô tìm kiếm: trên điện thoại thấy nút mà không phải cuộn qua dải công ty. */}
       {canRecommend && (
         <ViewSwitch
           value={recommended ? RECOMMENDED_VIEW : "all"}
           onChange={(view) => update({ view: view === RECOMMENDED_VIEW ? view : "" })}
         />
       )}
+
+      <FeaturedCompanies latest={latest} />
 
       {recommended ? (
         <RecommendedJobs onShowAll={() => update({ view: "" })} />

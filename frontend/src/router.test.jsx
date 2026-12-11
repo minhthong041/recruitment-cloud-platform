@@ -32,7 +32,7 @@ function renderAt(path, role) {
 const PAGES = [
   ["/", null, "Bạn muốn làm việc gì?"],
   ["/jobs", null, "Tìm công việc phù hợp với bạn"],
-  ["/about", null, "Về Recruitment Cloud"],
+  ["/about", null, "Về JobStream"],
   ["/policy", null, "Chính sách sử dụng"],
   ["/privacy", null, "Chính sách bảo mật"],
   ["/jobs/123", null, "Chi tiết tin tuyển dụng"],

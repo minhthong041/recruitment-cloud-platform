@@ -22,7 +22,7 @@ const SECTIONS = [
   {
     title: "Ai thấy thông tin của bạn",
     items: [
-      "Nhà tuyển dụng xem được họ tên, kỹ năng, kinh nghiệm và giới thiệu trong hồ sơ ứng viên.",
+      "Nhà tuyển dụng xem được họ tên, ảnh đại diện, kỹ năng, kinh nghiệm và giới thiệu trong hồ sơ ứng viên.",
       "Email và CV chỉ gửi tới nhà tuyển dụng của tin bạn đã nộp.",
       "Số điện thoại không chia sẻ với nhà tuyển dụng.",
     ],
@@ -32,7 +32,8 @@ const SECTIONS = [
     items: [
       "Mọi kết nối đi qua HTTPS.",
       "CV nằm trong kho lưu trữ riêng tư được mã hóa; link tải chỉ dùng được trong 5 phút.",
-      "Dữ liệu cá nhân chỉ đọc được qua API có kiểm tra đăng nhập và vai trò.",
+      "Hồ sơ, đơn ứng tuyển và thông báo chỉ đọc được qua API có kiểm tra đăng nhập và vai trò.",
+      "Ảnh đại diện và logo công ty là ảnh công khai: ai có đường link đều xem được.",
     ],
   },
   {

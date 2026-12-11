@@ -1,5 +1,5 @@
 import { notifications } from "@mantine/notifications";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { apiGet, apiPut } from "../api/client.js";
 import { mediaUrl, UPLOAD_RULES, uploadFile } from "../api/uploads.js";
@@ -11,6 +11,23 @@ export const PROFILE_SAVED_EVENT = "rcp:profile-saved";
 
 export function notifyProfileSaved(profile) {
   window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, { detail: profile }));
+}
+
+/** Đổi ảnh từ menu logo phát sự kiện này (detail = { key, preview, file }) để form hồ sơ đang mở nhận key mới. */
+export const AVATAR_CHANGED_EVENT = "rcp:avatar-changed";
+
+/**
+ * Form hồ sơ gọi hook này để nhận key ảnh vừa đổi từ menu logo. Nếu không, lần "Lưu" sau của form
+ * gửi lại key cũ và ghi đè ảnh mới. Chỉ cập nhật key ảnh, không đụng các ô đang sửa dở.
+ */
+export function useAvatarChanged(handler) {
+  const handlerRef = useRef(handler);
+  handlerRef.current = handler;
+  useEffect(() => {
+    const listener = (event) => handlerRef.current(event.detail);
+    window.addEventListener(AVATAR_CHANGED_EVENT, listener);
+    return () => window.removeEventListener(AVATAR_CHANGED_EVENT, listener);
+  }, []);
 }
 
 /**
@@ -98,7 +115,9 @@ export function useMyAvatar() {
       const saved = await apiPut(source.path, source.toPayload(current, key));
       setProfile(saved);
       // Chưa cấu hình CloudFront (chạy local): xem bằng file trên máy.
-      setPreview(mediaUrl(key) ? null : (publicUrl ?? URL.createObjectURL(file)));
+      const nextPreview = mediaUrl(key) ? null : (publicUrl ?? URL.createObjectURL(file));
+      setPreview(nextPreview);
+      window.dispatchEvent(new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { key: saved[source.keyField], preview: nextPreview, file } }));
       notifications.show({ color: "green", message: "Đã đổi ảnh đại diện." });
     } catch (error) {
       notifications.show({ color: "red", message: error.message });

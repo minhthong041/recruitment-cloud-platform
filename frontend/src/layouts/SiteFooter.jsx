@@ -3,12 +3,12 @@ import {
   IconBrandFacebook,
   IconBrandInstagram,
   IconBrandYoutube,
-  IconBriefcase2,
   IconMail,
   IconMapPin,
   IconPhone,
 } from "@tabler/icons-react";
 import { Link } from "react-router";
+import { BrandMark, BrandWordmark } from "../components/BrandLogo.jsx";
 import classes from "./SiteFooter.module.css";
 
 const CONTACTS = [
@@ -63,10 +63,11 @@ export function SiteFooter() {
         <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing="xl" className={classes.grid}>
           <Stack gap="sm">
             <Group gap={6} wrap="nowrap">
-              <IconBriefcase2 size={24} />
-              <Text fw={700} size="lg" c="white">
-                JobStream
-              </Text>
+              {/* Nền trắng: phần xanh đậm của logo không chìm vào nền peacock. */}
+              <span className={classes.logoBadge}>
+                <BrandMark size={28} />
+              </span>
+              <BrandWordmark inverted size="lg" />
             </Group>
             <Text size="sm" className={classes.muted}>
               Kết nối ứng viên và nhà tuyển dụng trên nền tảng đám mây.
