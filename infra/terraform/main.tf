@@ -8,7 +8,7 @@
 #   modules/compute      ECS Cluster, Fargate services, ALB, Auto Scaling (ECR đang ở file này)
 #   modules/api          API Gateway HTTP API, VPC Link, Cognito JWT Authorizer
 #   modules/messaging    SQS + DLQ, SES, Lambda Notification
-#   modules/monitoring   CloudWatch Log Groups, Dashboard, Alarms
+#   modules/monitoring   CloudWatch Dashboard, Alarms, SNS gửi email cảnh báo
 #   modules/cicd         IAM role cho GitHub Actions (OIDC) deploy lên ECS và frontend
 
 # Tạo đầu tiên: cảnh báo chi phí để tránh phát sinh ngoài ý muốn.
@@ -165,6 +165,19 @@ module "messaging" {
   notifications_table_name = module.database.dynamodb_table_names.notifications
   notifications_table_arn  = module.database.dynamodb_table_arns.notifications
   frontend_base_url        = module.cdn.frontend_url
+}
+
+module "monitoring" {
+  source = "./modules/monitoring"
+
+  project_name          = var.project_name
+  alert_emails          = var.budget_alert_emails
+  api_id                = module.api.api_id
+  ecs_cluster_name      = module.compute.ecs_cluster_name
+  ecs_service_names     = module.compute.ecs_service_names
+  queue_name            = module.messaging.events_queue_name
+  dlq_name              = module.messaging.events_dlq_name
+  lambda_function_names = values(module.messaging.function_names)
 }
 
 module "cdn" {
