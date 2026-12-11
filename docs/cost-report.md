@@ -68,13 +68,13 @@ Những khoản đã tiết kiệm nhờ thiết kế: không dùng NAT Gateway,
 S3 và DynamoDB đi qua gateway endpoint miễn phí, log chỉ giữ 7 ngày.
 
 Đề xuất: sau mỗi buổi làm việc đưa service về 0 task và dừng RDS. Chỉ bật đủ 4 service khi test chung hoặc demo;
-mỗi giờ bật đủ tốn khoảng 0,09 USD.
+mỗi giờ bật đủ, toàn hệ thống (RDS, ALB, Fargate, IPv4) tốn khoảng 0,09 USD.
 
 ## Lưu ý
 
 - **Cảnh báo ngân sách hiện không báo chi phí thật.** Budget `recruitment-monthly` đang tính cả credit, nên chi phí thực tế
-  hiện là 0 USD dù đã dùng 9,48 USD. Cảnh báo 50% và 80% sẽ không gửi khi credit còn trả hết. Muốn cảnh báo theo mức dùng
-  thật thì thêm `cost_types { include_credit = false }` vào `aws_budgets_budget` trong Terraform.
+  hiện là 0 USD dù đã dùng 9,48 USD. Cảnh báo thực tế (50%, 80%) và cảnh báo dự báo (100%) sẽ không gửi khi credit còn trả hết.
+  Muốn cảnh báo theo mức dùng thật thì thêm `cost_types { include_credit = false }` vào `aws_budgets_budget` trong Terraform.
 - Tài khoản đang ở gói AWS Free: còn khoảng 178 USD credit, hết hạn ngày **24/3/2027**.
 - Cost Explorer cập nhật chậm khoảng một ngày.
 
