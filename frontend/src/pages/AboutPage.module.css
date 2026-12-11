@@ -1,0 +1,335 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(64px, 10vw, 120px);
+  padding-block: var(--mantine-spacing-xs) var(--mantine-spacing-xl);
+}
+
+.sectionTitle {
+  color: var(--mantine-color-peacock-9);
+  letter-spacing: -0.015em;
+}
+
+/* Hiện dần khi cuộn tới: trượt lên và rõ dần. Lớp .shown do IntersectionObserver gắn vào. */
+.reveal {
+  opacity: 0;
+  transform: translateY(32px);
+  transition:
+    opacity 700ms ease-out,
+    transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.reveal.shown {
+  opacity: 1;
+  transform: none;
+}
+
+/* Banner đầu trang: nền xanh công đậm, chữ bên trái, sơ đồ đường đi request bên phải. */
+.banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: var(--mantine-spacing-xl);
+  align-items: center;
+  padding: clamp(28px, 5vw, 56px);
+  border-radius: var(--mantine-radius-lg);
+  background:
+    radial-gradient(circle at 85% 20%, var(--mantine-color-peacock-7), transparent 55%),
+    var(--mantine-color-peacock-9);
+  color: var(--mantine-color-white);
+  overflow: hidden;
+}
+
+.breadcrumb {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--mantine-color-peacock-2);
+}
+
+.breadcrumbLink {
+  color: var(--mantine-color-peacock-1);
+  font-size: inherit;
+}
+
+.bannerTitle {
+  margin-top: var(--mantine-spacing-md);
+  color: var(--mantine-color-white);
+  font-size: clamp(1.9rem, 3.4vw, 2.75rem);
+  line-height: 1.1;
+  white-space: nowrap;
+  letter-spacing: -0.02em;
+}
+
+.bannerLead {
+  margin-top: var(--mantine-spacing-md);
+  white-space: nowrap;
+  font-size: var(--mantine-font-size-lg);
+  line-height: 1.6;
+  color: var(--mantine-color-peacock-0);
+}
+
+.bannerGhost {
+  color: var(--mantine-color-white);
+  border-color: var(--mantine-color-peacock-3);
+}
+
+.bannerGhost:hover {
+  background: var(--mantine-color-peacock-8);
+  color: var(--mantine-color-white);
+}
+
+.art {
+  width: 100%;
+  height: auto;
+  max-height: 330px;
+}
+
+.artLink {
+  stroke: var(--mantine-color-peacock-3);
+  stroke-width: 2;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 700ms ease-out forwards;
+}
+
+.artNode {
+  opacity: 0;
+  animation: appear 450ms ease-out forwards;
+}
+
+.artDot {
+  fill: var(--mantine-color-white);
+  stroke: var(--mantine-color-peacock-4);
+  stroke-width: 4;
+}
+
+.artDotAccent {
+  fill: var(--mantine-color-orange-5);
+  stroke: var(--mantine-color-orange-2);
+  stroke-width: 4;
+}
+
+.artLabel {
+  fill: var(--mantine-color-peacock-0);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Ba câu định vị, chữ lớn, mỗi câu hiện riêng khi cuộn tới. */
+.statements {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-lg);
+}
+
+.statement {
+  margin: 0;
+  font-size: clamp(1.6rem, 3.6vw, 2.6rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--mantine-color-peacock-9);
+}
+
+.statement:nth-child(2) {
+  color: var(--mantine-color-peacock-7);
+  padding-left: clamp(0px, 6vw, 80px);
+}
+
+.statement:nth-child(3) {
+  color: var(--mantine-color-peacock-5);
+  padding-left: clamp(0px, 12vw, 160px);
+}
+
+/* Hàng con số: ba cột, số lớn, chú thích ngắn, ngăn bằng vạch dọc. */
+.stats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--mantine-color-gray-3);
+  border-bottom: 1px solid var(--mantine-color-gray-3);
+}
+
+.stat {
+  padding: var(--mantine-spacing-xl) var(--mantine-spacing-lg);
+  text-align: center;
+}
+
+.stat + .stat {
+  border-left: 1px solid var(--mantine-color-gray-3);
+}
+
+.statValue {
+  display: block;
+  font-size: clamp(2.6rem, 6vw, 4.4rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--mantine-color-peacock-7);
+  font-variant-numeric: tabular-nums;
+}
+
+.statLabel {
+  margin-top: var(--mantine-spacing-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+/* Tầm nhìn, sứ mệnh, cách làm: xếp từ trên xuống, mỗi mục một hàng, cột trái biểu tượng + tên, cột phải nội dung. */
+.pillars {
+  display: flex;
+  flex-direction: column;
+}
+
+.pillar {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: var(--mantine-spacing-xl);
+  align-items: center;
+  padding-block: var(--mantine-spacing-xl);
+}
+
+.pillar + .pillar {
+  border-top: 1px solid var(--mantine-color-gray-3);
+}
+
+.pillarHead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.pillarIcon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--mantine-color-peacock-0);
+  color: var(--mantine-color-peacock-7);
+}
+
+.pillarText {
+  max-width: 46rem;
+  font-size: var(--mantine-font-size-md);
+  line-height: 1.7;
+  color: var(--mantine-color-gray-7);
+}
+
+/* Đội ngũ. */
+.team {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--mantine-spacing-lg);
+  margin-top: var(--mantine-spacing-xl);
+}
+
+.member {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-md);
+  background: var(--mantine-color-white);
+  border: 1px solid var(--mantine-color-gray-3);
+  border-radius: var(--mantine-radius-lg);
+  padding: var(--mantine-spacing-lg);
+}
+
+.memberAvatar {
+  flex: none;
+  background: var(--mantine-color-peacock-9);
+  color: var(--mantine-color-white);
+  font-size: 1.5rem;
+}
+
+.memberAvatar :global(.mantine-Avatar-placeholder) {
+  background: transparent;
+  color: var(--mantine-color-white);
+}
+
+.memberLine {
+  color: var(--mantine-color-dimmed);
+  line-height: 1.5;
+}
+
+.memberRole {
+  margin-top: 2px;
+  color: var(--mantine-color-peacock-7);
+  font-weight: 600;
+}
+
+/* Lời mời cuối trang. */
+.cta {
+  text-align: center;
+  padding: clamp(32px, 5vw, 56px) var(--mantine-spacing-lg);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--mantine-color-peacock-9);
+  color: var(--mantine-color-white);
+}
+
+.ctaTitle {
+  color: var(--mantine-color-white);
+}
+
+@media (max-width: 62em) {
+  .banner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .team {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 40em) {
+  .stats,
+  .pillar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stat + .stat {
+    border-left: 0;
+    border-top: 1px solid var(--mantine-color-gray-3);
+  }
+
+  .bannerTitle,
+  .bannerLead {
+    white-space: normal;
+  }
+
+  .statement:nth-child(n) {
+    padding-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .artLink,
+  .artNode {
+    animation: none;
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}

@@ -1,0 +1,123 @@
+/* Khối tìm kiếm: nền xanh công đậm, tiêu đề vừa phải, thanh tìm kiếm trắng một hàng. */
+.hero {
+  background: var(--mantine-color-peacock-9);
+  color: var(--mantine-color-white);
+  border-radius: var(--mantine-radius-lg);
+  padding: clamp(24px, 4vw, 40px) clamp(20px, 4vw, 40px);
+}
+
+.heroTitle {
+  color: var(--mantine-color-white);
+  font-size: clamp(1.6rem, 3vw, 2.1rem);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.meta {
+  color: var(--mantine-color-peacock-1);
+}
+
+.searchBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: var(--mantine-spacing-lg);
+  max-width: 52rem;
+  padding: 6px 6px 6px 4px;
+  background: var(--mantine-color-white);
+  border-radius: var(--mantine-radius-md);
+  color: var(--mantine-color-text);
+}
+
+.keyword {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.province {
+  flex: 0 0 13rem;
+  border-left: 1px solid var(--mantine-color-gray-3);
+}
+
+.submit {
+  flex: 0 0 auto;
+}
+
+.skill {
+  color: var(--mantine-color-white);
+  border-color: var(--mantine-color-peacock-5);
+  font-weight: 500;
+}
+
+.skill:hover {
+  background: var(--mantine-color-peacock-8);
+  border-color: var(--mantine-color-peacock-2);
+  color: var(--mantine-color-white);
+}
+
+.skill:focus-visible {
+  outline: 2px solid var(--mantine-color-white);
+  outline-offset: 2px;
+}
+
+/* Các bước: vạch dọc nối các số thứ tự, vì đây đúng là trình tự làm. */
+.steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 0;
+  padding: 0;
+}
+
+.step {
+  counter-increment: step;
+  position: relative;
+  padding: 0 0 var(--mantine-spacing-lg) 52px;
+}
+
+.step::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: -2px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  background: var(--mantine-color-peacock-0);
+  color: var(--mantine-color-peacock-8);
+  border: 2px solid var(--mantine-color-peacock-3);
+}
+
+.step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 32px;
+  bottom: 2px;
+  width: 2px;
+  background: var(--mantine-color-peacock-2);
+}
+
+.step:last-child {
+  padding-bottom: 0;
+}
+
+@media (max-width: 40em) {
+  .searchBar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px;
+  }
+
+  .keyword,
+  .province {
+    flex: 0 0 auto;
+  }
+
+  .province {
+    border-left: 0;
+    border-top: 1px solid var(--mantine-color-gray-3);
+  }
+}

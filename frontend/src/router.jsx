@@ -2,6 +2,7 @@ import { createBrowserRouter } from "react-router";
 import { RequireRole } from "./auth/RequireRole.jsx";
 import { ROLES } from "./auth/mode.js";
 import { AppLayout } from "./layouts/AppLayout.jsx";
+import AboutPage from "./pages/AboutPage.jsx";
 import CandidateApplicationsPage from "./pages/candidate/ApplicationsPage.jsx";
 import CandidateProfilePage from "./pages/candidate/ProfilePage.jsx";
 import RecommendationsPage from "./pages/candidate/RecommendationsPage.jsx";
@@ -13,6 +14,7 @@ import JobFormPage from "./pages/employer/JobFormPage.jsx";
 import EmployerJobsPage from "./pages/employer/JobsPage.jsx";
 import HomePage from "./pages/HomePage.jsx";
 import JobDetailPage from "./pages/JobDetailPage.jsx";
+import JobsPage from "./pages/JobsPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 import NotificationsPage from "./pages/NotificationsPage.jsx";
@@ -25,6 +27,8 @@ export const routes = [
     element: <AppLayout />,
     children: [
       { path: "/", element: <HomePage /> },
+      { path: "/jobs", element: <JobsPage /> },
+      { path: "/about", element: <AboutPage /> },
       { path: "/jobs/:id", element: <JobDetailPage /> },
       { path: "/companies/:id", element: <CompanyPage /> },
       { path: "/login", element: <LoginPage /> },

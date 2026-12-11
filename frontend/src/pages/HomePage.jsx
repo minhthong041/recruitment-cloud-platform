@@ -1,228 +1,230 @@
-import { Alert, Box, Button, Group, MultiSelect, Pagination, Paper, Select, Text, TextInput, Title } from "@mantine/core";
-import { IconAlertCircle, IconMapPin, IconSearch } from "@tabler/icons-react";
-import { useEffect, useState } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { Anchor, Box, Button, Group, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, Title } from "@mantine/core";
+import { IconMapPin, IconSearch } from "@tabler/icons-react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router";
 import { apiGet } from "../api/client.js";
-import { EmptyState } from "../components/EmptyState.jsx";
-import { ErrorState } from "../components/ErrorState.jsx";
-import { FeaturedCompanies, useLatestJobs } from "../components/FeaturedCompanies.jsx";
 import { useJobTracking } from "../api/tracking.js";
+import { useAuth } from "../auth/AuthProvider.jsx";
+import { ROLES } from "../auth/mode.js";
+import { FeaturedCompanies, useLatestJobs } from "../components/FeaturedCompanies.jsx";
 import { JobGrid } from "../components/JobCard.jsx";
-import { DEFAULT_CURRENCY, JobFilters } from "../components/JobFilters.jsx";
-import { LoadingState } from "../components/LoadingState.jsx";
 import { useApiData } from "../hooks/useApiData.js";
-import { WORK_MODEL_LABELS } from "../utils/jobs.js";
+import classes from "./HomePage.module.css";
 
-export const PAGE_SIZE = 12;
-// Tham số lọc của GET /api/jobs (docs/openapi/job-service.yaml), giữ trên URL để chia sẻ link và dùng nút Back.
-const FILTER_KEYS = ["q", "province_code", "skills", "work_model", "employment_type", "salary_min", "currency"];
+export const LATEST_COUNT = 6;
+const TOP_SKILLS = 8;
 
-async function loadCatalog(signal) {
-  const [provinces, skills, workModels, currencies] = await Promise.all([
-    apiGet("/api/jobs/provinces", { signal }),
-    apiGet("/api/jobs/skills", { signal }),
-    apiGet("/api/jobs/work-models", { signal }),
-    apiGet("/api/jobs/currencies", { signal }),
-  ]);
-  return {
-    provinces: provinces.map((p) => ({ value: p.code, label: p.name })),
-    skills: skills.map((s) => ({ value: s.slug, label: s.name })),
-    workModels: workModels.map((w) => ({ value: w.name, label: WORK_MODEL_LABELS[w.name] ?? w.name })),
-    currencies: currencies.map((c) => ({ value: c.code, label: c.code })),
-  };
-}
-
-/** `page` trên URL → số nguyên >= 1. */
-function readPage(params) {
-  const page = Number.parseInt(params.get("page") ?? "", 10);
-  return Number.isFinite(page) && page > 1 ? page : 1;
-}
-
-/** Danh sách việc làm công khai: khối tìm kiếm màu, dải công ty, hàng nút lọc, lưới thẻ; phân trang theo GET /api/jobs. */
-export default function HomePage() {
-  const [params, setParams] = useSearchParams();
-  const track = useJobTracking();
-  const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? ""]));
-  const page = readPage(params);
-  // `currency` một mình không lọc gì (chỉ đi kèm `salary_min`), nên không tính là đang lọc.
-  const hasFilters = FILTER_KEYS.some((key) => key !== "currency" && filters[key] !== "");
-
-  const ordering = params.get("ordering") ?? "";
-
-  const query = {
-    ...filters,
-    ordering,
-    // `currency` chỉ có tác dụng khi có `salary_min`.
-    currency: filters.salary_min ? filters.currency || DEFAULT_CURRENCY : "",
-    page,
-    page_size: PAGE_SIZE,
-  };
-  const queryKey = JSON.stringify(query);
-  const jobs = useApiData((signal) => apiGet("/api/jobs", { query, signal }), [queryKey]);
-  const catalog = useApiData(loadCatalog, []);
-  const latest = useLatestJobs();
-
-  // Kỹ năng và tỉnh/thành là bản nháp: chỉ lọc khi bấm "Tìm việc" (hoặc Enter) hoặc khi chọn một nút lọc;
-  // đồng bộ lại khi URL đổi (Back, link chia sẻ, phân trang).
-  const [draftQ, setDraftQ] = useState(filters.q);
-  const [draftSkills, setDraftSkills] = useState(filters.skills);
-  const [draftProvince, setDraftProvince] = useState(filters.province_code);
-  // Theo mỗi lần điều hướng (kể cả "Xóa lọc", Back) chứ không chỉ khi giá trị đổi: bản nháp chưa áp dụng phải mất theo.
-  const { key: locationKey } = useLocation();
-  useEffect(() => {
-    setDraftQ(filters.q);
-    setDraftSkills(filters.skills);
-    setDraftProvince(filters.province_code);
-  }, [locationKey]);
-
-  function update(changes) {
-    setParams((prev) => {
-      const next = new URLSearchParams(prev);
-      for (const [key, value] of Object.entries(changes)) {
-        if (value === "" || value == null) next.delete(key);
-        else next.set(key, String(value));
-      }
-      if (!("page" in changes)) next.delete("page"); // đổi bộ lọc thì về trang 1
-      return next;
-    });
-  }
-
-  function search(event) {
-    event.preventDefault();
-    const text = draftQ.trim();
-    if (text !== filters.q || draftSkills !== filters.skills || draftProvince !== filters.province_code) {
-      update({ q: text, skills: draftSkills, province_code: draftProvince });
+/** Kỹ năng xuất hiện nhiều nhất trong các tin mới nhất (JobSummary[]); hòa thì giữ thứ tự xuất hiện. */
+export function rankSkills(jobs, limit = TOP_SKILLS) {
+  const bySlug = new Map();
+  for (const job of jobs) {
+    for (const skill of job.skills ?? []) {
+      const entry = bySlug.get(skill.slug) ?? { slug: skill.slug, name: skill.name, count: 0 };
+      entry.count += 1;
+      bySlug.set(skill.slug, entry);
     }
   }
+  return [...bySlug.values()].sort((a, b) => b.count - a.count).slice(0, limit);
+}
 
-  // Link cũ trỏ tới trang không còn (ít tin hơn) → API trả 404: về trang 1.
-  useEffect(() => {
-    if (jobs.error?.status === 404 && page > 1) update({ page: "" });
-  }, [jobs.error, page]);
-
-  const options = catalog.data ?? { provinces: [], skills: [], workModels: [], currencies: [] };
-  const catalogLoading = catalog.loading && !catalog.data;
-  const totalPages = jobs.data ? Math.max(1, Math.ceil(jobs.data.count / PAGE_SIZE)) : 1;
-
-  let content;
-  if (jobs.loading) content = <LoadingState />;
-  else if (jobs.error) content = <ErrorState error={jobs.error} onRetry={jobs.reload} />;
-  else if (jobs.data.results.length === 0) {
-    content = (
-      <EmptyState
-        title="Không tìm thấy việc làm phù hợp"
-        description={hasFilters ? "Thử bỏ bớt bộ lọc." : "Hiện chưa có tin tuyển dụng nào."}
-      />
-    );
-  } else {
-    content = (
-      <>
-        <JobGrid jobs={jobs.data.results} onJobClick={(job) => track(job.id, "CLICK", "search")} />
-        {totalPages > 1 && (
-          <Group justify="center" mt="lg">
-            <Pagination value={page} onChange={(value) => update({ page: value > 1 ? value : "" })} total={totalPages} />
-          </Group>
-        )}
-      </>
-    );
+/** Đường dẫn tới danh sách việc làm kèm bộ lọc (bỏ tham số rỗng). */
+export function jobsUrl(filters) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value);
   }
-  const showCount = jobs.data && jobs.data.results.length > 0;
+  const query = params.toString();
+  return query ? `/jobs?${query}` : "/jobs";
+}
+
+/** Tên tỉnh/thành bỏ tiền tố hành chính cho gọn: "Thành phố Hà Nội" → "Hà Nội". */
+export function shortProvinceName(name) {
+  return name.replace(/^(Thành phố|Tỉnh)\s+/u, "");
+}
+
+/** Khối tìm kiếm đầu trang: từ khóa + tỉnh/thành → /jobs?q=…&province_code=…; dưới là các kỹ năng được tuyển nhiều. */
+function SearchHero({ total, skills }) {
+  const navigate = useNavigate();
+  const [q, setQ] = useState("");
+  const [province, setProvince] = useState("");
+  const provinces = useApiData((signal) => apiGet("/api/jobs/provinces", { signal }), []);
+  const provinceOptions = (provinces.data ?? []).map((p) => ({ value: p.code, label: shortProvinceName(p.name) }));
+
+  function submit(event) {
+    event.preventDefault();
+    navigate(jobsUrl({ q: q.trim(), province_code: province }));
+  }
 
   return (
-    <>
-      <Box
-        p={{ base: "md", sm: "xl" }}
-        mb="lg"
-        style={{
-          borderRadius: "var(--mantine-radius-lg)",
-          background: "linear-gradient(135deg, var(--mantine-color-peacock-9), var(--mantine-color-peacock-6))",
-        }}
-      >
-        <Title order={2} c="white">
-          Tìm công việc phù hợp với bạn
-        </Title>
-        {latest.data && (
-          <Text c="peacock.1" mt={4}>
-            {latest.data.count.toLocaleString("vi-VN")} việc làm đang tuyển
-          </Text>
-        )}
-        <Paper component="form" onSubmit={search} p="xs" mt="md" radius="md">
-          <Group gap="xs" wrap="wrap">
-            <TextInput
-              aria-label="Từ khóa"
-              variant="unstyled"
-              leftSection={<IconSearch size={18} stroke={1.5} />}
-              placeholder="Chức danh, từ khóa…"
-              value={draftQ}
-              onChange={(event) => setDraftQ(event.currentTarget.value)}
-              maxLength={200}
-              style={{ flex: "2 1 200px", minWidth: 0 }}
-            />
-            <MultiSelect
-              aria-label="Kỹ năng"
-              variant="unstyled"
-              placeholder={draftSkills ? undefined : "Gõ kỹ năng: React, AWS…"}
-              data={options.skills}
-              value={draftSkills ? draftSkills.split(",") : []}
-              onChange={(values) => setDraftSkills(values.join(","))}
-              disabled={catalogLoading}
-              searchable
-              clearable
-              nothingFoundMessage="Không có kỹ năng này"
-              style={{ flex: "2 1 240px", minWidth: 0 }}
-            />
-            <Select
-              aria-label="Tỉnh/thành"
-              variant="unstyled"
-              leftSection={<IconMapPin size={18} stroke={1.5} />}
-              placeholder="Tất cả tỉnh/thành"
-              data={options.provinces}
-              value={draftProvince || null}
-              onChange={(value) => setDraftProvince(value ?? "")}
-              disabled={catalogLoading}
-              searchable
-              clearable
-              nothingFoundMessage="Không có tỉnh/thành này"
-              style={{ flex: "1 1 180px", minWidth: 0 }}
-            />
-            <Button type="submit" leftSection={<IconSearch size={18} />}>
-              Tìm việc
-            </Button>
-          </Group>
-        </Paper>
-      </Box>
+    <Box component="section" aria-labelledby="home-title" className={classes.hero}>
+      <Title order={1} id="home-title" className={classes.heroTitle}>
+        Bạn muốn làm việc gì?
+      </Title>
+      <Text className={classes.meta} mt={6}>
+        {total !== null
+          ? `${total.toLocaleString("vi-VN")} việc làm đang tuyển, từ kế toán, bán hàng tới lập trình.`
+          : "Việc làm từ kế toán, bán hàng tới lập trình."}
+      </Text>
 
-      {catalog.error && (
-        <Alert color="yellow" icon={<IconAlertCircle />} mb="md">
-          Không tải được danh mục tỉnh/thành, kỹ năng. Danh sách vẫn xem được.{" "}
-          <Button variant="subtle" size="compact-xs" onClick={catalog.reload}>
-            Thử lại
-          </Button>
-        </Alert>
+      <form onSubmit={submit} className={classes.searchBar}>
+        <TextInput
+          aria-label="Từ khóa"
+          variant="unstyled"
+          size="md"
+          leftSection={<IconSearch size={18} stroke={1.6} />}
+          placeholder="Chức danh hoặc kỹ năng, ví dụ: kế toán"
+          value={q}
+          onChange={(event) => setQ(event.currentTarget.value)}
+          maxLength={200}
+          className={classes.keyword}
+        />
+        <Select
+          aria-label="Tỉnh/thành"
+          variant="unstyled"
+          size="md"
+          leftSection={<IconMapPin size={18} stroke={1.6} />}
+          placeholder="Mọi tỉnh/thành"
+          data={provinceOptions}
+          value={province || null}
+          onChange={(value) => setProvince(value ?? "")}
+          disabled={provinces.loading && !provinces.data}
+          searchable
+          clearable
+          nothingFoundMessage="Không có tỉnh/thành này"
+          className={classes.province}
+        />
+        <Button type="submit" size="md" className={classes.submit}>
+          Tìm việc
+        </Button>
+      </form>
+
+      {skills.length > 0 && (
+        <Group gap={8} mt="md" align="center">
+          <Text size="sm" className={classes.meta}>
+            Được tuyển nhiều:
+          </Text>
+          {skills.map((skill) => (
+            <Button
+              key={skill.slug}
+              component={Link}
+              to={jobsUrl({ skills: skill.slug })}
+              variant="outline"
+              radius="xl"
+              size="compact-sm"
+              className={classes.skill}
+            >
+              {skill.name}
+            </Button>
+          ))}
+        </Group>
+      )}
+    </Box>
+  );
+}
+
+const CANDIDATE_STEPS = [
+  { title: "Tạo hồ sơ", text: "Ghi kỹ năng, kinh nghiệm và nơi muốn làm. Hồ sơ dùng lại cho mọi lần ứng tuyển." },
+  { title: "Nộp hồ sơ kèm CV", text: "Tải CV lên một lần ở tin bạn chọn, thêm vài dòng giới thiệu nếu muốn." },
+  { title: "Theo dõi kết quả", text: "Chuông thông báo và email báo ngay khi nhà tuyển dụng duyệt hoặc từ chối." },
+];
+
+const EMPLOYER_STEPS = [
+  { title: "Giới thiệu công ty", text: "Logo, mô tả và website hiện trên mọi tin bạn đăng." },
+  { title: "Đăng tin tuyển dụng", text: "Ghi mức lương, nơi làm, hình thức và kỹ năng cần để đúng người tìm thấy tin." },
+  { title: "Duyệt hồ sơ", text: "Xem CV, chọn duyệt hoặc từ chối; ứng viên nhận thông báo ngay." },
+];
+
+function Steps({ title, steps, action }) {
+  return (
+    <Stack gap="md" className={classes.track}>
+      <Title order={3} size="h4">
+        {title}
+      </Title>
+      <ol className={classes.steps}>
+        {steps.map((step) => (
+          <li key={step.title} className={classes.step}>
+            <Text fw={600}>{step.title}</Text>
+            <Text size="sm" c="dimmed">
+              {step.text}
+            </Text>
+          </li>
+        ))}
+      </ol>
+      {action}
+    </Stack>
+  );
+}
+
+/** Nút cuối mỗi cột: khách thì đăng ký, người đã đăng nhập thì tới trang làm việc của vai trò mình. */
+function StepAction({ role }) {
+  const auth = useAuth();
+  if (!auth.isAuthenticated) {
+    return (
+      <Button component={Link} to="/register" variant="light" w="fit-content">
+        {role === ROLES.CANDIDATE ? "Đăng ký tài khoản ứng viên" : "Đăng ký tài khoản nhà tuyển dụng"}
+      </Button>
+    );
+  }
+  if (auth.role !== role) return null;
+  const target = role === ROLES.CANDIDATE ? ["/candidate/profile", "Mở hồ sơ của tôi"] : ["/employer/jobs/new", "Đăng tin mới"];
+  return (
+    <Button component={Link} to={target[0]} variant="light" w="fit-content">
+      {target[1]}
+    </Button>
+  );
+}
+
+/** Trang chủ: câu tìm kiếm, việc mới đăng, công ty đang tuyển nhiều, các bước cho ứng viên và nhà tuyển dụng. */
+export default function HomePage() {
+  const latest = useLatestJobs();
+  const track = useJobTracking();
+  const jobs = latest.data?.results ?? [];
+  const newest = jobs.slice(0, LATEST_COUNT);
+
+  return (
+    <Stack gap={48}>
+      <SearchHero total={latest.data ? latest.data.count : null} skills={rankSkills(jobs)} />
+
+      {!latest.error && (latest.loading || newest.length > 0) && (
+        <Stack gap="sm" component="section" aria-label="Việc mới đăng">
+          <Group justify="space-between" align="baseline">
+            <Title order={2} size="h3">
+              Việc mới đăng
+            </Title>
+            <Anchor component={Link} to="/jobs" fw={600}>
+              Xem tất cả việc làm
+            </Anchor>
+          </Group>
+          {latest.loading ? (
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
+              {Array.from({ length: 4 }, (_, i) => (
+                <Skeleton key={i} height={132} radius="md" />
+              ))}
+            </SimpleGrid>
+          ) : (
+            <JobGrid jobs={newest} onJobClick={(job) => track(job.id, "CLICK", "search")} />
+          )}
+        </Stack>
       )}
 
       <FeaturedCompanies latest={latest} />
 
-      <JobFilters
-        filters={filters}
-        options={options}
-        // Bản nháp đang hiện trong ô tìm kiếm được áp dụng cùng nút lọc, để kết quả khớp với những gì người dùng thấy.
-        onChange={(changes) => update({ q: draftQ.trim(), skills: draftSkills, province_code: draftProvince, ...changes })}
-        ordering={ordering}
-        hasFilters={hasFilters}
-        onClear={() => update(Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])))}
-      />
+      <Stack gap="lg" component="section" aria-label="Bắt đầu">
+        <Title order={2} size="h3">
+          Bắt đầu chỉ với ba bước
+        </Title>
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing={40}>
+          <Steps title="Nếu bạn đang tìm việc" steps={CANDIDATE_STEPS} action={<StepAction role={ROLES.CANDIDATE} />} />
+          <Steps title="Nếu bạn đang tuyển người" steps={EMPLOYER_STEPS} action={<StepAction role={ROLES.EMPLOYER} />} />
+        </SimpleGrid>
+      </Stack>
 
-      {showCount && (
-        <Text mb="sm" data-testid="job-count">
-          <Text span fw={700} c="peacock.7">
-            {jobs.data.count.toLocaleString("vi-VN")}
-          </Text>{" "}
-          việc làm phù hợp
-        </Text>
-      )}
-
-      {content}
-    </>
+      <Text c="dimmed" size="sm" ta="center">
+        Recruitment Cloud là đồ án môn Điện toán đám mây, chạy trên AWS.{" "}
+        <Anchor component={Link} to="/about" size="sm">
+          Xem cách hệ thống được xây dựng
+        </Anchor>
+      </Text>
+    </Stack>
   );
 }

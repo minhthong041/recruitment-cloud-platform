@@ -2,6 +2,7 @@
 aws_region       = "ap-southeast-1"
 project_name     = "recruitment"
 budget_limit_usd = 20
+# Nhận cảnh báo chi phí (Budget) và cảnh báo CloudWatch (phải bấm link xác nhận của AWS Notifications sau khi apply).
 budget_alert_emails = [
   "thanh-vien-a@example.com",
   "thanh-vien-b@example.com",

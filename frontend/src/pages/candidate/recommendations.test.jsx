@@ -128,7 +128,7 @@ describe("Gợi ý cho tôi", () => {
     renderAt("/candidate/recommendations");
 
     expect(await screen.findByText("Hiện chưa có việc mới để gợi ý")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Tìm việc làm" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Tìm việc làm" })).toHaveAttribute("href", "/jobs");
   });
 
   it("503 shows the error and retry reloads", async () => {
