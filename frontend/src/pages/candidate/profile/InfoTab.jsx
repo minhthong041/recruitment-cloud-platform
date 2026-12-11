@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { apiPut } from "../../../api/client.js";
 import { mediaUrl, UPLOAD_RULES, uploadFile } from "../../../api/uploads.js";
 import { RichTextarea } from "../../../components/RichTextarea.jsx";
+import { notifyProfileSaved, useAvatarChanged } from "../../../hooks/useMyAvatar.js";
 import { blankToNull } from "../../../utils/format.js";
 
 const PHONE_RE = /^\+?[0-9]{9,15}$/;
@@ -44,6 +45,14 @@ export function InfoTab({ email, profile, onSaved }) {
   const [uploading, setUploading] = useState(false);
   const [avatarPreview, setAvatarPreview] = useState(null);
 
+  // Ảnh vừa đổi từ menu logo đã lưu vào hồ sơ: nhận key mới để lần "Lưu" sau không ghi đè lại key cũ.
+  useAvatarChanged(({ key, preview, file }) => {
+    form.setFieldValue("avatar_key", key);
+    form.setFieldError("avatar_key", null);
+    // blob: của header bị thu hồi khi header đổi ảnh: form tạo URL riêng từ cùng file.
+    setAvatarPreview(preview?.startsWith("blob:") ? URL.createObjectURL(file) : preview);
+  });
+
   // Giải phóng URL xem trước (blob:) khi chọn ảnh khác hoặc rời trang.
   useEffect(() => {
     if (!avatarPreview?.startsWith("blob:")) return undefined;
@@ -74,6 +83,7 @@ export function InfoTab({ email, profile, onSaved }) {
       form.resetDirty(toFormValues(saved));
       notifications.show({ color: "green", message: "Đã lưu thông tin cá nhân." });
       onSaved(saved);
+      notifyProfileSaved(saved);
     } catch (error) {
       if (error.fieldErrors) form.setErrors(error.fieldErrors);
       notifications.show({ color: "red", message: error.message });
