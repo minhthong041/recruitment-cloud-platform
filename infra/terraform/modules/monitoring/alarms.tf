@@ -3,7 +3,7 @@
 
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   alarm_name        = "${var.project_name}-api-5xx"
-  alarm_description = "API Gateway trả từ 5 lỗi 5xx trở lên trong 5 phút. Khi service_desired_count = 0, API trả 503 nên alarm này bật là bình thường."
+  alarm_description = "API Gateway trả từ 5 lỗi 5xx trở lên trong 5 phút. Khi services_enabled = false, API trả 503 nên alarm này bật là bình thường."
 
   namespace   = "AWS/ApiGateway"
   metric_name = "5xx"

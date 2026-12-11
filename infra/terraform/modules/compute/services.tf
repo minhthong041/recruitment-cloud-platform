@@ -136,7 +136,7 @@ resource "aws_ecs_service" "service" {
   name            = "${each.key}-service"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.service[each.key].arn
-  desired_count   = var.desired_count
+  desired_count   = local.task_capacity[each.key].min # chỉ dùng khi tạo service
 
   capacity_provider_strategy {
     capacity_provider = "FARGATE_SPOT"
@@ -198,7 +198,7 @@ resource "aws_ecs_service" "service" {
   # Workflow deploy-ecs.yml đăng ký revision mới (image tag = commit SHA) và trỏ service sang đó.
   # Bỏ qua để `terraform apply` không kéo service về revision image :latest của Terraform.
   lifecycle {
-    ignore_changes = [task_definition]
+    ignore_changes = [task_definition, desired_count]
   }
 
   depends_on = [

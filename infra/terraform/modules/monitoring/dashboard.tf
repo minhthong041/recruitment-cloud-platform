@@ -27,15 +27,21 @@ locals {
       ]
     },
     {
-      title = "ECS: CPU (%)", x = 0, y = 9, width = 12, stat = "Average"
+      title = "ECS: CPU (%)", x = 0, y = 9, width = 8, stat = "Average"
       metrics = [for s in var.ecs_service_names :
         ["AWS/ECS", "CPUUtilization", "ClusterName", var.ecs_cluster_name, "ServiceName", s, { label = s }]
       ]
     },
     {
-      title = "ECS: bộ nhớ (%)", x = 12, y = 9, width = 12, stat = "Average"
+      title = "ECS: bộ nhớ (%)", x = 8, y = 9, width = 8, stat = "Average"
       metrics = [for s in var.ecs_service_names :
         ["AWS/ECS", "MemoryUtilization", "ClusterName", var.ecs_cluster_name, "ServiceName", s, { label = s }]
+      ]
+    },
+    {
+      title = "ECS: số task", x = 16, y = 9, width = 8, stat = "Maximum"
+      metrics = [for s in var.ecs_service_names :
+        ["AWS/ECS", "LiveTaskCount", "ClusterName", var.ecs_cluster_name, "ServiceName", s, { label = s }]
       ]
     },
     {
