@@ -1,3 +1,4 @@
+# Mọi alarm gửi email cả khi bật (alarm_actions) và khi trở lại bình thường (ok_actions).
 # treat_missing_data = "notBreaching": khi tắt service hoặc không có request thì không có số liệu, không coi là lỗi.
 
 resource "aws_cloudwatch_metric_alarm" "api_5xx" {
@@ -16,6 +17,7 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   treat_missing_data  = "notBreaching"
 
   alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
 }
 
 # Cần 2 trong 3 khoảng 5 phút vượt ngưỡng, để một request chậm lẻ (Lambda khởi động lạnh) không gây báo động.
@@ -36,6 +38,7 @@ resource "aws_cloudwatch_metric_alarm" "api_latency" {
   treat_missing_data  = "notBreaching"
 
   alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
 }
 
 resource "aws_cloudwatch_metric_alarm" "ecs_cpu" {
@@ -59,10 +62,11 @@ resource "aws_cloudwatch_metric_alarm" "ecs_cpu" {
   treat_missing_data  = "notBreaching"
 
   alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
 }
 
-# Message trong DLQ nằm yên tới khi có người xử lý. SQS ngừng gửi số liệu khi hàng đợi không hoạt động vài giờ,
-# nên dùng "ignore" để alarm giữ nguyên trạng thái, không tự tắt khi message vẫn còn đó.
+# Theo tài liệu SQS, một hàng đợi không hoạt động quá 6 giờ sẽ ngừng gửi số liệu. Dùng "ignore" để khi thiếu số liệu
+# alarm giữ nguyên trạng thái: không tự tắt lúc chưa ai xử lý, cũng không báo nhầm khi DLQ trống lâu ngày.
 resource "aws_cloudwatch_metric_alarm" "dlq" {
   alarm_name        = "${var.project_name}-events-dlq"
   alarm_description = "DLQ có message: Lambda thông báo xử lý lỗi 3 lần. Cách xem và đưa message về lại hàng đợi: infra/README.md, mục Thông báo."
@@ -79,4 +83,5 @@ resource "aws_cloudwatch_metric_alarm" "dlq" {
   treat_missing_data  = "ignore"
 
   alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
 }

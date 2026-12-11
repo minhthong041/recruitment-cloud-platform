@@ -1,4 +1,4 @@
-# Mọi alarm gửi vào topic này, SNS chuyển tiếp qua email.
+# Mọi alarm gửi vào topic này khi bật và khi hết, SNS chuyển tiếp qua email.
 # Không bật mã hóa bằng key mặc định alias/aws/sns: CloudWatch không có quyền dùng key đó nên sẽ không gửi được cảnh báo.
 resource "aws_sns_topic" "alerts" {
   name = "${var.project_name}-alerts"

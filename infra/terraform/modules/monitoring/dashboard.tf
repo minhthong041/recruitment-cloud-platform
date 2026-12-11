@@ -3,7 +3,7 @@ data "aws_region" "current" {}
 locals {
   region = data.aws_region.current.region
 
-  # Lưới rộng 24 cột: hàng 1 trạng thái alarm, hàng 2 API Gateway, hàng 3 ECS, hàng 4 SQS và Lambda.
+  # Lưới rộng 24 cột: hàng 1 trạng thái alarm, hàng 2 API Gateway, hàng 3 ECS, hàng 4 RDS, hàng 5 SQS và Lambda.
   # Mỗi biểu đồ dùng chu kỳ 1 phút để xem được diễn biến khi load test.
   metric_widgets = [
     {
@@ -39,14 +39,26 @@ locals {
       ]
     },
     {
-      title = "SQS: message đang chờ", x = 0, y = 15, width = 8, stat = "Maximum"
+      title = "RDS: CPU (%)", x = 0, y = 15, width = 12, stat = "Average"
+      metrics = [
+        ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", var.rds_instance_identifier, { label = "CPU" }],
+      ]
+    },
+    {
+      title = "RDS: số kết nối", x = 12, y = 15, width = 12, stat = "Maximum"
+      metrics = [
+        ["AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", var.rds_instance_identifier, { label = "Kết nối" }],
+      ]
+    },
+    {
+      title = "SQS: message đang chờ", x = 0, y = 21, width = 8, stat = "Maximum"
       metrics = [
         ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", var.queue_name, { label = "Hàng đợi chính" }],
         ["AWS/SQS", "ApproximateNumberOfMessagesVisible", "QueueName", var.dlq_name, { label = "DLQ", color = "#d62728" }],
       ]
     },
     {
-      title = "Lambda: số lần chạy", x = 8, y = 15, width = 8, stat = "Sum"
+      title = "Lambda: số lần chạy", x = 8, y = 21, width = 8, stat = "Sum"
       metrics = [for name in var.lambda_function_names :
         ["AWS/Lambda", "Invocations", "FunctionName", name, { label = name }]
       ]
@@ -54,7 +66,7 @@ locals {
     # Message hỏng không hiện ở đây: consumer báo lỗi từng message (ReportBatchItemFailures) nên lần chạy vẫn tính là
     # thành công. Xem message hỏng ở DLQ.
     {
-      title = "Lambda: lỗi và bị giới hạn", x = 16, y = 15, width = 8, stat = "Sum"
+      title = "Lambda: lỗi và bị giới hạn", x = 16, y = 21, width = 8, stat = "Sum"
       metrics = concat(
         [for name in var.lambda_function_names : ["AWS/Lambda", "Errors", "FunctionName", name, { label = "${name} lỗi" }]],
         [for name in var.lambda_function_names : ["AWS/Lambda", "Throttles", "FunctionName", name, { label = "${name} bị giới hạn" }]],
