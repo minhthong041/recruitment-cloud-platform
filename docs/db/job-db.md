@@ -11,7 +11,7 @@ description: text
 requirements: text
 salary_min: decimal(15,2) nullable -- salary_min <= salary_max
 salary_max: decimal(15,2) nullable -- salary_min <= salary_max
-currency_id: int FK nullable
+currency_id: int FK indexed nullable
 work_model_id: int FK indexed
 status: enum
 created_at: timestamptz
@@ -37,7 +37,7 @@ name: varchar(50) unique
 slug: varchar(50) unique
 
 ## job_skills
-job_id: uuid FK
+job_id: uuid FK indexed
 skill_id: int FK indexed
 
 ## provinces

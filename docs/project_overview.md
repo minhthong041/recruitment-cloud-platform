@@ -10,7 +10,7 @@
   * **Backend:** Python (Django REST Framework, FastAPI, AWS Lambda)
   * **Database:** PostgreSQL (Amazon RDS), Amazon DynamoDB
   * **Cloud Provider:** Amazon Web Services (AWS)
-  * **IaC & CI/CD:** Terraform hoặc AWS CDK, GitHub Actions
+  * **IaC & CI/CD:** Terraform, GitHub Actions
 
 ## 2. Các Chức Năng Chính (Core Features)
 
@@ -36,7 +36,7 @@ Hệ thống tuân thủ nguyên tắc **Database-per-service** và **Polyglot P
 
 ## 4. Kiến Trúc Đám Mây AWS (AWS Cloud Architecture)
 
-Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến trúc Cloud Native:
+Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến trúc Cloud Native. Sơ đồ: [docs/architecture](architecture/README.md).
 
 ### A. Tầng Client & Edge (Giao tiếp & Định tuyến)
 * **Amazon S3 & CloudFront:** Lưu trữ mã nguồn Frontend tĩnh và phân phối nội dung qua CDN. Request `/api/*` cũng đi qua CloudFront (không cache) tới API Gateway, nên web và API cùng domain, không cần CORS. CloudFront cũng phân phối ảnh avatar/logo từ bucket ảnh qua đường `/media/*` của cùng distribution (CloudFront Function bỏ tiền tố `/media` trước khi đọc S3).
@@ -81,5 +81,5 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 2. **Event-Driven Decoupling:** Nộp hồ sơ phản hồi ngay mà không chờ gửi email; luồng thông báo xử lý qua SQS → Lambda, có DLQ và Alarm khi lỗi.
 3. **Serverless NoSQL cho dữ liệu hành vi:** Tách luồng ghi lịch sử tương tác sang DynamoDB thay vì dùng chung PostgreSQL, tránh nghẽn cơ sở dữ liệu chính.
 4. **Lazy Registration (UX-Driven):** Ứng viên có thể đăng ký nhanh và xem việc làm ngay; hồ sơ chi tiết chỉ bắt buộc khi nộp đơn, được kiểm tra chéo qua giao tiếp giữa các microservices.
-5. **Auto Scaling có số liệu chứng minh:** Load test (k6/Locust) vào API nộp hồ sơ và tìm kiếm, ghi nhận số task Fargate tăng/giảm và độ trễ p95 trên CloudWatch.
+5. **Auto Scaling có số liệu chứng minh:** Load test bằng k6 vào API tìm kiếm, ghi nhận số task Fargate tăng/giảm và độ trễ p95 (xem [load-test.md](load-test.md)).
 6. **Infrastructure as Code & CI/CD:** Hạ tầng tái tạo được, deploy tự động, kiểm soát chi phí bằng Budget alarm.
