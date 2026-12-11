@@ -161,6 +161,26 @@ Application Service quản lý schema bằng **Alembic** (async, driver asyncpg)
 Đổi model thì tạo migration bằng `alembic revision --autogenerate -m "<mô tả>"`, đọc lại file sinh ra rồi commit cùng thay đổi.
 `docker compose up` tự chạy `alembic upgrade head` trước khi bật service.
 
+## Dữ liệu mẫu cho demo và load test
+
+Danh mục kỹ năng ngoài IT (kinh doanh, marketing, kế toán, nhân sự, cơ khí, logistics, nhà hàng – khách sạn) được nạp bởi migration `0004` của job-service, nên `migrate` là đủ. Tin và tài khoản mẫu nạp bằng hai lệnh, **chạy theo thứ tự** (user-service cần Job Service để lấy mã kỹ năng của ứng viên):
+
+```bash
+# Trong services/job-service: 7 nhà tuyển dụng, 52 tin đang mở thuộc 6 nhóm ngành
+python manage.py seed_demo_jobs
+
+# Trong services/user-service: hồ sơ 7 công ty và 10 ứng viên (kỹ năng, kinh nghiệm, địa chỉ)
+python manage.py seed_demo_users            # cần JOB_SERVICE_URL trỏ tới job-service đang chạy
+python manage.py seed_demo_users --skip-skills   # không gọi Job Service, ứng viên không có kỹ năng
+```
+
+- Chạy lại không tạo trùng: tin khóa theo (nhà tuyển dụng, tiêu đề), tài khoản khóa theo id cố định `5eed0000-...`; chạy lại chỉ cập nhật nội dung và gia hạn hạn nộp thêm 60 ngày.
+- Xóa dữ liệu mẫu (không đụng dữ liệu thật): thêm `--clear` vào mỗi lệnh. Danh mục kỹ năng được giữ lại.
+- Đây là bản ghi trong database, không phải tài khoản Cognito: muốn đăng nhập thật phải tạo user trên Cognito.
+- Trên Windows nếu console báo lỗi `UnicodeEncodeError`, đặt `PYTHONUTF8=1` trước khi chạy.
+- Trên AWS: chạy cùng lệnh bằng ECS run-task (command override) với image của service đó và biến môi trường có sẵn của task; migrate đã chạy trong pipeline deploy. Hai nhà tuyển dụng mẫu không có trong Cognito nên chỉ hiện ở trang công ty và danh sách tin.
+- Sửa dữ liệu mẫu ở `services/job-service/jobs/demo_data.py` và `services/user-service/users/demo_data.py`; danh sách nhà tuyển dụng (id, tên công ty) hai file phải giống nhau, test của mỗi service sẽ báo nếu lệch.
+
 ## CI/CD
 
 - `ci.yml`: chạy lint (ruff), test, build frontend và build Docker image cho mọi Pull Request.

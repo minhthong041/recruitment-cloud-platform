@@ -38,3 +38,15 @@ def fetch_skills(ids):
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:
         logger.warning("Không gọi được Job Service %s: %s", url, exc)
         raise JobServiceUnavailable from exc
+
+
+def fetch_skill_ids():
+    """Trả {slug: skill_id} của toàn bộ danh mục kỹ năng (dùng cho lệnh nạp dữ liệu mẫu)."""
+    url = f"{settings.JOB_SERVICE_URL.rstrip('/')}/api/jobs/skills"
+    try:
+        with urlopen(url, timeout=settings.JOB_SERVICE_TIMEOUT) as response:
+            data = json.load(response)
+        return {item["slug"]: int(item["id"]) for item in data}
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:
+        logger.warning("Không gọi được Job Service %s: %s", url, exc)
+        raise JobServiceUnavailable from exc
