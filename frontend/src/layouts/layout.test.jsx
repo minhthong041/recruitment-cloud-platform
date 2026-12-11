@@ -1,11 +1,15 @@
 import { MantineProvider } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { lazy } from "react";
+import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider.jsx";
-import { routes } from "../router.jsx";
+import { AppLayout } from "./AppLayout.jsx";
+import { RouteErrorPage } from "../pages/RouteErrorPage.jsx";
+import { lazyPage, ROUTER_PROVIDER_PROPS, routes } from "../router.jsx";
+import "../test/preloadPages.js";
 import { callsTo, mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
 
@@ -50,6 +54,153 @@ afterEach(() => {
   notifications.clean();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("Lazy-loaded pages", () => {
+  it("keeps the header and shows a loader while a page chunk loads", async () => {
+    mockApi({});
+    const NeverLoads = lazy(() => new Promise(() => {}));
+    const router = createMemoryRouter([{ element: <AppLayout />, children: [{ path: "/", element: <NeverLoads /> }] }]);
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+
+    expect(await screen.findByLabelText("Đang tải trang")).toBeInTheDocument();
+    expect(screen.getAllByRole("banner")[0]).toHaveTextContent("JobStream");
+  });
+
+  it("shows the loader right away when following a link to a page that has not loaded yet", async () => {
+    mockApi({});
+    const NeverLoads = lazy(() => new Promise(() => {}));
+    const router = createMemoryRouter([
+      {
+        element: <AppLayout />,
+        children: [
+          { path: "/", element: <Link to="/next">Sang trang mới</Link> },
+          { path: "/next", element: <NeverLoads /> },
+        ],
+      },
+    ]);
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} {...ROUTER_PROVIDER_PROPS} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+
+    // Mặc định React Router chuyển trang trong startTransition: React giữ trang cũ tới khi chunk tải xong,
+    // người dùng bấm link mà không thấy gì xảy ra.
+    await userEvent.click(await screen.findByRole("link", { name: "Sang trang mới" }));
+    expect(await screen.findByLabelText("Đang tải trang")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sang trang mới" })).not.toBeInTheDocument();
+  });
+
+  // Dùng route gốc và route bắt lỗi thật của router.jsx, chỉ thay các trang bằng một trang thử.
+  function renderRoutesWithPage(Page) {
+    const [root] = routes;
+    const [pages] = root.children;
+    const router = createMemoryRouter([{ ...root, children: [{ ...pages, children: [{ path: "/", element: <Page /> }] }] }]);
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+  }
+
+  it("keeps the loader instead of the error page while chunkReload reloads the page", async () => {
+    mockApi({});
+    // chunkReload.js chặn vite:preloadError thì import() của Vite trả về undefined thay vì ném lỗi.
+    const Reloading = lazyPage(() => Promise.resolve(undefined));
+    renderRoutesWithPage(Reloading);
+
+    expect(await screen.findByLabelText("Đang tải trang")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByLabelText("Đang tải trang")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Không mở được trang" })).not.toBeInTheDocument();
+  });
+
+  it("shows the error page inside the layout when a page chunk fails to load", async () => {
+    mockApi({});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const Broken = lazyPage(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
+    renderRoutesWithPage(Broken);
+
+    expect(await screen.findByRole("heading", { name: "Không mở được trang" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tải lại" })).toBeInTheDocument();
+    expect(screen.getAllByRole("banner")[0]).toHaveTextContent("JobStream");
+  });
+
+  it("tries the chunk again the next time the page opens after a failed load", async () => {
+    mockApi({});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Lần đầu mất mạng, lần sau tải được.
+    const load = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"))
+      .mockResolvedValue({ default: () => <p>Trang đã tải</p> });
+    const Flaky = lazyPage(load);
+    const [root] = routes;
+    const [pages] = root.children;
+    const router = createMemoryRouter(
+      [
+        {
+          ...root,
+          children: [
+            {
+              ...pages,
+              children: [
+                { path: "/", element: <Link to="/flaky">Mở trang</Link> },
+                { path: "/flaky", element: <Flaky /> },
+              ],
+            },
+          ],
+        },
+      ],
+      { initialEntries: ["/flaky"] },
+    );
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Không mở được trang" })).toBeInTheDocument();
+
+    await act(() => router.navigate("/"));
+    await userEvent.click(await screen.findByRole("link", { name: "Mở trang" }));
+
+    expect(await screen.findByText("Trang đã tải")).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("RouteErrorPage", () => {
+  it("reloads the page from the Tải lại button", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const reload = vi.fn();
+    function Throws() {
+      throw new Error("boom");
+    }
+    const router = createMemoryRouter([
+      { path: "/", element: <Throws />, errorElement: <RouteErrorPage reload={reload} /> },
+    ]);
+    render(
+      <MantineProvider theme={theme}>
+        <RouterProvider router={router} />
+      </MantineProvider>,
+    );
+
+    await userEvent.click(await screen.findByRole("button", { name: "Tải lại" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Header", () => {

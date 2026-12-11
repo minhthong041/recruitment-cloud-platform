@@ -4,10 +4,12 @@ import {
   Avatar,
   Burger,
   Button,
+  Center,
   Container,
   Drawer,
   Group,
   Indicator,
+  Loader,
   Menu,
   NavLink,
   Stack,
@@ -28,7 +30,7 @@ import {
   IconSparkles,
   IconUser,
 } from "@tabler/icons-react";
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { ROLE_LABELS, ROLES } from "../auth/mode.js";
@@ -291,6 +293,14 @@ function useRedirectOnSessionExpired() {
   }, [sessionExpired, clearSessionExpired, navigate, location]);
 }
 
+function PageLoader() {
+  return (
+    <Center py="xl" mih="40vh">
+      <Loader aria-label="Đang tải trang" />
+    </Center>
+  );
+}
+
 /** Khung chung của mọi trang: header (logo mở menu tài khoản, menu, chuông, avatar), phần thân và footer. */
 export function AppLayout() {
   const [opened, { toggle, close }] = useDisclosure(false);
@@ -318,7 +328,10 @@ export function AppLayout() {
 
       <AppShell.Main style={{ display: "flex", flexDirection: "column", minHeight: "100dvh" }}>
         <Container py="xl" w="100%">
-          <Outlet />
+          {/* Trang được lazy-load (router.jsx): header và footer vẫn hiện trong lúc tải chunk của trang. */}
+          <Suspense fallback={<PageLoader />}>
+            <Outlet />
+          </Suspense>
         </Container>
         <SiteFooter />
       </AppShell.Main>

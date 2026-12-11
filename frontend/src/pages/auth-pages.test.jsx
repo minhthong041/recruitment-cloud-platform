@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider.jsx";
 import * as cognito from "../auth/cognito.js";
 import { routes } from "../router.jsx";
+import "../test/preloadPages.js";
 import { mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
 

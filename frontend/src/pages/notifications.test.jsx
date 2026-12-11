@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider, MOCK_SUBS } from "../auth/AuthProvider.jsx";
 import { POLL_INTERVAL_MS, useUnreadCount } from "../hooks/useUnreadCount.js";
 import { routes } from "../router.jsx";
+import "../test/preloadPages.js";
 import { callsTo, jsonResponse, mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
 
