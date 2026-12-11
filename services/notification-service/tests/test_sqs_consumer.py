@@ -93,6 +93,7 @@ def test_submitted_event_saves_notification_and_emails_employer(aws):
     assert email.destinations["ToAddresses"] == ["tuyen.dung@example.com"]
     assert email.subject == "Có hồ sơ ứng tuyển mới"
     assert f"https://web.example.com/employer/applications/{data['application_id']}" in email.body
+    assert "JobStream" in email.body
 
 
 def test_status_changed_event_notifies_candidate_with_note(aws):

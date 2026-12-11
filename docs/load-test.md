@@ -5,7 +5,7 @@ Mục tiêu: thấy ECS Auto Scaling tự thêm task khi có tải và bớt tas
 | API | Kịch bản | Trạng thái |
 |---|---|---|
 | `GET /api/jobs` (công khai, chỉ đọc) | [`load-test/search-jobs.js`](../load-test/search-jobs.js) | Đã chạy trên AWS ngày 11/12/2026, xem [Kết quả](#kết-quả) |
-| `POST /api/applications` (cần token, ghi dữ liệu) | Chưa có | Chưa làm, xem [Phần nộp hồ sơ](#phần-nộp-hồ-sơ) |
+| `POST /api/applications` (cần token, ghi dữ liệu) | [`load-test/submit-applications.js`](../load-test/submit-applications.js) | Có kịch bản, chưa chạy trên AWS, xem [Phần nộp hồ sơ](#phần-nộp-hồ-sơ) |
 
 ## Kịch bản tìm kiếm
 
@@ -142,8 +142,63 @@ Hướng cải thiện, chưa làm:
 
 ## Phần nộp hồ sơ
 
-Chưa làm. Cần chốt trước:
+Kịch bản nộp 50 hồ sơ, 1 request/giây, để đo p95 và tỉ lệ lỗi của `POST /api/applications`. Quy mô này **không đủ để
+application-service tăng task**; phần tăng và giảm task đã đo ở API tìm kiếm.
 
-- **Token:** app client chỉ cho đăng nhập SRP, nên k6 không tự lấy ID token được.
-- **Dữ liệu:** mỗi ứng viên chỉ nộp một lần cho mỗi tin, nên cần nhiều cặp ứng viên và tin.
-- **Email:** mỗi hồ sơ sinh một email; SES đang ở sandbox, giới hạn 200 email/ngày.
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `BASE_URL` | (bắt buộc) | Địa chỉ web (CloudFront) |
+| `ID_TOKEN` | (bắt buộc) | ID token của một ứng viên, đặt bằng biến môi trường để không hiện trên dòng lệnh |
+| `COUNT` | `50` | Số hồ sơ cần nộp, tối đa bằng số tin mẫu ứng viên đó chưa nộp (52 tin) |
+| `RPS` | `1` | Số request mỗi giây |
+
+Kịch bản tự upload một CV mẫu rồi dùng chung cho mọi hồ sơ. Nó **chỉ nộp vào tin của nhà tuyển dụng mẫu**: email của họ
+là địa chỉ `example.vn` không có thật, SES đang ở sandbox nên từ chối gửi tới đó. Không chạy kịch bản này sau khi SES ra khỏi sandbox.
+
+Không chạy được ở local vì bản local không có S3.
+
+### Cách chạy
+
+1. **Chuẩn bị:** RDS đang chạy và đã nạp `seed_demo_jobs` trong vòng 60 ngày (xem [README](../README.md#dữ-liệu-mẫu-cho-demo-và-load-test);
+   tin mẫu có hạn nộp 60 ngày, quá hạn sẽ bị lọc khỏi `GET /api/jobs` và kịch bản báo "Chỉ còn 0 tin"). Bật service trong
+   `infra/terraform`, không cần nâng `api_rate_limit`:
+
+   ```powershell
+   terraform apply "-var=services_enabled=true"
+   ```
+
+2. Đăng nhập trên web bằng một **tài khoản ứng viên dành riêng cho test**, đã tạo hồ sơ ứng viên. Chạy thử `COUNT=1` rồi
+   chạy thật 50 hồ sơ sẽ dùng 51/52 tin mẫu, nên **mỗi tài khoản test chỉ chạy đủ một lần**; nếu lần chạy hỏng giữa chừng
+   hoặc muốn chạy lại thì cần tạo tài khoản ứng viên mới (hoặc giảm `COUNT`).
+
+3. Lấy ID token: mở DevTools (F12), thẻ Console, chạy lệnh sau để chép token vào clipboard:
+
+   ```js
+   copy(Object.entries(localStorage).find(([k]) => k.endsWith(".idToken"))[1])
+   ```
+
+   Token dùng được 60 phút và có quyền như đang đăng nhập: không gửi cho ai, không lưu vào file.
+
+4. Chạy thử một hồ sơ, rồi chạy thật, ở thư mục gốc của repo:
+
+   ```powershell
+   $env:ID_TOKEN = Get-Clipboard
+   $web = "https://<domain CloudFront>"
+   k6 run -e BASE_URL=$web -e COUNT=1 load-test/submit-applications.js
+   k6 run -e BASE_URL=$web load-test/submit-applications.js
+   Remove-Item Env:ID_TOKEN
+   ```
+
+   Lấy số liệu ở các dòng `{ name:submit }`; các dòng còn lại tính cả request chuẩn bị. Dòng "Số hồ sơ đã lưu thêm" phải
+   bằng số request trả 201.
+
+5. Tắt service:
+
+   ```powershell
+   terraform apply "-var=services_enabled=false"
+   ```
+
+**Dữ liệu để lại sau khi chạy:** khoảng 51 hồ sơ *"Hồ sơ tạo bởi load test."* sẽ nằm trong mục việc đã nộp của tài khoản
+test, dashboard của 7 nhà tuyển dụng mẫu và bảng `notifications` trong DynamoDB. Nhóm chấp nhận để lại vì 7 nhà tuyển dụng
+mẫu không có tài khoản đăng nhập để demo; nếu cần giữ database sạch tuyệt đối cho buổi demo thì chạy sau khi bảo vệ (hoặc
+xóa các bản ghi của tài khoản test trong bảng `applications`).
