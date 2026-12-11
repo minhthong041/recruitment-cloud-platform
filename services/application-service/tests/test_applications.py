@@ -30,7 +30,7 @@ from app.events import EventPublisher, get_event_publisher, make_sqs_client
 from app.main import app
 from app.routers.applications import _today_vietnam
 from app.storage import get_s3_client, make_s3_client
-from tests.conftest import TEST_REGION
+from tests.constants import TEST_REGION
 
 TEST_DB_URL = os.environ.get("API_TEST_DATABASE_URL")
 EVENTS_DIR = Path(__file__).resolve().parents[3] / "docs" / "events"

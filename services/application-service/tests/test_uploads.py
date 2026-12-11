@@ -13,7 +13,7 @@ from moto import mock_aws
 from app.config import settings
 from app.main import app
 from app.storage import get_s3_client, make_s3_client
-from tests.conftest import TEST_REGION
+from tests.constants import TEST_REGION
 
 CV_BUCKET = "recruitment-cv-test"
 MEDIA_BUCKET = "recruitment-media-test"

@@ -2,13 +2,21 @@
 
 import pytest
 
+from app import events, storage
 from app.config import settings
+from tests.constants import TEST_REGION
 
-# Region cố định cho test (moto S3/SQS), không phụ thuộc AWS_REGION trong .env hay môi trường:
-# với us-east-1, S3 từ chối CreateBucketConfiguration={"LocationConstraint": "us-east-1"}.
-TEST_REGION = "ap-southeast-1"
+
+def _clear_cached_clients():
+    # Client S3/SQS dùng chung được tạo một lần (@lru_cache) theo settings.aws_region lúc đó:
+    # xóa cache để client không giữ region của test khác.
+    storage._shared_client.cache_clear()
+    events._shared_client.cache_clear()
 
 
 @pytest.fixture(autouse=True)
 def fixed_aws_region(monkeypatch):
     monkeypatch.setattr(settings, "aws_region", TEST_REGION)
+    _clear_cached_clients()
+    yield
+    _clear_cached_clients()
