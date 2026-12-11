@@ -128,14 +128,14 @@ Mỗi service và frontend có file **`.env.example`** (được commit) mô t�
 
 | Vị trí                                          | Biến chính                                                                     |
 | ----------------------------------------------- | ------------------------------------------------------------------------------ |
-| `services/user-service`, `services/job-service` | `DJANGO_SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`; user-service thêm `INTERNAL_API_TOKEN`, `JOB_SERVICE_URL`, `JOB_SERVICE_TIMEOUT`; job-service thêm `USER_SERVICE_URL`, `USER_SERVICE_TIMEOUT` |
+| `services/user-service`, `services/job-service` | `DJANGO_SECRET_KEY`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `INTERNAL_API_TOKEN`; user-service thêm `JOB_SERVICE_URL`, `JOB_SERVICE_TIMEOUT`; job-service thêm `USER_SERVICE_URL`, `USER_SERVICE_TIMEOUT` |
 | `services/application-service`                  | `DATABASE_URL`, `SQS_QUEUE_URL`, `CV_BUCKET_NAME`, `MEDIA_BUCKET_NAME`, `MEDIA_BASE_URL`, `*_SERVICE_URL`, `INTERNAL_API_TOKEN` |
 | `services/recommendation-service`               | `DYNAMODB_ENDPOINT_URL`, `EVENTS_TABLE_NAME`, `*_SERVICE_URL`, `INTERNAL_API_TOKEN` |
-| `services/notification-service`                 | `NOTIFICATIONS_TABLE`, `SES_SENDER_EMAIL` (trên AWS do Terraform khai báo)     |
+| `services/notification-service`                 | `NOTIFICATIONS_TABLE`, `SES_SENDER_EMAIL`, `FRONTEND_BASE_URL` (trên AWS do Terraform khai báo) |
 | `frontend`                                      | `VITE_API_BASE_URL`, `VITE_COGNITO_*`, `VITE_MEDIA_BASE_URL`, `VITE_AUTH_MODE` |
 
-`INTERNAL_API_TOKEN` phải **giống nhau** ở user-service, application-service và recommendation-service
-(header `X-Internal-Token` khi gọi `/api/users/internal/*`). `docker compose` đã đặt sẵn một giá trị chung cho local.
+`INTERNAL_API_TOKEN` phải **giống nhau** ở user-service, job-service, application-service và recommendation-service
+(header `X-Internal-Token` khi gọi `/api/users/internal/*`, `/api/jobs/internal/*`). `docker compose` đã đặt sẵn một giá trị chung cho local.
 
 Thứ tự ưu tiên: biến môi trường thật (docker compose, ECS) > file `.env` > giá trị mặc định trong code. Vì vậy `docker compose` không bị ảnh hưởng bởi `.env` local.
 
@@ -166,7 +166,7 @@ Application Service quản lý schema bằng **Alembic** (async, driver asyncpg)
 - `ci.yml`: chạy lint (ruff), test, build frontend và build Docker image cho mọi Pull Request.
 - `deploy-ecs.yml`: tự chạy khi merge vào `main` có thay đổi trong thư mục service: build image (tag commit SHA) → push ECR → migrate database trên RDS → cập nhật ECS service. Chi tiết: [infra/README.md](infra/README.md#deploy-tự-động-github-actions).
 - `deploy-frontend.yml`: merge vào `main` có thay đổi trong `frontend/` thì build và đưa lên S3 + CloudFront (xem `infra/README.md`).
-- `deploy-lambda.yml`: deploy Lambda qua GitHub OIDC, hiện chỉ chạy thủ công; bật tự động khi Lambda được dựng. Cần khai báo các biến ghi ở đầu file.
+- `deploy-lambda.yml`: merge vào `main` có thay đổi code `services/notification-service` thì đóng gói và cập nhật hai Lambda thông báo (xem `infra/README.md`).
 
 ## Thành viên
 

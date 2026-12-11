@@ -12,7 +12,8 @@
     "GET /api/jobs/currencies",
     "GET /api/jobs/work-models",
     "GET /api/applications/health",
-    "GET /api/recommendations/health"
+    "GET /api/recommendations/health",
+    "GET /api/notifications/health"
   ],
   "protected": [
     "ANY /api/users/me/company-profile",

@@ -14,13 +14,13 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 ROUTES_FILE = HERE / "routes.json"
 
-# Service có route trên API Gateway (khớp module.compute.api_paths).
-# Notification lên API Gateway ở Đợt 3.
+# Service có route trên API Gateway: 4 service ECS (module.compute.api_paths) và Lambda thông báo.
 SERVICES = {
     "user": "users",
     "job": "jobs",
     "application": "applications",
     "recommendation": "recommendations",
+    "notification": "notifications",
 }
 METHODS = {"get", "post", "put", "patch", "delete"}
 
@@ -30,7 +30,7 @@ def load_routes():
 
 
 def openapi_operations():
-    """Trả về list (METHOD, path, is_public) của 4 service."""
+    """Trả về list (METHOD, path, is_public) của các service."""
     ops = []
     for service in SERVICES:
         spec_file = REPO / "docs" / "openapi" / f"{service}-service.yaml"
