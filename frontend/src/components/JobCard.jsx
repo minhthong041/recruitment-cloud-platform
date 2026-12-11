@@ -26,13 +26,14 @@ function InfoBadge({ icon: Icon, children }) {
 /**
  * Thẻ tin tuyển dụng gọn: logo, tên việc, công ty, lương (cam), nơi làm, hạn nộp, tối đa 3 kỹ năng.
  * Cả thẻ là link tới trang chi tiết. `job` theo schema JobSummary trong docs/openapi/job-service.yaml.
+ * `onClick` (không bắt buộc) được gọi khi bấm thẻ, ví dụ để ghi hành vi CLICK.
  */
-export function JobCard({ job }) {
+export function JobCard({ job, onClick }) {
   const skills = job.skills ?? [];
   const extraSkills = skills.length - MAX_SKILLS;
   const deadline = deadlineText(daysUntilDeadline(job.deadline));
   return (
-    <Card withBorder padding="md" radius="md" component={Link} to={`/jobs/${job.id}`} className={classes.card}>
+    <Card withBorder padding="md" radius="md" component={Link} to={`/jobs/${job.id}`} className={classes.card} onClick={onClick}>
       <Stack gap="sm" h="100%">
         <Group wrap="nowrap" align="flex-start" gap="sm">
           <Avatar
@@ -85,12 +86,12 @@ export function JobCard({ job }) {
   );
 }
 
-/** Lưới thẻ việc làm: 2 cột trên màn hình rộng, 1 cột trên điện thoại. */
-export function JobGrid({ jobs }) {
+/** Lưới thẻ việc làm: 2 cột trên màn hình rộng, 1 cột trên điện thoại. `onJobClick(job)` khi bấm một thẻ. */
+export function JobGrid({ jobs, onJobClick }) {
   return (
     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
       {jobs.map((job) => (
-        <JobCard key={job.id} job={job} />
+        <JobCard key={job.id} job={job} onClick={onJobClick ? () => onJobClick(job) : undefined} />
       ))}
     </SimpleGrid>
   );
