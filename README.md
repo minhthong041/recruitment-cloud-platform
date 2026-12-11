@@ -83,6 +83,7 @@ cd frontend; npm ci; cd ..       # cài lại thư viện frontend
 Backend chạy nền nên xem log bằng `docker compose logs -f`, dừng bằng `docker compose stop` (hoặc `down`).
 Nếu đang chạy `docker compose up` ở terminal khác thì dừng phiên đó trước, vì `up -d` sẽ tạo lại container và làm phiên đó thoát.
 Migration tự chạy khi container khởi động, không cần chạy `migrate` bằng tay.
+DynamoDB Local chỉ lưu trong bộ nhớ: container `dynamodb` khởi động lại hoặc bị tạo lại thì dữ liệu hành vi ở local mất, còn bảng được tự tạo lại.
 
 `npm ci` xóa `node_modules` rồi cài đúng theo `package-lock.json`. Trên Windows, `npm run dev` đang chạy có thể khóa file
 và làm lệnh này lỗi `EPERM`. Thiếu thư viện (ví dụ `react-markdown`) thì `npm test` và `npm run build` đều lỗi.

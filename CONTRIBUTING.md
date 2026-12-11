@@ -17,6 +17,7 @@
    - macOS / Linux: `bash scripts/setup-venvs.sh`
 3. Cài thư viện frontend: `cd frontend && npm ci`.
 4. Trong VS Code chọn interpreter `services/<service-của-bạn>/.venv`.
+5. Từ lần pull sau, cập nhật thư viện theo mục [Sau mỗi lần pull](README.md#sau-mỗi-lần-pull) trong README.
 
 Quy ước về môi trường:
 
