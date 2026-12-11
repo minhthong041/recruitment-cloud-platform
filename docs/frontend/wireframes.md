@@ -44,10 +44,11 @@ Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡])
 
 - Tên web **JobStream**, biểu tượng ở `frontend/public/logo.png` (nền trong suốt), chữ hai màu như logo. Tab trình duyệt dùng
   `favicon.ico` và các PNG trong `frontend/public` (khai báo ở `index.html`).
-- Logo: khách bấm về trang chủ `/`; đã đăng nhập thì mở menu: avatar + tên + vai trò, [Đổi ảnh đại diện], các trang theo vai trò
-  (ứng viên: Hồ sơ của tôi · Việc đã nộp · Gợi ý việc làm; nhà tuyển dụng: Công ty · Tin tuyển dụng · Hồ sơ nhận được).
+- Logo luôn về trang chủ `/`. Đã đăng nhập: avatar góc phải mở menu tài khoản: avatar + tên + vai trò, [Đổi ảnh đại diện],
+  các trang theo vai trò (ứng viên: Hồ sơ của tôi · Việc đã nộp · Gợi ý việc làm; nhà tuyển dụng: Công ty · Tin tuyển dụng ·
+  Hồ sơ nhận được), Đăng xuất.
   Đổi ảnh: upload qua `POST /api/applications/uploads` rồi `PUT` lại hồ sơ với key mới (ứng viên `avatar_key`, nhà tuyển dụng
-  `logo_key` của công ty); chưa có hồ sơ thì chuyển tới trang hồ sơ. Avatar góc phải hiện cùng ảnh. Form hồ sơ đang mở nhận
+  `logo_key` của công ty); chưa có hồ sơ thì chuyển tới trang hồ sơ. Avatar góc phải hiện ảnh mới ngay. Form hồ sơ đang mở nhận
   key mới qua sự kiện `rcp:avatar-changed`, nên bấm "Lưu" sau đó không đặt lại ảnh cũ.
 - Điện thoại: tên web cỡ chữ nhỏ, một dòng; dưới 360px chỉ còn biểu tượng logo để chuông và avatar không bị đè.
 - Mở trang mới (bấm link hoặc gõ địa chỉ) thì cuộn lên đầu; bấm Quay lại hoặc tải lại trang thì về vị trí cũ (`ScrollRestoration` với khóa trong `src/utils/scroll.js`).
@@ -57,7 +58,7 @@ Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡])
 - Footer nền peacock: JobStream + 3 biểu tượng YouTube, Facebook, Instagram; Liên hệ (email nhóm trưởng, số điện thoại, địa chỉ
   97 Man Thiện); Về JobStream (Về chúng tôi, Tin tức, Cơ hội nghề nghiệp); Điều khoản (Chính sách → `/policy`, Bảo mật → `/privacy`);
   dòng bản quyền. Mục chưa có trang (Tin tức, Cơ hội nghề nghiệp) hiện dạng chữ, không làm link.
-- Khách: bên phải là [Đăng nhập] [Đăng ký]. Đã đăng nhập: chuông (số chưa đọc, `GET /api/notifications/unread-count`) và avatar mở menu (tên, vai trò, Đăng xuất).
+- Khách: bên phải là [Đăng nhập] [Đăng ký]. Đã đăng nhập: chuông (số chưa đọc, `GET /api/notifications/unread-count`) và avatar mở menu tài khoản (như trên).
 
 Mobile: menu thu vào nút [≡], mở `Drawer` bên trái; nút [Đăng ký] ẩn, chỉ còn [Đăng nhập].
 

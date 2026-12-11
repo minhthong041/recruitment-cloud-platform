@@ -227,6 +227,15 @@ describe("Header", () => {
     expect(screen.queryByRole("button", { name: "Tài khoản" })).toBeNull();
   });
 
+  it("logo still links home when signed in; sign out lives in the avatar menu", async () => {
+    mockApi({});
+    renderAt("/about", "candidate");
+    expect(await screen.findByRole("link", { name: "JobStream" })).toHaveAttribute("href", "/");
+
+    await userEvent.click(screen.getByRole("button", { name: "Tài khoản" }));
+    expect(await screen.findByRole("menuitem", { name: "Đăng xuất", hidden: true })).toBeInTheDocument();
+  });
+
   it("employer avatar opens a menu with job posts and received applications", async () => {
     mockApi({});
     const router = renderAt("/about", "employer");
