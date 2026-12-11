@@ -45,7 +45,7 @@ export const options = {
 
 function getJson(path) {
   const res = http.get(`${BASE_URL}${path}`, params("setup"));
-  if (res.status === 401) throw new Error("401: ID token sai hoặc đã hết hạn (60 phút), hãy lấy lại.");
+  if (res.status === 401) throw new Error("401: ID token sai hoặc đã hết hạn (15 phút), hãy lấy lại.");
   if (res.status === 403) throw new Error("403: tài khoản phải là ứng viên.");
   if (res.status !== 200) throw new Error(`GET ${path} trả ${res.status}: service đã bật chưa?`);
   return res.json();

@@ -191,15 +191,16 @@ cho biết năng lực tối đa của API nộp hồ sơ.
 3. Lấy ID token: mở DevTools (F12), thẻ Console, chạy lệnh sau để chép token vào clipboard:
 
    ```js
-   copy(Object.entries(localStorage).find(([k]) => k.endsWith(".idToken"))[1])
+   const k = Object.keys(localStorage).find((x) => x.endsWith(".LastAuthUser")); copy(localStorage[k.replace("LastAuthUser", localStorage[k] + ".idToken")])
    ```
 
-   Token dùng được 60 phút và có quyền như đang đăng nhập: không gửi cho ai, không lưu vào file.
+   Lệnh lấy token của tài khoản đang đăng nhập (trình duyệt có thể còn token cũ của tài khoản khác). Token dùng được
+   15 phút và có quyền như đang đăng nhập: không gửi cho ai, không lưu vào file.
 
 4. Chạy thử một hồ sơ, rồi chạy thật, ở thư mục gốc của repo:
 
    ```powershell
-   $env:ID_TOKEN = Get-Clipboard
+   $env:ID_TOKEN = Read-Host "Dan token"   # dán token rồi Enter; đừng dùng Get-Clipboard nếu vừa chép lệnh này
    $web = "https://<domain CloudFront>"
    k6 run -e BASE_URL=$web -e COUNT=1 load-test/submit-applications.js
    k6 run -e BASE_URL=$web load-test/submit-applications.js

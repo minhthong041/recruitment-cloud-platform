@@ -141,11 +141,12 @@ xác minh email bằng mã (Cognito tự gửi, tối đa 50 email/ngày).
   - Tài khoản thử tạo bằng `aws cognito-idp admin-create-user` phải kèm `custom:role` (Pre Sign-up chặn nếu thiếu),
     và Post-Confirmation không chạy cho tài khoản do admin tạo, nên thêm group bằng `admin-add-user-to-group`.
   - Sau lần `apply` đầu có trigger: đăng nhập lại để lấy ID token mới có claim `groups`
-    (token cũ còn hạn tới 60 phút không có claim này).
+    (token cũ còn hạn tới 15 phút không có claim này).
 - **Đổi email**: email cũ giữ nguyên cho tới khi người dùng nhập mã gửi tới email mới
   (`attributes_require_verification_before_update`), nên claim `email` luôn là email đã xác minh.
 - **App client** `recruitment-frontend`: public client cho SPA (không secret), đăng nhập bằng SRP;
-  ID/access token 60 phút, refresh token 30 ngày.
+  ID/access token 15 phút, refresh token 30 ngày. Đăng xuất thu hồi refresh token, nhưng ID token đã cấp vẫn gọi được
+  API tới khi hết hạn (JWT Authorizer không kiểm token bị thu hồi), nên hạn được giữ ngắn.
 
 Giá trị cho frontend và JWT Authorizer:
 
