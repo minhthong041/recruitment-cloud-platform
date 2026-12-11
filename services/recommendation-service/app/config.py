@@ -17,7 +17,9 @@ class Settings(BaseSettings):
     user_service_url: str = "http://user-service:8000"
     # Thời gian chờ tối đa (giây) khi gọi Job/User Service; quá thì trả 503 thay vì treo request.
     service_timeout_seconds: float = 3.0
-    # Header X-Internal-Token khi gọi /api/users/internal/* (AWS: lấy từ Secrets Manager).
+    # Header X-Internal-Token khi gọi /api/users/internal/* và /api/jobs/internal/*: phải giống
+    # INTERNAL_API_TOKEN của cả user-service và job-service, lệch thì GET /api/recommendations
+    # luôn trả 503 (AWS: cả ba dùng chung một secret trong Secrets Manager).
     internal_api_token: str = ""
 
 

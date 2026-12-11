@@ -23,8 +23,8 @@ resource "aws_secretsmanager_secret_version" "django" {
   secret_string = each.value.result
 }
 
-# INTERNAL_API_TOKEN: header X-Internal-Token khi application/recommendation gọi /api/users/internal/*.
-# Một giá trị chung cho 3 service; chỉ chữ và số để đặt thẳng vào header HTTP.
+# INTERNAL_API_TOKEN: header X-Internal-Token khi application/recommendation gọi /api/users/internal/*,
+# /api/jobs/internal/*. Một giá trị chung cho 4 service; chỉ chữ và số để đặt thẳng vào header HTTP.
 resource "random_password" "internal_api_token" {
   length  = 48
   special = false

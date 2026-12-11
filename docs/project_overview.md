@@ -55,7 +55,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 * **Amazon S3 (File Storage):** Hai bucket tách biệt: bucket **CV** private, chỉ đọc qua Pre-signed URL ngắn hạn; bucket **ảnh** (avatar, logo) chỉ cho CloudFront đọc qua Origin Access Control. Client upload trực tiếp bằng **Pre-signed POST**, giảm tải cho backend. Hai bucket nhận upload bật CORS chỉ cho domain web (và `http://localhost:5173` khi phát triển).
 
 ### D. Tầng Giao Tiếp Bất Đồng Bộ (Integration & Decoupling)
-* **Amazon SQS (Simple Queue Service):** Khi ứng viên nộp hồ sơ hoặc nhà tuyển dụng đổi trạng thái hồ sơ, Application Service gửi sự kiện vào SQS; sự kiện này tự động kích hoạt Lambda (Notification Service). Có **Dead-Letter Queue** để giữ lại message xử lý lỗi.
+* **Amazon SQS (Simple Queue Service):** Khi ứng viên nộp hồ sơ hoặc nhà tuyển dụng đổi trạng thái hồ sơ, Application Service gửi sự kiện vào SQS; sự kiện này tự động kích hoạt Lambda (Notification Service). Message xử lý lỗi 3 lần được chuyển sang **Dead-Letter Queue** để xem lại; Lambda báo lỗi theo từng message (`ReportBatchItemFailures`) nên một message hỏng không làm cả lô phải xử lý lại.
 * **Amazon SES (Simple Email Service):** Gửi email thông báo tự động (lưu ý chế độ sandbox chỉ gửi tới email đã xác minh).
 
 ### E. Tầng Mạng & Bảo Mật (Networking & Security)
@@ -66,14 +66,14 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
   * `x-user-email` ← claim `email`: chỉ để log; email lưu vào dữ liệu luôn lấy từ User Service.
   * Service đọc danh tính từ các header này, không tự giải mã JWT. Riêng Notification Service (Lambda được API Gateway gọi trực tiếp) đọc `requestContext.authorizer.jwt.claims`.
 * **Route công khai và route cần đăng nhập:** mặc định mọi route cần ID token (gửi access token sẽ bị 401 vì không có `aud`). Route công khai là các API có `security: []` trong `docs/openapi`, liệt kê ở `infra/terraform/modules/api/routes.json`; CI kiểm hai nơi khớp nhau.
-* **API nội bộ:** `/api/users/internal/*` bắt buộc header `X-Internal-Token`; từ Internet đi vào bị ALB trả 404, chỉ gọi được qua Service Connect. Token do Terraform sinh, lưu ở secret `recruitment/app/internal-api-token`; ECS điền vào biến `INTERNAL_API_TOKEN` của User, Application và Recommendation Service. Job Service có `/api/jobs/internal/open-with-skills` (việc 33, Recommendation gọi) dùng cùng cơ chế: cần thêm `INTERNAL_API_TOKEN` cho task Job Service và mở rộng rule ALB chặn `/api/jobs/internal*` (phần Terraform của C).
+* **API nội bộ:** `/api/users/internal/*` và `/api/jobs/internal/*` bắt buộc header `X-Internal-Token`; từ Internet đi vào bị ALB trả 404, chỉ gọi được qua Service Connect. Token do Terraform sinh, lưu ở secret `recruitment/app/internal-api-token`; ECS điền vào biến `INTERNAL_API_TOKEN` của User, Job, Application và Recommendation Service. Job Service có `/api/jobs/internal/open-with-skills` (việc 33) cho Recommendation Service gọi.
 * **AWS Secrets Manager / SSM Parameter Store:** Lưu thông tin bí mật (mật khẩu DB, token nội bộ), không commit vào mã nguồn.
 * **IAM:** Mỗi service có Task Role / Execution Role riêng với quyền tối thiểu.
 
 ### F. Tầng Giám Sát & Vận Hành (Observability & Operations)
 * **Amazon CloudWatch:** Gom log tập trung từ Fargate, Lambda, RDS và API Gateway; Dashboard và Alarm (lỗi 5xx, độ trễ, DLQ có message, CPU ECS).
 * **AWS Budgets:** Cảnh báo khi chi phí vượt ngưỡng.
-* **IaC + GitHub Actions:** Dựng/gỡ toàn bộ hạ tầng bằng một lệnh; tự động build image → push ECR → deploy ECS khi merge vào `main`.
+* **IaC + GitHub Actions:** Dựng/gỡ toàn bộ hạ tầng bằng một lệnh; tự động build image → push ECR → deploy ECS, và cập nhật code Lambda thông báo, khi merge vào `main`.
 
 ## 5. Điểm Sáng Kỹ Thuật (Technical Highlights)
 

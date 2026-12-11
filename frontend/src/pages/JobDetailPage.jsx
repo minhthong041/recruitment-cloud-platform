@@ -1,7 +1,9 @@
 import { Alert, Anchor, Avatar, Badge, Button, Card, Grid, Group, SimpleGrid, Stack, Text, ThemeIcon, Title } from "@mantine/core";
 import { IconArrowLeft, IconCalendarTime, IconCash, IconInfoCircle, IconMapPin } from "@tabler/icons-react";
+import { useEffect } from "react";
 import { Link, useParams } from "react-router";
 import { apiGet } from "../api/client.js";
+import { useJobTracking } from "../api/tracking.js";
 import { mediaUrl } from "../api/uploads.js";
 import { ApplyButton } from "../components/ApplyButton.jsx";
 import { EmptyState } from "../components/EmptyState.jsx";
@@ -94,6 +96,12 @@ export default function JobDetailPage() {
   const { id } = useParams();
   const { data: job, error, loading, reload } = useApiData((signal) => apiGet(`/api/jobs/${id}`, { signal }), [id]);
   const employerId = job?.employer_id;
+  const track = useJobTracking();
+  const viewedJobId = job?.id;
+  // VIEW một lần mỗi lần mở tin (backend còn bỏ qua VIEW trùng trong 5 phút).
+  useEffect(() => {
+    if (viewedJobId) track(viewedJobId, "VIEW", "job_detail");
+  }, [viewedJobId, track]);
   // Hồ sơ công ty và số tin chỉ để hiện thêm; lỗi thì dùng tên/logo trong tin và ẩn số tin.
   const company = useApiData(
     (signal) => (employerId ? apiGet(`/api/users/${employerId}/company-profile`, { signal }) : Promise.resolve(null)),
