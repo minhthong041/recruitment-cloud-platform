@@ -25,7 +25,7 @@ function Paragraphs({ children }) {
 
 function BackLink() {
   return (
-    <Button component={Link} to="/" variant="subtle" leftSection={<IconArrowLeft size={16} />} px={0} mb="xs">
+    <Button component={Link} to="/jobs" variant="subtle" leftSection={<IconArrowLeft size={16} />} px={0} mb="xs">
       Danh sách việc làm
     </Button>
   );
@@ -211,7 +211,7 @@ export default function JobDetailPage() {
                           radius="sm"
                           tt="none"
                           component={Link}
-                          to={`/?skills=${encodeURIComponent(skill.slug)}`}
+                          to={`/jobs?skills=${encodeURIComponent(skill.slug)}`}
                           style={{ cursor: "pointer" }}
                         >
                           {skill.name}
