@@ -17,7 +17,7 @@ variable "budget_limit_usd" {
 }
 
 variable "budget_alert_emails" {
-  description = "Danh sách email nhận cảnh báo chi phí (nên gồm cả 3 thành viên)"
+  description = "Danh sách email nhận cảnh báo chi phí và cảnh báo CloudWatch (nên gồm cả 3 thành viên)"
   type        = list(string)
 
   validation {

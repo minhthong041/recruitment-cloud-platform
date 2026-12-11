@@ -38,6 +38,11 @@ output "messaging" {
   value       = module.messaging
 }
 
+output "monitoring" {
+  description = "SNS topic và CloudWatch alarm"
+  value       = module.monitoring
+}
+
 output "cicd" {
   description = "IAM role cho GitHub Actions (OIDC), điền vào Variable AWS_DEPLOY_ROLE_ARN"
   value       = module.cicd

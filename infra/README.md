@@ -38,7 +38,7 @@ nếu mất, bucket vẫn còn và có thể `terraform import` lại.
 
 ```powershell
 cd infra/terraform
-Copy-Item terraform.tfvars.example terraform.tfvars   # điền email cảnh báo chi phí và email SES (cả nhóm phải điền giống nhau)
+Copy-Item terraform.tfvars.example terraform.tfvars   # điền email nhận cảnh báo và email SES (cả nhóm phải điền giống nhau)
 terraform init "-backend-config=backend.hcl"            # lần đầu, hoặc khi đổi provider (PowerShell cần dấu nháy)
 terraform plan
 terraform apply                                         # chỉ sau khi đã xem plan
@@ -330,6 +330,47 @@ Sửa xong lỗi thì đưa message từ DLQ về lại hàng đợi chính:
 ```powershell
 $arn = aws sqs get-queue-attributes --queue-url $dlq --attribute-names QueueArn --query "Attributes.QueueArn" --output text
 aws sqs start-message-move-task --source-arn $arn
+```
+
+### Giám sát (CloudWatch, SNS)
+
+`terraform/modules/monitoring` tạo một dashboard, 7 alarm và SNS topic `recruitment-alerts` gửi email khi alarm bật.
+Log của API Gateway, ECS và Lambda đều giữ 7 ngày.
+
+Mở dashboard (API Gateway, ECS, SQS/DLQ, Lambda và trạng thái các alarm; dùng lại khi load test):
+
+```powershell
+(terraform output -json monitoring | ConvertFrom-Json).dashboard_url
+```
+
+| Alarm | Bật khi | Kiểm tra trước tiên |
+|---|---|---|
+| `recruitment-api-5xx` | Từ 5 lỗi 5xx trong 5 phút | Service có đang chạy không, log API Gateway và log service |
+| `recruitment-api-latency-p95` | p95 trên 2 giây trong 2 trên 3 khoảng 5 phút gần nhất | CPU của service và RDS |
+| `recruitment-<service>-cpu` (4 alarm) | CPU trung bình trên 80% trong 10 phút | Số request, số task |
+| `recruitment-events-dlq` | DLQ có ít nhất 1 message | Log Lambda consumer, xem [Thông báo](#thông-báo-sqs-lambda-ses) |
+
+- **Email nhận cảnh báo** lấy từ `budget_alert_emails` trong `terraform.tfvars`. Sau khi `apply`, mỗi người phải bấm
+  **Confirm subscription** trong email của AWS Notifications (kiểm tra cả thư mục spam); chưa xác nhận thì không nhận được gì.
+  Đừng bấm link *unsubscribe* ở cuối email cảnh báo: địa chỉ đó sẽ bị gỡ khỏi topic.
+- **Khi `service_desired_count = 0`** mà vẫn có người mở web, API trả 503 nên `recruitment-api-5xx` có thể bật. Đó là bình thường.
+- **Biểu đồ lỗi Lambda không tính message hỏng:** consumer báo lỗi từng message (`ReportBatchItemFailures`) nên lần chạy vẫn
+  tính là thành công. Message hỏng xem ở DLQ.
+- **Alarm DLQ** giữ nguyên trạng thái khi không có số liệu, vì SQS ngừng gửi số liệu cho hàng đợi không hoạt động. Sau khi dọn DLQ,
+  alarm tự về OK ở lần có số liệu kế tiếp.
+
+Xem trạng thái alarm và những email đã xác nhận (chưa xác nhận hiện `PendingConfirmation`):
+
+```powershell
+aws cloudwatch describe-alarms --alarm-name-prefix recruitment- --query "MetricAlarms[].[AlarmName,StateValue]" --output table
+$topic = (terraform output -json monitoring | ConvertFrom-Json).alerts_topic_arn
+aws sns list-subscriptions-by-topic --topic-arn $topic --query "Subscriptions[].[Endpoint,SubscriptionArn]" --output table
+```
+
+Thử gửi email cảnh báo mà không cần gây lỗi thật (alarm tự về trạng thái đúng ở lần đánh giá sau):
+
+```powershell
+aws cloudwatch set-alarm-state --alarm-name recruitment-api-5xx --state-value ALARM --state-reason "Thu gui email"
 ```
 
 ### Web frontend (CloudFront)
