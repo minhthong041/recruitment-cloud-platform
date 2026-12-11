@@ -18,7 +18,7 @@ export const PROFILE_SKILLS_PATH = "/candidate/profile?tab=skills";
 const STRATEGY_TEXT = {
   history: "Dựa trên những việc bạn đã xem, bấm vào và nộp hồ sơ gần đây.",
   profile: "Dựa trên kỹ năng trong hồ sơ của bạn. Xem thêm vài tin để gợi ý sát với bạn hơn.",
-  latest: "Bạn chưa có kỹ năng trong hồ sơ hoặc chưa xem tin nào, nên đây là các việc mới đăng.",
+  latest: "Chưa tìm được tin khớp với bạn, đây là các việc mới đăng. Thêm kỹ năng để gợi ý sát hơn.",
 };
 
 function AddSkillsButton() {
@@ -54,17 +54,15 @@ export default function RecommendationsPage() {
   if (loading) content = <LoadingState />;
   else if (error) content = <ErrorState error={error} onRetry={reload} />;
   else if (data.items.length === 0) {
-    const noJobs = data.strategy === "latest";
+    // API chỉ trả rỗng ở strategy `latest`: không còn tin đang mở hoặc ứng viên đã nộp hết.
     content = (
       <EmptyState
-        title={noJobs ? "Hiện chưa có tin tuyển dụng nào đang mở" : "Chưa tìm thấy việc khớp với bạn"}
-        description={noJobs ? "Quay lại sau nhé." : "Cập nhật kỹ năng trong hồ sơ hoặc xem thêm tin để có gợi ý mới."}
+        title="Hiện chưa có việc mới để gợi ý"
+        description="Quay lại sau hoặc tự tìm thêm việc làm."
         action={
-          noJobs ? null : (
-            <Button component={Link} to="/" variant="light">
-              Tìm việc làm
-            </Button>
-          )
+          <Button component={Link} to="/" variant="light">
+            Tìm việc làm
+          </Button>
         }
       />
     );

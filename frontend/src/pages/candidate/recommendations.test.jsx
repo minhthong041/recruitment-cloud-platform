@@ -123,20 +123,12 @@ describe("Gợi ý cho tôi", () => {
     expect(await screen.findByRole("tab", { name: "Kỹ năng", selected: true })).toBeInTheDocument();
   });
 
-  it("empty history/profile result suggests searching", async () => {
-    mockApi({ "GET /api/recommendations": { strategy: "profile", items: [] } });
-    renderAt("/candidate/recommendations");
-
-    expect(await screen.findByText("Chưa tìm thấy việc khớp với bạn")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Tìm việc làm" })).toHaveAttribute("href", "/");
-  });
-
-  it("no open jobs at all shows a plain empty state", async () => {
+  it("empty result (no open jobs or all applied) suggests searching", async () => {
     mockApi({ "GET /api/recommendations": { strategy: "latest", items: [] } });
     renderAt("/candidate/recommendations");
 
-    expect(await screen.findByText("Hiện chưa có tin tuyển dụng nào đang mở")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Tìm việc làm" })).toBeNull();
+    expect(await screen.findByText("Hiện chưa có việc mới để gợi ý")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Tìm việc làm" })).toHaveAttribute("href", "/");
   });
 
   it("503 shows the error and retry reloads", async () => {
