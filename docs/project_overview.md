@@ -45,7 +45,7 @@ Hệ thống được thiết kế theo các Tầng (Tiers) chuẩn của kiến
 
 ### B. Tầng Compute (Xử Lý Logic)
 * **Amazon ECR (Elastic Container Registry):** Lưu trữ Docker Images của 4 microservices (User, Job, Application, Recommendation).
-* **Amazon ECS với AWS Fargate:** Chạy các container Django và FastAPI mà không cần quản lý máy chủ, có ECS Service Auto Scaling (target tracking theo CPU).
+* **Amazon ECS với AWS Fargate:** Chạy các container Django và FastAPI mà không cần quản lý máy chủ, có ECS Service Auto Scaling: Job và Application Service tự chạy từ 1 đến 3 task để giữ CPU trung bình quanh 60%.
 * **ECS Service Connect (Cloud Map):** Cho các service gọi nhau nội bộ bằng tên cố định `http://<tên>-service:8000` (namespace HTTP `recruitment`, không cần Route 53), không đi qua ALB hay API Gateway; ví dụ Application Service kiểm tra tin tuyển dụng ở Job Service. Địa chỉ nằm trong biến `JOB_SERVICE_URL`, `USER_SERVICE_URL` của task definition.
 * **AWS Lambda:** Thực thi Notification Service và 3 Cognito trigger (Pre Sign-up, Post-Confirmation, Pre Token Generation; không ghi database nên không cần vào VPC), chỉ tính tiền theo thời gian chạy thực tế.
 
