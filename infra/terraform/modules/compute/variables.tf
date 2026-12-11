@@ -94,3 +94,13 @@ variable "media_base_url" {
   description = "URL gốc xem ảnh qua CloudFront (https://<domain>/media), điền vào MEDIA_BASE_URL của application-service"
   type        = string
 }
+
+variable "events_queue_url" {
+  description = "URL hàng đợi SQS nhận sự kiện hồ sơ, application-service đọc ở SQS_QUEUE_URL"
+  type        = string
+}
+
+variable "events_queue_arn" {
+  description = "ARN hàng đợi SQS nhận sự kiện hồ sơ, dùng cho IAM"
+  type        = string
+}

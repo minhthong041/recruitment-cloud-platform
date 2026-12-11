@@ -33,6 +33,11 @@ output "api" {
   value       = module.api
 }
 
+output "messaging" {
+  description = "Hàng đợi sự kiện SQS và DLQ"
+  value       = module.messaging
+}
+
 output "cicd" {
   description = "IAM role cho GitHub Actions (OIDC), điền vào Variable AWS_DEPLOY_ROLE_ARN"
   value       = module.cicd

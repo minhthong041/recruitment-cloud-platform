@@ -23,6 +23,16 @@ variable "api_paths" {
   type        = set(string)
 }
 
+variable "notification_lambda_invoke_arn" {
+  description = "Invoke ARN của Lambda api thuộc Notification Service"
+  type        = string
+}
+
+variable "notification_lambda_name" {
+  description = "Tên Lambda api thuộc Notification Service, dùng cấp quyền gọi"
+  type        = string
+}
+
 variable "throttling_rate_limit" {
   description = "Số request/giây trung bình cho phép trên toàn API"
   type        = number

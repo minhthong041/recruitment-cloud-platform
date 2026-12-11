@@ -64,3 +64,24 @@ variable "github_oidc_sub_prefix" {
   type        = string
   default     = "repo:minhthong041@167119636/recruitment-cloud-platform@1465330234"
 }
+
+variable "ses_sender_email" {
+  description = "Gmail của nhóm dùng để gửi email thông báo. Viết chữ thường"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\sA-Z]+@[^@\\sA-Z]+\\.[^@\\sA-Z]+$", var.ses_sender_email))
+    error_message = "ses_sender_email phải là địa chỉ email viết chữ thường."
+  }
+}
+
+variable "ses_recipient_emails" {
+  description = "Email nhận thông báo khi demo. SES còn sandbox nên chỉ gửi được tới địa chỉ đã xác minh"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for e in var.ses_recipient_emails : can(regex("^[^@\\sA-Z]+@[^@\\sA-Z]+\\.[^@\\sA-Z]+$", e))])
+    error_message = "Mỗi địa chỉ trong ses_recipient_emails phải là email viết chữ thường."
+  }
+}
