@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { Notifications, notifications } from "@mantine/notifications";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { lazy } from "react";
 import { createMemoryRouter, Link, RouterProvider } from "react-router";
@@ -135,6 +135,50 @@ describe("Lazy-loaded pages", () => {
     expect(await screen.findByRole("heading", { name: "Không mở được trang" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tải lại" })).toBeInTheDocument();
     expect(screen.getAllByRole("banner")[0]).toHaveTextContent("JobStream");
+  });
+
+  it("tries the chunk again the next time the page opens after a failed load", async () => {
+    mockApi({});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Lần đầu mất mạng, lần sau tải được.
+    const load = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"))
+      .mockResolvedValue({ default: () => <p>Trang đã tải</p> });
+    const Flaky = lazyPage(load);
+    const [root] = routes;
+    const [pages] = root.children;
+    const router = createMemoryRouter(
+      [
+        {
+          ...root,
+          children: [
+            {
+              ...pages,
+              children: [
+                { path: "/", element: <Link to="/flaky">Mở trang</Link> },
+                { path: "/flaky", element: <Flaky /> },
+              ],
+            },
+          ],
+        },
+      ],
+      { initialEntries: ["/flaky"] },
+    );
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Không mở được trang" })).toBeInTheDocument();
+
+    await act(() => router.navigate("/"));
+    await userEvent.click(await screen.findByRole("link", { name: "Mở trang" }));
+
+    expect(await screen.findByText("Trang đã tải")).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
 

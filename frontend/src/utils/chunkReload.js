@@ -3,7 +3,7 @@
 // Mỗi lần deploy, workflow deploy-frontend xóa các file trong assets/ của bản cũ (s3 sync --delete). Tab đang
 // mở bản cũ chuyển sang trang chưa tải thì gọi chunk không còn nữa, và Vite phát sự kiện `vite:preloadError`.
 // Tải lại trang sẽ lấy index.html mới cùng các chunk mới. Chỉ tải lại một lần mỗi RELOAD_WINDOW_MS để không
-// lặp vô hạn khi lỗi do mất mạng; quá giới hạn thì để lỗi đi tiếp tới trang lỗi của router
+// lặp vô hạn khi chunk vẫn lỗi; đang mất mạng (navigator.onLine) hoặc quá giới hạn thì để lỗi đi tiếp tới trang lỗi của router
 // (pages/RouteErrorPage.jsx, có nút "Tải lại").
 
 export const RELOAD_STORAGE_KEY = "rcp.chunkReloadAt";
@@ -23,6 +23,7 @@ export function handleChunkLoadError(
     reload = () => window.location.reload(),
     now = Date.now(),
     state = pageState,
+    online = window.navigator.onLine,
   } = {},
 ) {
   // Một trang có thể phát nhiều sự kiện (mỗi file phụ thuộc lỗi một lần, cộng chunk của trang).
@@ -31,6 +32,9 @@ export function handleChunkLoadError(
     event.preventDefault();
     return true;
   }
+  // Mất mạng thì lỗi không do deploy mới: tải lại chỉ ra trang báo mất mạng của trình duyệt, mất cả header lẫn
+  // nút "Tải lại" của app. Để lỗi tới trang lỗi của router; lần mở trang sau sẽ tải lại chunk (router.jsx, lazyPage).
+  if (!online) return false;
   try {
     const last = Number(storage.getItem(RELOAD_STORAGE_KEY)) || 0;
     if (last && now - last < RELOAD_WINDOW_MS) return false;

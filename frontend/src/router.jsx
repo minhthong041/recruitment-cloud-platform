@@ -1,5 +1,5 @@
 import { lazy, useState } from "react";
-import { createBrowserRouter, Navigate } from "react-router";
+import { createBrowserRouter, Navigate, useLocation } from "react-router";
 import { RequireRole } from "./auth/RequireRole.jsx";
 import { ROLES } from "./auth/mode.js";
 import { AppLayout } from "./layouts/AppLayout.jsx";
@@ -13,19 +13,40 @@ const pageLoaders = [];
  */
 export function lazyPage(load) {
   let Loaded = null;
+  let failed = false;
+  // Lần chuyển trang (location.key) đang dùng Lazy hiện tại.
+  let lazyKey = null;
   const loadAndKeep = () =>
-    load().then((module) => {
-      // Không tải được chunk và chunkReload.js đã chặn lỗi để tải lại trang: Vite trả về undefined thay vì ném lỗi.
-      // Giữ vòng chờ tới khi trang tải lại, không để trang lỗi chớp lên.
-      if (!module) return new Promise(() => {});
-      Loaded = module.default;
-      return module;
-    });
-  const Lazy = lazy(loadAndKeep);
+    load().then(
+      (module) => {
+        // Không tải được chunk và chunkReload.js đã chặn lỗi để tải lại trang: Vite trả về undefined thay vì ném lỗi.
+        // Giữ vòng chờ tới khi trang tải lại, không để trang lỗi chớp lên.
+        if (!module) return new Promise(() => {});
+        Loaded = module.default;
+        return module;
+      },
+      (error) => {
+        failed = true;
+        throw error;
+      },
+    );
+  let Lazy = lazy(loadAndKeep);
   pageLoaders.push(loadAndKeep);
   return function Page(props) {
+    const { key } = useLocation();
     // Chọn một lần khi gắn trang: đổi kiểu component giữa chừng sẽ gắn lại trang và mất state.
-    const [Component] = useState(() => Loaded ?? Lazy);
+    const [Component] = useState(() => {
+      if (Loaded) return Loaded;
+      // React.lazy giữ mãi promise đã lỗi. Lần chuyển trang sau (vd. khi có mạng lại) thì tạo Lazy mới để tải lại
+      // chunk. Trong cùng lần chuyển trang thì giữ Lazy cũ: React render lại trang chưa gắn xong sau khi lỗi,
+      // tạo mới lúc đó sẽ tải lại mãi và không bao giờ tới trang lỗi.
+      if (failed && key !== lazyKey) {
+        failed = false;
+        Lazy = lazy(loadAndKeep);
+      }
+      lazyKey = key;
+      return Lazy;
+    });
     return <Component {...props} />;
   };
 }

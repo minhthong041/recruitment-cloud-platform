@@ -71,6 +71,20 @@ describe("handleChunkLoadError", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it("does not reload while offline, so the router error page stays in the app", () => {
+    const storage = memoryStorage();
+    const reload = vi.fn();
+    const event = { preventDefault: vi.fn() };
+
+    expect(
+      handleChunkLoadError(event, { storage, reload, now: 50_000, state: createReloadState(), online: false }),
+    ).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    // Không ghi lại lần tải lại: có mạng lại thì lỗi do deploy mới vẫn được tải lại ngay.
+    expect(storage.data[RELOAD_STORAGE_KEY]).toBeUndefined();
+  });
+
   it("does not reload when sessionStorage is blocked, so it cannot loop", () => {
     const storage = {
       getItem: () => {
