@@ -483,6 +483,30 @@ class SearchJobsTests(ApiTestCase):
         self.assertEqual(self.search("?q=vue.js"), [str(vue.pk)])
         self.assertEqual(self.search("?q=asp.net"), [str(asp.pk)])
 
+    def test_q_with_hyphen_or_space_matches_all_spellings(self):
+        joined = make_job(title="Lập trình viên Frontend React")
+        hyphen = make_job(title="Front-end Developer")
+        spaced = make_job(title="Front End Engineer")
+        make_job(title="Backend Developer")
+        make_job(title="Lễ tân", description="Trực quầy front desk, cuối tuần")
+        expected = {str(joined.pk), str(hyphen.pk), str(spaced.pk)}
+        for q in ("front-end", "front%20end", "FRONT-END"):
+            with self.subTest(q=q):
+                self.assertEqual(set(self.search(f"?q={q}")), expected)
+
+    def test_q_part_of_hyphenated_word_still_matches(self):
+        job = make_job(title="Full-stack Developer")
+        make_job(title="Backend Developer")
+        self.assertEqual(self.search("?q=stack"), [str(job.pk)])
+        self.assertEqual(self.search("?q=full%20stack"), [str(job.pk)])
+
+    @skipUnless(connection.vendor == "postgresql", "bản viết liền chỉ có trong search_vector")
+    def test_q_joined_word_matches_hyphenated_title(self):
+        joined = make_job(title="Frontend Developer")
+        hyphen = make_job(title="Front-end Developer")
+        make_job(title="Backend Developer")
+        self.assertEqual(set(self.search("?q=frontend")), {str(joined.pk), str(hyphen.pk)})
+
     def test_default_order_is_newest_and_relevance_without_q_falls_back(self):
         first = make_job(title="A")
         second = make_job(title="B")
