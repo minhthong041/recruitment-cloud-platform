@@ -1,4 +1,4 @@
-# Đồ án: Nền Tảng Tuyển Dụng Dựa Trên Đám Mây (Recruitment Cloud Platform)
+# Đồ án: Nền Tảng Tuyển Dụng Dựa Trên Đám Mây (JobStream)
 
 ## 1. Thông Tin Chung
 
