@@ -106,6 +106,20 @@ resource "aws_iam_role_policy" "application_s3" {
   policy = data.aws_iam_policy_document.application_s3.json
 }
 
+# Gửi sự kiện hồ sơ (ApplicationSubmitted, ApplicationStatusChanged) lên SQS. Chỉ gửi, không đọc hay xóa.
+data "aws_iam_policy_document" "application_sqs" {
+  statement {
+    actions   = ["sqs:SendMessage"]
+    resources = [var.events_queue_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "application_sqs" {
+  name   = "events-queue"
+  role   = aws_iam_role.task["application"].id
+  policy = data.aws_iam_policy_document.application_sqs.json
+}
+
 # ECS Exec: SSM agent trong task mở kênh tới Session Manager. Chỉ tạo khi bật enable_execute_command.
 data "aws_iam_policy_document" "ecs_exec" {
   statement {

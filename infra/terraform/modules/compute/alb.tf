@@ -67,8 +67,8 @@ resource "aws_lb_listener_rule" "service" {
   }
 }
 
-# API nội bộ /api/users/internal/* chỉ gọi qua Service Connect (không qua ALB). Request từ Internet tới
-# đường dẫn này (qua API Gateway → ALB) trả 404 trước khi tới rule của user-service (priority 10).
+# API nội bộ /api/users/internal/*, /api/jobs/internal/* chỉ gọi qua Service Connect (không qua ALB). Request từ
+# Internet tới các đường dẫn này (qua API Gateway → ALB) trả 404 trước khi tới rule của user (priority 10), job (20).
 resource "aws_lb_listener_rule" "block_internal" {
   listener_arn = aws_lb_listener.http.arn
   priority     = 5
@@ -85,7 +85,10 @@ resource "aws_lb_listener_rule" "block_internal" {
 
   condition {
     path_pattern {
-      values = ["/api/users/internal", "/api/users/internal/*"]
+      values = [
+        "/api/users/internal", "/api/users/internal/*",
+        "/api/jobs/internal", "/api/jobs/internal/*",
+      ]
     }
   }
 }

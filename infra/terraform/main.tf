@@ -130,6 +130,8 @@ module "compute" {
   cv_bucket_arn          = module.storage.bucket_arns["cv"]
   media_bucket_arn       = module.storage.bucket_arns["media"]
   media_base_url         = module.cdn.media_base_url
+  events_queue_url       = module.messaging.events_queue_url
+  events_queue_arn       = module.messaging.events_queue_arn
   desired_count          = var.service_desired_count
   enable_execute_command = var.enable_ecs_exec
 }
@@ -143,13 +145,26 @@ module "auth" {
 module "api" {
   source = "./modules/api"
 
-  project_name               = var.project_name
-  private_subnet_ids         = module.network.private_subnet_ids
-  vpc_link_security_group_id = module.network.vpc_link_security_group_id
-  alb_listener_arn           = module.compute.alb_listener_arn
-  api_paths                  = module.compute.api_paths
-  jwt_issuer                 = module.auth.issuer_url
-  jwt_audience               = module.auth.app_client_id
+  project_name                   = var.project_name
+  private_subnet_ids             = module.network.private_subnet_ids
+  vpc_link_security_group_id     = module.network.vpc_link_security_group_id
+  alb_listener_arn               = module.compute.alb_listener_arn
+  api_paths                      = module.compute.api_paths
+  jwt_issuer                     = module.auth.issuer_url
+  jwt_audience                   = module.auth.app_client_id
+  notification_lambda_invoke_arn = module.messaging.api_invoke_arn
+  notification_lambda_name       = module.messaging.function_names["api"]
+}
+
+module "messaging" {
+  source = "./modules/messaging"
+
+  project_name             = var.project_name
+  ses_sender_email         = var.ses_sender_email
+  ses_recipient_emails     = var.ses_recipient_emails
+  notifications_table_name = module.database.dynamodb_table_names.notifications
+  notifications_table_arn  = module.database.dynamodb_table_arns.notifications
+  frontend_base_url        = module.cdn.frontend_url
 }
 
 module "cdn" {
@@ -181,4 +196,5 @@ module "cicd" {
 
   frontend_bucket_arn         = module.storage.bucket_arns["frontend"]
   cloudfront_distribution_arn = module.cdn.distribution_arn
+  lambda_function_arns        = values(module.messaging.function_arns)
 }
