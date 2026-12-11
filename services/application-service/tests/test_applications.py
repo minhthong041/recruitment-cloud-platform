@@ -30,6 +30,7 @@ from app.events import EventPublisher, get_event_publisher, make_sqs_client
 from app.main import app
 from app.routers.applications import _today_vietnam
 from app.storage import get_s3_client, make_s3_client
+from tests.conftest import TEST_REGION
 
 TEST_DB_URL = os.environ.get("API_TEST_DATABASE_URL")
 EVENTS_DIR = Path(__file__).resolve().parents[3] / "docs" / "events"
@@ -143,9 +144,9 @@ def env(monkeypatch):
 
     with mock_aws():
         s3 = make_s3_client()
-        boto3.client("s3", region_name=settings.aws_region).create_bucket(
+        boto3.client("s3", region_name=TEST_REGION).create_bucket(
             Bucket=CV_BUCKET,
-            CreateBucketConfiguration={"LocationConstraint": settings.aws_region},
+            CreateBucketConfiguration={"LocationConstraint": TEST_REGION},
         )
         app.dependency_overrides[get_session] = session_override
         app.dependency_overrides[get_service_clients] = lambda: clients

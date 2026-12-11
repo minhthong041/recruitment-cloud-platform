@@ -13,6 +13,7 @@ from moto import mock_aws
 from app.config import settings
 from app.main import app
 from app.storage import get_s3_client, make_s3_client
+from tests.conftest import TEST_REGION
 
 CV_BUCKET = "recruitment-cv-test"
 MEDIA_BUCKET = "recruitment-media-test"
@@ -100,9 +101,9 @@ def test_each_ticket_has_a_new_key(client):
 
 def test_presigned_post_uploads_to_s3(client):
     """Gửi multipart/form-data như trình duyệt (moto chặn `requests`): url + fields dùng được."""
-    s3 = boto3.client("s3", region_name=settings.aws_region)
+    s3 = boto3.client("s3", region_name=TEST_REGION)
     s3.create_bucket(
-        Bucket=CV_BUCKET, CreateBucketConfiguration={"LocationConstraint": settings.aws_region}
+        Bucket=CV_BUCKET, CreateBucketConfiguration={"LocationConstraint": TEST_REGION}
     )
     ticket = _post(client, "cv", "application/pdf").json()
 
