@@ -22,7 +22,6 @@ import {
   IconBell,
   IconBuilding,
   IconCamera,
-  IconChevronDown,
   IconFileText,
   IconInbox,
   IconLogout,
@@ -60,8 +59,8 @@ const ROLE_LINKS = {
   ],
 };
 
-// Menu mở từ logo: các trang theo vai trò, ứng viên thêm lối tắt tới gợi ý việc làm.
-const BRAND_MENU_LINKS = {
+// Menu mở từ avatar: các trang theo vai trò, ứng viên thêm lối tắt tới gợi ý việc làm.
+const MENU_LINKS = {
   [ROLES.CANDIDATE]: [
     ...ROLE_LINKS[ROLES.CANDIDATE],
     { to: "/jobs?view=recommended", label: "Gợi ý việc làm", icon: IconSparkles },
@@ -148,14 +147,16 @@ function NotificationBell() {
   );
 }
 
-function Brand({ withChevron = false }) {
+/** Logo: luôn về trang chủ. aria-label: trên màn rất hẹp chữ logo bị ẩn, link vẫn cần tên. */
+function Brand() {
   return (
-    <Group gap={6} wrap="nowrap">
-      <BrandMark size={32} />
-      {/* Một dòng; chữ nhỏ hơn trên điện thoại để chừa chỗ cho chuông và avatar. */}
-      <BrandWordmark fz={{ base: "md", sm: "lg" }} className={classes.brandText} />
-      {withChevron && <IconChevronDown size={16} color="var(--mantine-color-peacock-7)" />}
-    </Group>
+    <UnstyledButton component={Link} to="/" aria-label={BRAND_NAME}>
+      <Group gap={6} wrap="nowrap">
+        <BrandMark size={32} />
+        {/* Một dòng; chữ nhỏ hơn trên điện thoại để chừa chỗ cho chuông và avatar. */}
+        <BrandWordmark fz={{ base: "md", sm: "lg" }} className={classes.brandText} />
+      </Group>
+    </UnstyledButton>
   );
 }
 
@@ -163,27 +164,33 @@ function displayName(user) {
   return user.name ?? user.email ?? "?";
 }
 
-/** Logo: khách bấm về trang chủ; đã đăng nhập thì mở menu (ảnh đại diện, các trang theo vai trò). */
-function BrandMenu({ avatar }) {
-  const { isAuthenticated, user, role } = useAuth();
+function AccountArea({ avatar }) {
+  const { isAuthenticated, user, role, logout } = useAuth();
   const inputRef = useRef(null);
-  const links = BRAND_MENU_LINKS[role];
+  const links = MENU_LINKS[role] ?? [];
 
-  if (!isAuthenticated || !links) {
+  if (!isAuthenticated) {
     return (
-      // aria-label: trên màn rất hẹp chữ logo bị ẩn, link vẫn cần tên.
-      <UnstyledButton component={Link} to="/" aria-label={BRAND_NAME}>
-        <Brand />
-      </UnstyledButton>
+      <Group gap="xs" wrap="nowrap">
+        <Button component={Link} to="/login" variant="default" size="sm">
+          Đăng nhập
+        </Button>
+        <Button component={Link} to="/register" size="sm" visibleFrom="xs">
+          Đăng ký
+        </Button>
+      </Group>
     );
   }
 
   return (
-    <>
-      <Menu position="bottom-start" width={260} withArrow shadow="md">
+    <Group gap="sm" wrap="nowrap">
+      <NotificationBell />
+      <Menu position="bottom-end" width={260} withArrow shadow="md">
         <Menu.Target>
-          <UnstyledButton aria-label={`${BRAND_NAME}, mở menu`}>
-            <Brand withChevron />
+          <UnstyledButton aria-label="Tài khoản">
+            <Avatar src={avatar.src} color="peacock" radius="xl" size="md">
+              {displayName(user).charAt(0).toUpperCase()}
+            </Avatar>
           </UnstyledButton>
         </Menu.Target>
         <Menu.Dropdown>
@@ -207,12 +214,16 @@ function BrandMenu({ avatar }) {
           >
             {avatar.uploading ? "Đang tải ảnh lên…" : "Đổi ảnh đại diện"}
           </Menu.Item>
-          <Menu.Divider />
+          {links.length > 0 && <Menu.Divider />}
           {links.map(({ to, label, icon: Icon }) => (
             <Menu.Item key={to} component={Link} to={to} leftSection={<Icon size={16} />}>
               {label}
             </Menu.Item>
           ))}
+          <Menu.Divider />
+          <Menu.Item leftSection={<IconLogout size={16} />} onClick={logout}>
+            Đăng xuất
+          </Menu.Item>
         </Menu.Dropdown>
       </Menu>
       {/* Ngoài Menu.Dropdown: menu đóng khi bấm mục, input vẫn còn để nhận file. */}
@@ -227,47 +238,6 @@ function BrandMenu({ avatar }) {
           event.currentTarget.value = "";
         }}
       />
-    </>
-  );
-}
-
-function AccountArea({ avatar }) {
-  const { isAuthenticated, user, role, logout } = useAuth();
-
-  if (!isAuthenticated) {
-    return (
-      <Group gap="xs" wrap="nowrap">
-        <Button component={Link} to="/login" variant="default" size="sm">
-          Đăng nhập
-        </Button>
-        <Button component={Link} to="/register" size="sm" visibleFrom="xs">
-          Đăng ký
-        </Button>
-      </Group>
-    );
-  }
-
-  return (
-    <Group gap="sm" wrap="nowrap">
-      <NotificationBell />
-      <Menu position="bottom-end" withArrow>
-        <Menu.Target>
-          <UnstyledButton aria-label="Tài khoản">
-            <Avatar src={avatar.src} color="peacock" radius="xl" size="md">
-              {displayName(user).charAt(0).toUpperCase()}
-            </Avatar>
-          </UnstyledButton>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Label>
-            <Text size="sm" fw={500}>{displayName(user)}</Text>
-            <Text size="xs" c="dimmed">{ROLE_LABELS[role] ?? role}</Text>
-          </Menu.Label>
-          <Menu.Item leftSection={<IconLogout size={16} />} onClick={logout}>
-            Đăng xuất
-          </Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
     </Group>
   );
 }
@@ -301,7 +271,7 @@ function PageLoader() {
   );
 }
 
-/** Khung chung của mọi trang: header (logo mở menu tài khoản, menu, chuông, avatar), phần thân và footer. */
+/** Khung chung của mọi trang: header (logo, menu, chuông, avatar mở menu tài khoản), phần thân và footer. */
 export function AppLayout() {
   const [opened, { toggle, close }] = useDisclosure(false);
   const avatar = useMyAvatar();
@@ -316,7 +286,7 @@ export function AppLayout() {
           <Group h="100%" justify="space-between" wrap="nowrap">
             <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
               <Burger opened={opened} onClick={toggle} hiddenFrom="lg" size="sm" aria-label={opened ? "Đóng menu" : "Mở menu"} />
-              <BrandMenu avatar={avatar} />
+              <Brand />
               <DesktopNav />
             </Group>
             <AccountArea avatar={avatar} />

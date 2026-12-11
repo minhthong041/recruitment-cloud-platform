@@ -13,7 +13,7 @@ export function notifyProfileSaved(profile) {
   window.dispatchEvent(new CustomEvent(PROFILE_SAVED_EVENT, { detail: profile }));
 }
 
-/** Đổi ảnh từ menu logo phát sự kiện này (detail = { key, preview, file }) để form hồ sơ đang mở nhận key mới. */
+/** Đổi ảnh từ menu avatar phát sự kiện này (detail = { key, preview, file }) để form hồ sơ đang mở nhận key mới. */
 export const AVATAR_CHANGED_EVENT = "rcp:avatar-changed";
 
 /**
