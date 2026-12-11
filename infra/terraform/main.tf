@@ -160,6 +160,8 @@ module "api" {
   jwt_audience                   = module.auth.app_client_id
   notification_lambda_invoke_arn = module.messaging.api_invoke_arn
   notification_lambda_name       = module.messaging.function_names["api"]
+  throttling_rate_limit          = var.api_rate_limit
+  throttling_burst_limit         = ceil(var.api_rate_limit * 2.5)
 }
 
 module "messaging" {

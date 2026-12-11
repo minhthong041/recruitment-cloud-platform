@@ -166,7 +166,8 @@ terraform output auth
 Internet → API Gateway HTTP API → VPC Link → ALB internal :80 → ECS Fargate task :8000
 ```
 
-- **API Gateway** (`terraform/modules/api`): `recruitment-api`, stage `$default` tự deploy, giới hạn 20 request/giây (đỉnh 50),
+- **API Gateway** (`terraform/modules/api`): `recruitment-api`, stage `$default` tự deploy, giới hạn 20 request/giây (đỉnh 50; nâng tạm bằng biến
+  `api_rate_limit` khi [load test](../docs/load-test.md)),
   access log ở `/aws/apigateway/recruitment-api`. Mỗi service có 2 route `ANY /api/<tên>` và `ANY /api/<tên>/{proxy+}`
   (riêng `/api/notifications` đi thẳng tới Lambda, xem [Thông báo](#thông-báo-sqs-lambda-ses));
   đường dẫn khác bị API Gateway trả 404. Đường dẫn được giữ nguyên khi chuyển tới service.

@@ -66,6 +66,17 @@ variable "autoscaling_max_capacity" {
   }
 }
 
+variable "api_rate_limit" {
+  description = "Số request/giây tối đa trên toàn API Gateway (đỉnh gấp 2,5 lần). Chỉ nâng tạm khi load test"
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.api_rate_limit >= 20 && var.api_rate_limit <= 200
+    error_message = "api_rate_limit phải từ 20 đến 200 để tránh bị gọi dồn làm tăng chi phí."
+  }
+}
+
 variable "enable_ecs_exec" {
   description = "Bật ECS Exec cho 4 service để mở shell trong container (kiểm tra gọi nội bộ, gỡ lỗi). Tắt khi không dùng"
   type        = bool

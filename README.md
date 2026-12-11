@@ -32,6 +32,7 @@ Luồng request: **CloudFront (React)** → **API Gateway** (Cognito JWT Authori
 ├── frontend/                    # React + Vite (cả nhóm, C dựng khung)
 ├── infra/terraform/             # Hạ tầng AWS dạng code (thành viên C)
 ├── scripts/                     # Script hỗ trợ (khởi tạo DB local, ...)
+├── load-test/                   # Kịch bản k6 đo tải API (xem docs/load-test.md)
 ├── docs/                        # ERD, OpenAPI, sơ đồ kiến trúc, kế hoạch
 ├── .github/workflows/           # CI (lint/test) và deploy lên AWS
 └── docker-compose.yml           # Môi trường phát triển local
