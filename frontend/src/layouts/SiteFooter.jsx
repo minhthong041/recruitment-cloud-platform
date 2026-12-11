@@ -23,7 +23,10 @@ const COMPANY_LINKS = [
   { label: "Cơ hội nghề nghiệp" },
 ];
 
-const POLICY_LINKS = [{ label: "Chính sách" }, { label: "Bảo mật" }];
+const POLICY_LINKS = [
+  { label: "Chính sách", to: "/policy" },
+  { label: "Bảo mật", to: "/privacy" },
+];
 
 const SOCIALS = [
   { icon: IconBrandYoutube, label: "YouTube", href: "https://www.youtube.com" },

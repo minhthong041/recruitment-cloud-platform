@@ -187,12 +187,38 @@ describe("Footer", () => {
     expect(within(footer).getByRole("link", { name: "0362 420 105" })).toHaveAttribute("href", "tel:0362420105");
     expect(within(footer).getByText(/97 Man Thiện/)).toBeInTheDocument();
     expect(within(footer).getByRole("link", { name: "Về chúng tôi" })).toHaveAttribute("href", "/about");
-    for (const text of ["Chính sách", "Bảo mật", "Tin tức", "Cơ hội nghề nghiệp"]) {
+    expect(within(footer).getByRole("link", { name: "Chính sách" })).toHaveAttribute("href", "/policy");
+    expect(within(footer).getByRole("link", { name: "Bảo mật" })).toHaveAttribute("href", "/privacy");
+    for (const text of ["Tin tức", "Cơ hội nghề nghiệp"]) {
       expect(within(footer).getByText(text)).toBeInTheDocument();
     }
     for (const name of ["YouTube", "Facebook", "Instagram"]) {
       expect(within(footer).getByRole("link", { name })).toBeInTheDocument();
     }
     expect(within(footer).getByText(/JobStream\. All rights reserved/)).toBeInTheDocument();
+  });
+});
+
+describe("Trang Chính sách và Bảo mật", () => {
+  it("footer opens the privacy page with the real data rules", async () => {
+    mockApi({});
+    const router = renderAt("/about");
+    const footer = await screen.findByRole("contentinfo");
+
+    await userEvent.click(within(footer).getByRole("link", { name: "Bảo mật" }));
+
+    expect(router.state.location.pathname).toBe("/privacy");
+    expect(await screen.findByRole("heading", { level: 1, name: "Chính sách bảo mật" })).toBeInTheDocument();
+    expect(screen.getByText(/link tải chỉ dùng được trong 5 phút/)).toBeInTheDocument();
+    expect(screen.getByText("Số điện thoại không chia sẻ với nhà tuyển dụng.")).toBeInTheDocument();
+  });
+
+  it("policy page lists numbered sections", async () => {
+    mockApi({});
+    renderAt("/policy");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Chính sách sử dụng" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "1. Phạm vi" })).toBeInTheDocument();
+    expect(screen.getByText("Không thu bất kỳ khoản phí nào của ứng viên.")).toBeInTheDocument();
   });
 });

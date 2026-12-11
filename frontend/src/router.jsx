@@ -17,6 +17,8 @@ import JobsPage from "./pages/JobsPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 import NotificationsPage from "./pages/NotificationsPage.jsx";
+import PolicyPage from "./pages/PolicyPage.jsx";
+import PrivacyPage from "./pages/PrivacyPage.jsx";
 import RegisterPage from "./pages/RegisterPage.jsx";
 import StatusPage from "./pages/StatusPage.jsx";
 
@@ -28,6 +30,8 @@ export const routes = [
       { path: "/", element: <HomePage /> },
       { path: "/jobs", element: <JobsPage /> },
       { path: "/about", element: <AboutPage /> },
+      { path: "/policy", element: <PolicyPage /> },
+      { path: "/privacy", element: <PrivacyPage /> },
       { path: "/jobs/:id", element: <JobDetailPage /> },
       { path: "/companies/:id", element: <CompanyPage /> },
       { path: "/login", element: <LoginPage /> },

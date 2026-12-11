@@ -10,6 +10,8 @@ Chi tiết từng trường lấy theo `docs/openapi`. Tên component trong khun
 | `/` | Trang chủ: câu tìm kiếm, việc mới đăng, công ty, các bước bắt đầu | Công khai | B – Lưu |
 | `/jobs` | Danh sách việc làm, tìm kiếm | Công khai | A – Thủy |
 | `/about` | Về chúng tôi: hành trình một hồ sơ qua AWS, 5 dịch vụ, nhóm | Công khai | B – Lưu |
+| `/policy` | Chính sách sử dụng (link ở footer) | Công khai | B – Lưu |
+| `/privacy` | Chính sách bảo mật: dữ liệu lưu, ai xem được, bảo vệ, thời gian lưu (link ở footer) | Công khai | B – Lưu |
 | `/jobs/:id` | Chi tiết tin, nút nộp hồ sơ | Công khai | A – Thủy (nộp hồ sơ: B – Lưu) |
 | `/companies/:id` | Hồ sơ công ty | Công khai | A – Thủy |
 | `/login`, `/register` | Đăng nhập, đăng ký (chọn vai trò) | Khách | C – Thông |
@@ -48,8 +50,8 @@ Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡])
 - Menu ứng viên: Trang chủ · Về chúng tôi · Việc làm · Hồ sơ của tôi · Việc đã nộp.
 - Menu nhà tuyển dụng: Trang chủ · Về chúng tôi · Việc làm · Công ty · Tin tuyển dụng · Hồ sơ nhận được.
 - Footer nền peacock: JobStream + 3 biểu tượng YouTube, Facebook, Instagram; Liên hệ (email nhóm trưởng, số điện thoại, địa chỉ
-  97 Man Thiện); Về JobStream (Về chúng tôi, Tin tức, Cơ hội nghề nghiệp); Điều khoản (Chính sách, Bảo mật); dòng bản quyền.
-  Mục chưa có trang hiện dạng chữ, không làm link.
+  97 Man Thiện); Về JobStream (Về chúng tôi, Tin tức, Cơ hội nghề nghiệp); Điều khoản (Chính sách → `/policy`, Bảo mật → `/privacy`);
+  dòng bản quyền. Mục chưa có trang (Tin tức, Cơ hội nghề nghiệp) hiện dạng chữ, không làm link.
 - Khách: bên phải là [Đăng nhập] [Đăng ký]. Đã đăng nhập: chuông (số chưa đọc, `GET /api/notifications/unread-count`) và avatar mở menu (tên, vai trò, Đăng xuất).
 
 Mobile: menu thu vào nút [≡], mở `Drawer` bên trái; nút [Đăng ký] ẩn, chỉ còn [Đăng nhập].
