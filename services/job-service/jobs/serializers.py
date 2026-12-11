@@ -85,6 +85,9 @@ class JobSerializer(JobSummarySerializer):
 # ---------- Tham số lọc của GET /api/jobs ----------
 
 
+JOB_ORDERINGS = ["newest", "relevance", "salary_desc"]
+
+
 class JobFilterSerializer(serializers.Serializer):
     province_code = serializers.CharField(required=False, allow_blank=True)
     skills = serializers.CharField(required=False, allow_blank=True)
@@ -97,6 +100,8 @@ class JobFilterSerializer(serializers.Serializer):
     )
     currency = serializers.CharField(required=False, allow_blank=True)
     employer_id = serializers.UUIDField(required=False)
+    q = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    ordering = serializers.ChoiceField(choices=JOB_ORDERINGS, required=False, allow_blank=True)
 
     def validate_skills(self, value):
         """Chuỗi slug phân tách bằng dấu phẩy → danh sách slug viết thường, bỏ phần tử rỗng."""
@@ -105,6 +110,23 @@ class JobFilterSerializer(serializers.Serializer):
 
 class MyJobFilterSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=JobStatus.choices, required=False, allow_blank=True)
+
+
+class InternalJobFilterSerializer(serializers.Serializer):
+    limit = serializers.IntegerField(required=False, min_value=1, max_value=500, default=200)
+
+
+class InternalOpenJobSerializer(JobSummarySerializer):
+    """`JobSummary` (đủ để Recommendation hiển thị thẻ việc) kèm `skill_ids` để chấm điểm."""
+
+    skill_ids = serializers.SerializerMethodField()
+
+    class Meta(JobSummarySerializer.Meta):
+        fields = [*JobSummarySerializer.Meta.fields, "skill_ids"]
+
+    def get_skill_ids(self, job):
+        # Dùng prefetch (`skills.all()`), không gọi `.order_by()` để không phát sinh thêm truy vấn.
+        return sorted(skill.id for skill in job.skills.all())
 
 
 # ---------- Đầu vào của POST /api/jobs và PATCH /api/jobs/{id} ----------

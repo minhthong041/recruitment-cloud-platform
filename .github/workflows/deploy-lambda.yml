@@ -1,13 +1,22 @@
-# Đóng gói và cập nhật code cho các Lambda của Notification Service.
-# Variables cần có: AWS_REGION, AWS_DEPLOY_ROLE_ARN,
-#   LAMBDA_NOTIFICATION_CONSUMER (tên function xử lý SQS), LAMBDA_NOTIFICATION_API (tên function API)
+# Đóng gói code Notification Service và cập nhật hai Lambda (dùng chung một gói zip).
+# Variables (Environment aws): AWS_REGION, AWS_DEPLOY_ROLE_ARN,
+#   LAMBDA_NOTIFICATION_CONSUMER, LAMBDA_NOTIFICATION_API (lấy từ `terraform output messaging`).
+# Terraform tạo Lambda và giữ cấu hình (timeout, biến môi trường, quyền); workflow này chỉ thay code.
 name: Deploy - Lambda (Notification)
 
 on:
   workflow_dispatch:
-  # push:
-  #   branches: [main]
-  #   paths: ["services/notification-service/**"]
+  push:
+    branches: [main]
+    paths:
+      - "services/notification-service/src/**"
+      - "services/notification-service/requirements.txt"
+      - ".github/workflows/deploy-lambda.yml"
+
+# Hai lần merge sát nhau: chạy lần lượt, không hủy lần đang cập nhật dở.
+concurrency:
+  group: deploy-lambda
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -26,12 +35,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Lambda chạy arm64 còn runner là x86: lấy đúng bản wheel arm64 nếu sau này thêm thư viện.
       - name: Đóng gói
         run: |
           mkdir -p build
-          pip install -r requirements.txt -t build
+          pip install -r requirements.txt -t build \
+            --platform manylinux2014_aarch64 --python-version 3.12 --only-binary=:all:
           cp src/*.py build/
-          cd build && zip -qr ../function.zip .
+          cd build && zip -qr ../function.zip . -x "*/__pycache__/*"
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -39,7 +50,16 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Cập nhật code Lambda
+        env:
+          CONSUMER: ${{ vars.LAMBDA_NOTIFICATION_CONSUMER }}
+          API: ${{ vars.LAMBDA_NOTIFICATION_API }}
         run: |
-          for fn in "${{ vars.LAMBDA_NOTIFICATION_CONSUMER }}" "${{ vars.LAMBDA_NOTIFICATION_API }}"; do
-            aws lambda update-function-code --function-name "$fn" --zip-file fileb://function.zip
+          for fn in "$CONSUMER" "$API"; do
+            if [ -z "$fn" ]; then
+              echo "::error::Thiếu Variable LAMBDA_NOTIFICATION_CONSUMER hoặc LAMBDA_NOTIFICATION_API"
+              exit 1
+            fi
+            aws lambda update-function-code --function-name "$fn" --zip-file fileb://function.zip \
+              --query "{Function:FunctionName,CodeSha256:CodeSha256}" --output table
+            aws lambda wait function-updated --function-name "$fn"
           done

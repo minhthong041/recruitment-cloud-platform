@@ -1,4 +1,4 @@
-import { ActionIcon, Anchor, Button, Card, Group, Menu, Pagination, SegmentedControl, Table, Text } from "@mantine/core";
+import { ActionIcon, Anchor, Button, Card, Group, Menu, Pagination, SegmentedControl, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconDots, IconPlus } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
@@ -6,12 +6,14 @@ import { Link } from "react-router";
 import { apiGet, apiPatch } from "../../api/client.js";
 import { ConfirmModal } from "../../components/ConfirmModal.jsx";
 import { EmptyState } from "../../components/EmptyState.jsx";
+import { useJobApplicationStats } from "../../components/JobApplicationStats.jsx";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
 import { StatusBadge } from "../../components/StatusBadge.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
 import { formatDate } from "../../utils/format.js";
+import classes from "./JobsPage.module.css";
 
 const PAGE_SIZE = 20;
 const FILTERS = [
@@ -20,6 +22,61 @@ const FILTERS = [
   { value: "Open", label: "Đang tuyển" },
   { value: "Closed", label: "Đã đóng" },
 ];
+
+/** Một tin: tên, trạng thái, hạn nộp, số hồ sơ theo trạng thái, thanh tỉ lệ và thao tác. */
+function JobRow({ job, busy, onClose, onPublish }) {
+  const { stats, note, bar } = useJobApplicationStats(job);
+  return (
+    <Card component="li" withBorder padding="md" className={classes.job}>
+      <Stack gap={6} style={{ minWidth: 0 }}>
+        {job.status === "Draft" ? (
+          <Text fw={700} lh={1.35} lineClamp={2} style={{ overflowWrap: "anywhere" }}>
+            {job.title}
+          </Text>
+        ) : (
+          <Anchor component={Link} to={`/jobs/${job.id}`} fw={700} lh={1.35} lineClamp={2} style={{ overflowWrap: "anywhere" }}>
+            {job.title}
+          </Anchor>
+        )}
+        <Group gap="sm">
+          <StatusBadge status={job.status} />
+          <Text size="sm" c="dimmed">
+            {job.deadline ? `Hạn nộp ${formatDate(job.deadline)}` : `Đăng ${formatDate(job.created_at)}`}
+          </Text>
+        </Group>
+      </Stack>
+      {stats && <div className={classes.stats}>{stats}</div>}
+      {note && <div className={classes.note}>{note}</div>}
+      <Group gap="xs" justify="flex-end" wrap="nowrap">
+        {job.status !== "Closed" && (
+          <Button component={Link} to={`/employer/jobs/${job.id}/edit`} size="xs" variant="light">
+            Sửa
+          </Button>
+        )}
+        {job.status !== "Closed" && (
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon variant="subtle" color="gray" disabled={busy} aria-label={`Thao tác với tin ${job.title}`}>
+                <IconDots size={16} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {job.status === "Draft" && (
+                <Menu.Item disabled={busy} onClick={() => onPublish(job)}>
+                  Đăng tin
+                </Menu.Item>
+              )}
+              <Menu.Item color="red" disabled={busy} onClick={() => onClose(job)}>
+                Đóng tin
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        )}
+      </Group>
+      {bar && <div className={classes.bar}>{bar}</div>}
+    </Card>
+  );
+}
 
 /** Tin của tôi: lọc theo trạng thái, đăng tin nháp, đóng tin (có xác nhận), sửa tin chưa đóng. */
 export default function JobsPage() {
@@ -74,72 +131,11 @@ export default function JobsPage() {
   } else {
     content = (
       <>
-        <Table.ScrollContainer minWidth={600}>
-          <Table verticalSpacing="sm" highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Tiêu đề</Table.Th>
-                <Table.Th>Trạng thái</Table.Th>
-                <Table.Th>Hạn nộp</Table.Th>
-                <Table.Th>Ngày đăng</Table.Th>
-                <Table.Th />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {data.results.map((job) => (
-                <Table.Tr key={job.id}>
-                  <Table.Td>
-                    {job.status === "Draft" ? (
-                      <Text fw={500}>{job.title}</Text>
-                    ) : (
-                      <Anchor component={Link} to={`/jobs/${job.id}`} fw={500}>
-                        {job.title}
-                      </Anchor>
-                    )}
-                  </Table.Td>
-                  <Table.Td>
-                    <StatusBadge status={job.status} />
-                  </Table.Td>
-                  <Table.Td>{formatDate(job.deadline) || "—"}</Table.Td>
-                  <Table.Td>{formatDate(job.created_at)}</Table.Td>
-                  <Table.Td>
-                    <Group gap="xs" justify="flex-end" wrap="nowrap">
-                      {job.status !== "Closed" && (
-                        <Button component={Link} to={`/employer/jobs/${job.id}/edit`} size="xs" variant="light">
-                          Sửa
-                        </Button>
-                      )}
-                      {job.status !== "Closed" && (
-                        <Menu position="bottom-end" withinPortal>
-                          <Menu.Target>
-                            <ActionIcon
-                              variant="subtle"
-                              color="gray"
-                              disabled={busy}
-                              aria-label={`Thao tác với tin ${job.title}`}
-                            >
-                              <IconDots size={16} />
-                            </ActionIcon>
-                          </Menu.Target>
-                          <Menu.Dropdown>
-                            {job.status === "Draft" && (
-                              <Menu.Item disabled={busy} onClick={() => changeStatus(job, "Open", "Đã đăng tin.")}>
-                                Đăng tin
-                              </Menu.Item>
-                            )}
-                            <Menu.Item color="red" disabled={busy} onClick={() => setClosing(job)}>
-                              Đóng tin
-                            </Menu.Item>
-                          </Menu.Dropdown>
-                        </Menu>
-                      )}
-                    </Group>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+        <Stack component="ul" gap="sm" m={0} p={0} style={{ listStyle: "none" }}>
+          {data.results.map((job) => (
+            <JobRow key={job.id} job={job} busy={busy} onClose={setClosing} onPublish={(j) => changeStatus(j, "Open", "Đã đăng tin.")} />
+          ))}
+        </Stack>
         {totalPages > 1 && <Pagination mt="md" value={page} onChange={setPage} total={totalPages} />}
       </>
     );
@@ -149,7 +145,7 @@ export default function JobsPage() {
     <>
       <PageHeader
         title="Tin tuyển dụng"
-        description="Các tin của công ty: nháp, đang tuyển, đã đóng."
+        description="Tin của công ty và số hồ sơ ở từng trạng thái. Bấm vào số để xem danh sách hồ sơ đã lọc."
         actions={
           <Button component={Link} to="/employer/jobs/new" leftSection={<IconPlus size={16} />}>
             Đăng tin
