@@ -7,7 +7,8 @@ Chi tiết và lý do chọn: docs/db/recommendation-db.md mục "Thuật toán 
   hành vi, chia cho giá trị lớn nhất để về [0, 1]. Độ khớp kỹ năng là **Jaccard có trọng số**
   giữa sở thích đó và tập kỹ năng của tin;
   điểm = 10 × (0,7 × kỹ năng + 0,2 × tỉnh + 0,1 × hình thức).
-  Tin chỉ khớp hình thức làm việc thì không gợi ý.
+  Tin chỉ khớp hình thức làm việc thì không gợi ý; tin không trùng kỹ năng nào (chỉ khớp tỉnh)
+  luôn xếp sau các tin có trùng kỹ năng.
 - `profile`: điểm = 10 × Jaccard giữa `skill_id` trong hồ sơ ứng viên và `skill_ids` của tin.
 - `latest`: tin mới nhất, điểm 0.
 
@@ -97,6 +98,7 @@ class Scored:
     job: OpenJob
     score: float
     reasons: list[str]
+    skill_match: bool = True  # False: chỉ trùng tỉnh (history), luôn xếp sau tin có trùng kỹ năng
 
 
 def event_weight(event: Event, now: datetime) -> float:
@@ -175,7 +177,7 @@ def score_history(job: OpenJob, preferences: Preferences) -> Scored | None:
     if work_model_score > 0:
         label = WORK_MODEL_LABELS.get(job.work_model, job.work_model)
         reasons.append(f"Hình thức làm việc bạn hay chọn: {label}")
-    return Scored(job, round(score, 2), reasons)
+    return Scored(job, round(score, 2), reasons, skill_match=skill_score > 0)
 
 
 def score_profile(job: OpenJob, skill_ids: set[int]) -> Scored | None:
@@ -187,12 +189,14 @@ def score_profile(job: OpenJob, skill_ids: set[int]) -> Scored | None:
 
 
 def rank(scored: Iterable[Scored | None], limit: int) -> list[Scored]:
-    """Bỏ tin không khớp, xếp điểm giảm dần.
+    """Bỏ tin không khớp; tin trùng kỹ năng trước, tin chỉ trùng tỉnh sau; mỗi nhóm điểm giảm dần.
 
+    Nếu chỉ xếp theo điểm, ứng viên xem nhiều tin có kỹ năng khác nhau sẽ có điểm kỹ năng thấp,
+    nên tin khác ngành cùng tỉnh, cùng hình thức (tối đa 3,0) có thể đứng trên tin đúng kỹ năng.
     `sorted` ổn định nên điểm bằng nhau giữ thứ tự mới nhất trước.
     """
     kept = [item for item in scored if item is not None]
-    return sorted(kept, key=lambda item: -item.score)[:limit]
+    return sorted(kept, key=lambda item: (not item.skill_match, -item.score))[:limit]
 
 
 def latest(jobs: Iterable[OpenJob], limit: int) -> list[Scored]:

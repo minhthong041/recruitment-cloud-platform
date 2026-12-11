@@ -244,7 +244,9 @@ components:
         score:
           type: number
           minimum: 0
-          description: Điểm khớp, chỉ dùng để sắp xếp (không so sánh giữa hai lần gọi)
+          description: |
+            Điểm khớp (không so sánh giữa hai lần gọi). Với `history`, job có trùng kỹ năng luôn đứng trước
+            job chỉ trùng tỉnh, nên `score` có thể tăng lại ở chỗ chuyển nhóm; thứ tự `items` mới là thứ tự gợi ý.
           example: 7.5
         reasons:
           type: array

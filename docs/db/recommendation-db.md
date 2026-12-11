@@ -64,7 +64,12 @@ Code: `services/recommendation-service/app/recommender.py`.
    tin có thêm kỹ năng không liên quan thì điểm giảm.
 4. Điểm = `10 × (0,7 × khớp kỹ năng + 0,2 × u[tỉnh của tin] + 0,1 × u[hình thức của tin])`.
    Tin không khớp kỹ năng lẫn tỉnh thì bỏ (chỉ có 3 hình thức làm việc nên trùng hình thức là quá chung chung).
-5. Loại tin đã `APPLY`, xếp điểm giảm dần (bằng điểm thì tin mới hơn trước), lấy `limit` tin (mặc định 10).
+5. Loại tin đã `APPLY`, rồi xếp hai nhóm: tin có trùng ít nhất một kỹ năng trước, tin không trùng kỹ năng nào
+   (chỉ khớp tỉnh) sau; trong mỗi nhóm điểm giảm dần (bằng điểm thì tin mới hơn trước). Lấy `limit` tin (mặc định 10).
+   Lý do: ứng viên xem nhiều tin có kỹ năng khác nhau thì mức quan tâm mỗi kỹ năng thấp, nên điểm kỹ năng nhỏ,
+   trong khi điểm tỉnh + hình thức vẫn tối đa 3. Ví dụ sau 5 lượt `VIEW` các tin Python (mỗi tin thêm 2 kỹ năng
+   khác nhau) ở Hồ Chí Minh, kết hợp: tin Kế toán ở Hồ Chí Minh, kết hợp được 3,00 điểm, cao hơn tin Python ở
+   Hà Nội, từ xa (2,33). Vì vậy `score` trong kết quả `history` không nhất thiết giảm dần ở chỗ chuyển nhóm.
 
 **Chiến lược `profile`**: dùng khi chưa có sự kiện, hoặc sự kiện không khớp tin nào đang mở (ví dụ chỉ xem các tin
 đã đóng). Gọi User Service `GET /api/users/internal/{id}/skills`; điểm = `10 × Jaccard(skill_id hồ sơ, skill_ids tin)`,
@@ -77,7 +82,11 @@ Số tin trả về có thể ít hơn `limit`: `history`/`profile` chỉ trả 
 "Cùng tỉnh/thành bạn hay xem: Hồ Chí Minh", "Hình thức làm việc bạn hay chọn: Từ xa",
 "Khớp kỹ năng trong hồ sơ: Python", "Tin mới đăng".
 
-Giới hạn đã biết: chỉ chấm điểm 200 tin đang mở mới nhất; đủ cho dữ liệu đồ án, cần phân trang nếu nhiều tin hơn.
+Giới hạn đã biết:
+- Chỉ chấm điểm 200 tin đang mở mới nhất; đủ cho dữ liệu đồ án, cần phân trang nếu nhiều tin hơn.
+- Tin đã nộp được loại dựa vào sự kiện `APPLY` do frontend gửi (từ việc 38). Hồ sơ nộp trước khi có tracking
+  không có sự kiện `APPLY`, và sự kiện tự xóa sau 180 ngày (TTL), nên các tin đó vẫn có thể được gợi ý lại.
+  Muốn chính xác hơn thì nhận sự kiện nộp hồ sơ qua SQS hoặc hỏi Application Service.
 
 ## Lưu ý khi ghi sự kiện
 
