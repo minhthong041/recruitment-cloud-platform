@@ -3,12 +3,12 @@ import { Notifications, notifications } from "@mantine/notifications";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { lazy } from "react";
-import { createMemoryRouter, RouterProvider } from "react-router";
+import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider.jsx";
 import { AppLayout } from "./AppLayout.jsx";
 import { RouteErrorPage } from "../pages/RouteErrorPage.jsx";
-import { lazyPage, routes } from "../router.jsx";
+import { lazyPage, ROUTER_PROVIDER_PROPS, routes } from "../router.jsx";
 import "../test/preloadPages.js";
 import { callsTo, mockApi } from "../test/fetchMock.js";
 import { theme } from "../theme.js";
@@ -71,6 +71,33 @@ describe("Lazy-loaded pages", () => {
 
     expect(await screen.findByLabelText("Đang tải trang")).toBeInTheDocument();
     expect(screen.getAllByRole("banner")[0]).toHaveTextContent("JobStream");
+  });
+
+  it("shows the loader right away when following a link to a page that has not loaded yet", async () => {
+    mockApi({});
+    const NeverLoads = lazy(() => new Promise(() => {}));
+    const router = createMemoryRouter([
+      {
+        element: <AppLayout />,
+        children: [
+          { path: "/", element: <Link to="/next">Sang trang mới</Link> },
+          { path: "/next", element: <NeverLoads /> },
+        ],
+      },
+    ]);
+    render(
+      <MantineProvider theme={theme}>
+        <AuthProvider>
+          <RouterProvider router={router} {...ROUTER_PROVIDER_PROPS} />
+        </AuthProvider>
+      </MantineProvider>,
+    );
+
+    // Mặc định React Router chuyển trang trong startTransition: React giữ trang cũ tới khi chunk tải xong,
+    // người dùng bấm link mà không thấy gì xảy ra.
+    await userEvent.click(await screen.findByRole("link", { name: "Sang trang mới" }));
+    expect(await screen.findByLabelText("Đang tải trang")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sang trang mới" })).not.toBeInTheDocument();
   });
 
   // Dùng route gốc và route bắt lỗi thật của router.jsx, chỉ thay các trang bằng một trang thử.

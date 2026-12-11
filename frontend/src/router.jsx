@@ -109,6 +109,13 @@ export const routes = [
   },
 ];
 
+/**
+ * Props cho RouterProvider của app. Mặc định React Router chuyển trang trong React.startTransition: khi trang mới
+ * chưa tải chunk, React giữ nguyên trang cũ tới khi tải xong, người dùng bấm link mà không thấy gì (nhất là mạng
+ * chậm). Tắt transition để Suspense trong AppLayout hiện vòng chờ ngay; trang đã tải vẫn render ngay như cũ.
+ */
+export const ROUTER_PROVIDER_PROPS = { useTransitions: false };
+
 export function createAppRouter() {
   return createBrowserRouter(routes);
 }
