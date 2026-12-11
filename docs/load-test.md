@@ -159,14 +159,17 @@ Không chạy được ở local vì bản local không có S3.
 
 ### Cách chạy
 
-1. Bật service, trong `infra/terraform`. Không cần nâng `api_rate_limit`:
+1. **Chuẩn bị:** RDS đang chạy và đã nạp `seed_demo_jobs` trong vòng 60 ngày (xem [README](../README.md#dữ-liệu-mẫu-cho-demo-và-load-test);
+   tin mẫu có hạn nộp 60 ngày, quá hạn sẽ bị lọc khỏi `GET /api/jobs` và kịch bản báo "Chỉ còn 0 tin"). Bật service trong
+   `infra/terraform`, không cần nâng `api_rate_limit`:
 
    ```powershell
    terraform apply "-var=services_enabled=true"
    ```
 
-2. Đăng nhập trên web bằng một **tài khoản ứng viên dành riêng cho test**, đã tạo hồ sơ ứng viên. Hồ sơ nộp vào sẽ ở lại
-   trong mục việc đã nộp của tài khoản này.
+2. Đăng nhập trên web bằng một **tài khoản ứng viên dành riêng cho test**, đã tạo hồ sơ ứng viên. Chạy thử `COUNT=1` rồi
+   chạy thật 50 hồ sơ sẽ dùng 51/52 tin mẫu, nên **mỗi tài khoản test chỉ chạy đủ một lần**; nếu lần chạy hỏng giữa chừng
+   hoặc muốn chạy lại thì cần tạo tài khoản ứng viên mới (hoặc giảm `COUNT`).
 
 3. Lấy ID token: mở DevTools (F12), thẻ Console, chạy lệnh sau để chép token vào clipboard:
 
@@ -194,3 +197,8 @@ Không chạy được ở local vì bản local không có S3.
    ```powershell
    terraform apply "-var=services_enabled=false"
    ```
+
+**Dữ liệu để lại sau khi chạy:** khoảng 51 hồ sơ *"Hồ sơ tạo bởi load test."* sẽ nằm trong mục việc đã nộp của tài khoản
+test, dashboard của 7 nhà tuyển dụng mẫu và bảng `notifications` trong DynamoDB. Nhóm chấp nhận để lại vì 7 nhà tuyển dụng
+mẫu không có tài khoản đăng nhập để demo; nếu cần giữ database sạch tuyệt đối cho buổi demo thì chạy sau khi bảo vệ (hoặc
+xóa các bản ghi của tài khoản test trong bảng `applications`).
