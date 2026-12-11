@@ -90,14 +90,21 @@ paths:
       summary: Danh sách việc làm gợi ý cho tôi
       operationId: listRecommendations
       description: |
-        Chỉ group `candidate`. Chỉ gợi ý job `Open`, bỏ các job ứng viên đã `APPLY`.
-        `strategy` cho biết nguồn gợi ý:
-        - `history`: tính từ tối đa 50 hành vi gần nhất (điểm `APPLY` = 3, `CLICK` = 2, `VIEW` = 1, giảm dần theo thời gian);
-        - `profile`: chưa có hành vi, dùng kỹ năng trong hồ sơ ứng viên
-          (User Service `GET /api/users/internal/{id}/skills`, trả danh sách `skill_id`, `name`, `slug`);
-        - `latest`: chưa có cả hai (hoặc User Service không trả lời), trả các job `Open` mới nhất.
+        Chỉ group `candidate`. Chỉ gợi ý job `Open` chưa quá hạn (Job Service
+        `GET /api/jobs/internal/open-with-skills`, 200 tin mới nhất), bỏ **mọi** job ứng viên đã `APPLY`.
+        Công thức chi tiết: docs/db/recommendation-db.md mục "Thuật toán gợi ý".
+        `strategy` cho biết nguồn gợi ý, thử lần lượt:
+        - `history`: tính từ tối đa 50 hành vi gần nhất (trọng số `APPLY` = 3, `CLICK` = 2, `VIEW` = 1, giảm một nửa
+          sau 14 ngày), độ khớp kỹ năng là Jaccard có trọng số, cộng điểm cùng tỉnh và cùng hình thức làm việc;
+        - `profile`: chưa có hành vi, hoặc hành vi không khớp job nào đang mở; dùng Jaccard giữa kỹ năng trong hồ sơ
+          ứng viên (User Service `GET /api/users/internal/{id}/skills`) và kỹ năng của job;
+        - `latest`: chưa có cả hai (hoặc User Service không trả lời), trả các job `Open` mới nhất, `score` = 0.
 
-        Chỉ trả 503 khi Job Service không trả lời (không có nguồn job nào để gợi ý).
+        `history` và `profile` chỉ trả job có điểm > 0 nên có thể ít hơn `limit` (không bù bằng job mới nhất).
+        Không có job nào đang mở → 200, `strategy = latest`, `items` rỗng.
+
+        503 khi Job Service không trả lời (không có nguồn job nào để gợi ý) hoặc DynamoDB lỗi (không loại được job
+        đã nộp). User Service lỗi không gây 503.
       parameters:
         - name: limit
           in: query
@@ -237,13 +244,15 @@ components:
         score:
           type: number
           minimum: 0
-          description: Điểm khớp, chỉ dùng để sắp xếp (không so sánh giữa hai lần gọi)
+          description: |
+            Điểm khớp (không so sánh giữa hai lần gọi). Với `history`, job có trùng kỹ năng luôn đứng trước
+            job chỉ trùng tỉnh, nên `score` có thể tăng lại ở chỗ chuyển nhóm; thứ tự `items` mới là thứ tự gợi ý.
           example: 7.5
         reasons:
           type: array
           description: Lý do ngắn để hiển thị dưới thẻ job
           items: { type: string }
-          example: ["Khớp kỹ năng: Python, Django", "Cùng tỉnh: Hồ Chí Minh"]
+          example: ["Khớp kỹ năng bạn quan tâm: Python, Django", "Cùng tỉnh/thành bạn hay xem: Hồ Chí Minh"]
 
     RecommendationList:
       type: object

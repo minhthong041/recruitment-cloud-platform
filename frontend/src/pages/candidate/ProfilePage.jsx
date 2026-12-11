@@ -1,4 +1,5 @@
 import { Card, Tabs, Tooltip } from "@mantine/core";
+import { useSearchParams } from "react-router";
 import { apiGet } from "../../api/client.js";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
@@ -28,8 +29,18 @@ function NeedProfileTab({ value, label, hasProfile }) {
   return hasProfile ? tab : <Tooltip label="Lưu thông tin cá nhân trước">{tab}</Tooltip>;
 }
 
+const TABS = new Set(["info", "skills", "experiences", "addresses"]);
+const NEED_PROFILE_TABS = new Set(["skills", "experiences"]);
+
+/** Tab mở đầu tiên theo `?tab=` (ví dụ link "Thêm kỹ năng" từ trang Gợi ý); tab cần hồ sơ mà chưa có hồ sơ → "info". */
+function initialTab(requested, hasProfile) {
+  if (!TABS.has(requested)) return "info";
+  return NEED_PROFILE_TABS.has(requested) && !hasProfile ? "info" : requested;
+}
+
 export default function ProfilePage() {
   const { data, error, loading, reload, setData } = useApiData(loadProfile);
+  const [searchParams] = useSearchParams();
 
   let content;
   if (loading) content = <LoadingState />;
@@ -38,7 +49,7 @@ export default function ProfilePage() {
     const hasProfile = Boolean(data.profile);
     content = (
       <Card withBorder padding="lg">
-        <Tabs defaultValue="info" keepMounted={false}>
+        <Tabs defaultValue={initialTab(searchParams.get("tab"), hasProfile)} keepMounted={false}>
           <Tabs.List mb="md">
             <Tabs.Tab value="info">Thông tin</Tabs.Tab>
             <NeedProfileTab value="skills" label="Kỹ năng" hasProfile={hasProfile} />
