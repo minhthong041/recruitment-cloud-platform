@@ -26,6 +26,8 @@ if (!window.ResizeObserver) {
 }
 
 window.HTMLElement.prototype.scrollIntoView ??= () => {};
+// jsdom không cuộn được (in lỗi "Not implemented"); ScrollRestoration của layout gọi hàm này mỗi lần đổi trang.
+window.scrollTo = () => {};
 
 afterEach(() => {
   cleanup();

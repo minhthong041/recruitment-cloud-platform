@@ -10,6 +10,7 @@ import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
 import { RichTextarea } from "../../components/RichTextarea.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
+import { notifyProfileSaved, useAvatarChanged } from "../../hooks/useMyAvatar.js";
 import { blankToNull } from "../../utils/format.js";
 
 const WEBSITE_RE = /^https?:\/\/\S+$/i;
@@ -59,6 +60,14 @@ function CompanyForm({ profile, onSaved }) {
   const [uploading, setUploading] = useState(false);
   const [logoPreview, setLogoPreview] = useState(null);
 
+  // Ảnh vừa đổi từ menu logo đã lưu vào hồ sơ: nhận key mới để lần "Lưu" sau không ghi đè lại key cũ.
+  useAvatarChanged(({ key, preview, file }) => {
+    form.setFieldValue("logo_key", key);
+    form.setFieldError("logo_key", null);
+    // blob: của header bị thu hồi khi header đổi ảnh: form tạo URL riêng từ cùng file.
+    setLogoPreview(preview?.startsWith("blob:") ? URL.createObjectURL(file) : preview);
+  });
+
   // Giải phóng URL xem trước (blob:) khi chọn ảnh khác hoặc rời trang.
   useEffect(() => {
     if (!logoPreview?.startsWith("blob:")) return undefined;
@@ -89,6 +98,7 @@ function CompanyForm({ profile, onSaved }) {
       form.resetDirty(toFormValues(saved));
       notifications.show({ color: "green", message: "Đã lưu hồ sơ công ty." });
       onSaved(saved);
+      notifyProfileSaved(saved);
     } catch (error) {
       if (error.fieldErrors) form.setErrors(error.fieldErrors);
       notifications.show({ color: "red", message: error.message });

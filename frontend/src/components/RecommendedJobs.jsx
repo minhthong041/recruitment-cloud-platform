@@ -1,14 +1,13 @@
-import { Alert, Button, List, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Alert, Button, Group, List, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconBulb, IconRefresh } from "@tabler/icons-react";
 import { Link } from "react-router";
-import { apiGet } from "../../api/client.js";
-import { useJobTracking } from "../../api/tracking.js";
-import { EmptyState } from "../../components/EmptyState.jsx";
-import { ErrorState } from "../../components/ErrorState.jsx";
-import { JobCard } from "../../components/JobCard.jsx";
-import { LoadingState } from "../../components/LoadingState.jsx";
-import { PageHeader } from "../../components/PageHeader.jsx";
-import { useApiData } from "../../hooks/useApiData.js";
+import { apiGet } from "../api/client.js";
+import { useJobTracking } from "../api/tracking.js";
+import { useApiData } from "../hooks/useApiData.js";
+import { EmptyState } from "./EmptyState.jsx";
+import { ErrorState } from "./ErrorState.jsx";
+import { JobCard } from "./JobCard.jsx";
+import { LoadingState } from "./LoadingState.jsx";
 
 /** Số gợi ý mỗi lần tải (GET /api/recommendations cho phép 1–20). */
 export const LIMIT = 12;
@@ -42,8 +41,11 @@ function StrategyNote({ strategy }) {
   );
 }
 
-/** Trang "Gợi ý cho tôi": thẻ việc làm kèm lý do; bấm thẻ ghi hành vi CLICK với source = recommendation. */
-export default function RecommendationsPage() {
+/**
+ * Chế độ "Gợi ý cho bạn" của trang Việc làm (chỉ ứng viên): thẻ việc làm kèm lý do;
+ * bấm thẻ ghi hành vi CLICK với source = recommendation.
+ */
+export function RecommendedJobs({ onShowAll }) {
   const track = useJobTracking();
   const { data, error, loading, reload } = useApiData(
     (signal) => apiGet("/api/recommendations", { query: { limit: LIMIT }, signal }),
@@ -60,8 +62,8 @@ export default function RecommendationsPage() {
         title="Hiện chưa có việc mới để gợi ý"
         description="Quay lại sau hoặc tự tìm thêm việc làm."
         action={
-          <Button component={Link} to="/jobs" variant="light">
-            Tìm việc làm
+          <Button variant="light" onClick={onShowAll}>
+            Xem tất cả việc làm
           </Button>
         }
       />
@@ -90,15 +92,12 @@ export default function RecommendationsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Gợi ý cho tôi"
-        description="Việc làm phù hợp với kỹ năng và hành vi của bạn."
-        actions={
-          <Button variant="default" leftSection={<IconRefresh size={16} />} onClick={reload} disabled={loading}>
-            Làm mới
-          </Button>
-        }
-      />
+      <Group justify="space-between" mb="sm">
+        <Text>Việc làm phù hợp với kỹ năng và hành vi của bạn</Text>
+        <Button variant="default" size="xs" leftSection={<IconRefresh size={14} />} onClick={reload} disabled={loading}>
+          Làm mới
+        </Button>
+      </Group>
       {content}
     </>
   );

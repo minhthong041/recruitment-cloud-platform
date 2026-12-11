@@ -1,11 +1,10 @@
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
 import { RequireRole } from "./auth/RequireRole.jsx";
 import { ROLES } from "./auth/mode.js";
 import { AppLayout } from "./layouts/AppLayout.jsx";
 import AboutPage from "./pages/AboutPage.jsx";
 import CandidateApplicationsPage from "./pages/candidate/ApplicationsPage.jsx";
 import CandidateProfilePage from "./pages/candidate/ProfilePage.jsx";
-import RecommendationsPage from "./pages/candidate/RecommendationsPage.jsx";
 import CompanyPage from "./pages/CompanyPage.jsx";
 import ApplicationDetailPage from "./pages/employer/ApplicationDetailPage.jsx";
 import EmployerApplicationsPage from "./pages/employer/ApplicationsPage.jsx";
@@ -18,6 +17,8 @@ import JobsPage from "./pages/JobsPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 import NotificationsPage from "./pages/NotificationsPage.jsx";
+import PolicyPage from "./pages/PolicyPage.jsx";
+import PrivacyPage from "./pages/PrivacyPage.jsx";
 import RegisterPage from "./pages/RegisterPage.jsx";
 import StatusPage from "./pages/StatusPage.jsx";
 
@@ -29,6 +30,8 @@ export const routes = [
       { path: "/", element: <HomePage /> },
       { path: "/jobs", element: <JobsPage /> },
       { path: "/about", element: <AboutPage /> },
+      { path: "/policy", element: <PolicyPage /> },
+      { path: "/privacy", element: <PrivacyPage /> },
       { path: "/jobs/:id", element: <JobDetailPage /> },
       { path: "/companies/:id", element: <CompanyPage /> },
       { path: "/login", element: <LoginPage /> },
@@ -44,7 +47,8 @@ export const routes = [
         children: [
           { path: "profile", element: <CandidateProfilePage /> },
           { path: "applications", element: <CandidateApplicationsPage /> },
-          { path: "recommendations", element: <RecommendationsPage /> },
+          // Trang gợi ý cũ: nay là chế độ "Gợi ý cho bạn" của trang Việc làm.
+          { path: "recommendations", element: <Navigate to="/jobs?view=recommended" replace /> },
         ],
       },
       {

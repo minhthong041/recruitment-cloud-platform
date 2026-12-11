@@ -154,12 +154,16 @@ describe("Về chúng tôi", () => {
     expect(within(stats).getByText("20.000+")).toBeInTheDocument();
     expect(within(stats).getByText("113")).toBeInTheDocument();
     expect(within(stats).getAllByRole("listitem")).toHaveLength(3);
-    expect(screen.getByRole("link", { name: "Trang chủ" })).toHaveAttribute("href", "/");
+    // Đường dẫn trong banner và nút "Trang chủ" trên menu.
+    for (const link of screen.getAllByRole("link", { name: "Trang chủ" })) expect(link).toHaveAttribute("href", "/");
   });
 
   it("is linked from the menu", async () => {
     mockApi({ "GET /api/jobs": page([]), "GET /api/jobs/provinces": PROVINCES });
     renderAt("/");
-    expect(await screen.findByRole("link", { name: "Về chúng tôi" })).toHaveAttribute("href", "/about");
+    // Menu trên và footer.
+    const links = await screen.findAllByRole("link", { name: "Về chúng tôi", hidden: true });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute("href", "/about");
   });
 });

@@ -1,0 +1,10 @@
+.brandText {
+  white-space: nowrap;
+}
+
+/* Điện thoại rất hẹp (dưới 360px): chỉ giữ biểu tượng logo để chuông và avatar không bị đè. */
+@media (max-width: 22.4375em) {
+  .brandText {
+    display: none;
+  }
+}
