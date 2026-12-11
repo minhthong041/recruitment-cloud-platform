@@ -342,6 +342,11 @@ describe("Nộp hồ sơ", () => {
       cv_key: key,
       cover_letter: "Em muốn ứng tuyển",
     });
+    // Tracking cho Recommendation Service: mở tin (VIEW) rồi nộp thành công (APPLY).
+    expect(callsTo(fetch, "POST", "/api/recommendations/events").map((call) => call.body)).toEqual([
+      { job_id: JOB_ID, event_type: "VIEW", source: "job_detail" },
+      { job_id: JOB_ID, event_type: "APPLY", source: "job_detail" },
+    ]);
   });
 
   it("links to profile when the candidate has no profile; retry reuses the uploaded CV", async () => {

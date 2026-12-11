@@ -7,6 +7,7 @@ from unittest import mock, skipUnless
 
 from django.db import connection
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from jobs import user_client
@@ -34,6 +35,13 @@ def make_job(owner=None, skills=(), **overrides):
     for slug in skills:
         JobSkill.objects.create(job=job, skill=Skill.objects.get(slug=slug))
     return job
+
+
+def stagger(*jobs):
+    """Gán created_at tăng dần theo thứ tự truyền vào (SQLite hay trùng timestamp)."""
+    base = timezone.now() - timedelta(minutes=len(jobs))
+    for index, job in enumerate(jobs):
+        Job.objects.filter(pk=job.pk).update(created_at=base + timedelta(minutes=index))
 
 
 def payload(**overrides):
@@ -301,6 +309,7 @@ class ListJobsTests(ApiTestCase):
 
     def test_newest_first(self):
         first, second, third = make_job(), make_job(), make_job()
+        stagger(first, second, third)
         ids = [job["id"] for job in self.get()["results"]]
         self.assertEqual(ids, [str(third.pk), str(second.pk), str(first.pk)])
 
@@ -890,8 +899,7 @@ class InternalOpenJobsTests(ApiTestCase):
         self.assertEqual(titles, {"Còn hạn", "Hạn hôm nay"})
 
     def test_newest_first_and_limit(self):
-        for index in range(3):
-            make_job(title=f"Tin {index}")
+        stagger(*[make_job(title=f"Tin {index}") for index in range(3)])
         titles = [item["title"] for item in self.internal_get().json()]
         self.assertEqual(titles, ["Tin 2", "Tin 1", "Tin 0"])
         limited = self.internal_get("?limit=2").json()
