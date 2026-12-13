@@ -9,6 +9,10 @@ budget_alert_emails = [
   "thanh-vien-c@example.com",
 ]
 
+# Tên miền riêng của web (tùy chọn, kèm www). Để trống thì dùng domain *.cloudfront.net.
+# Lần đầu phải apply hai bước, xem infra/README.md, mục "Tên miền riêng".
+domain_name = ""
+
 # Bật 4 ECS service. Đặt false khi nghỉ để mọi service về 0 task; ALB vẫn tính phí.
 services_enabled = true
 

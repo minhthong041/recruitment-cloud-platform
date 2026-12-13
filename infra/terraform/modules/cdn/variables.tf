@@ -37,3 +37,9 @@ variable "media_bucket_regional_domain_name" {
   description = "Domain theo region của bucket ảnh (origin của /media/*)"
   type        = string
 }
+
+variable "domain_name" {
+  description = "Tên miền riêng của web, ví dụ jobstream.cv (kèm www). Để trống thì chỉ dùng domain *.cloudfront.net"
+  type        = string
+  default     = ""
+}

@@ -118,3 +118,9 @@ variable "ses_recipient_emails" {
     error_message = "Mỗi địa chỉ trong ses_recipient_emails phải là email viết chữ thường."
   }
 }
+
+variable "domain_name" {
+  description = "Tên miền riêng của web (ví dụ jobstream.cv); để trống thì dùng domain *.cloudfront.net. Xem infra/README.md, mục \"Tên miền riêng\""
+  type        = string
+  default     = ""
+}
