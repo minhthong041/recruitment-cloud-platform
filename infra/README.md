@@ -434,7 +434,7 @@ terraform output -json cdn | ConvertFrom-Json | Select-Object frontend_url, medi
 
 #### Tên miền riêng
 
-Đặt `domain_name` (ví dụ `jobstream.cv`) trong `terraform.tfvars` thì `terraform/modules/cdn/domain.tf` tạo thêm:
+Biến `domain_name` mặc định là `jobstream.cv` (không cần khai báo trong `terraform.tfvars`, để thành viên nào apply cũng không xóa mất tên miền). Khi có tên miền, `terraform/modules/cdn/domain.tf` tạo thêm:
 
 - Hosted zone Route 53 cho tên miền (0,5 USD/tháng), bản ghi alias `A`, `AAAA` cho tên miền chính và `www` trỏ về distribution.
 - Chứng chỉ ACM ở `us-east-1` (CloudFront chỉ nhận chứng chỉ ở vùng này) cho tên miền chính và `www`, xác thực qua DNS.
@@ -463,6 +463,11 @@ terraform apply
 ```
 
 Bỏ tên miền: đặt `domain_name = ""` rồi apply; distribution quay về chứng chỉ `*.cloudfront.net`, hosted zone bị xóa.
+
+**Lưu ý khi `terraform destroy`:** hosted zone bị xóa theo. Lần apply sau Route 53 cấp **bộ nameserver khác**, nên phải
+khai báo lại ở nhà đăng ký và làm lại hai bước ở trên; nếu chưa khai báo mà apply toàn bộ thì bước chờ chứng chỉ
+(`aws_acm_certificate_validation`) treo tới hết thời gian chờ (khoảng 75 phút) rồi báo lỗi. Muốn bật lại nhanh mà chưa cần tên miền,
+apply với `-var=domain_name=""`.
 
 ### Deploy tự động (GitHub Actions)
 

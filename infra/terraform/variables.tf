@@ -120,7 +120,9 @@ variable "ses_recipient_emails" {
 }
 
 variable "domain_name" {
-  description = "Tên miền riêng của web (ví dụ jobstream.cv); để trống thì dùng domain *.cloudfront.net. Xem infra/README.md, mục \"Tên miền riêng\""
+  # Mặc định là tên miền của nhóm: state dùng chung, nên ai apply bằng tfvars thiếu dòng này cũng không xóa mất
+  # hosted zone (tạo lại thì Route 53 cấp bộ nameserver khác, phải khai báo lại ở nhà đăng ký).
+  description = "Tên miền riêng của web, kèm www. Đặt \"\" để chỉ dùng domain *.cloudfront.net. Xem infra/README.md, mục \"Tên miền riêng\""
   type        = string
-  default     = ""
+  default     = "jobstream.cv"
 }
