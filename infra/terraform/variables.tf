@@ -118,3 +118,11 @@ variable "ses_recipient_emails" {
     error_message = "Mỗi địa chỉ trong ses_recipient_emails phải là email viết chữ thường."
   }
 }
+
+variable "domain_name" {
+  # Mặc định là tên miền của nhóm: state dùng chung, nên ai apply bằng tfvars thiếu dòng này cũng không xóa mất
+  # hosted zone (tạo lại thì Route 53 cấp bộ nameserver khác, phải khai báo lại ở nhà đăng ký).
+  description = "Tên miền riêng của web, kèm www. Đặt \"\" để chỉ dùng domain *.cloudfront.net. Xem infra/README.md, mục \"Tên miền riêng\""
+  type        = string
+  default     = "jobstream.cv"
+}

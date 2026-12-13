@@ -112,7 +112,7 @@ module "storage" {
   source = "./modules/storage"
 
   project_name         = var.project_name
-  cors_allowed_origins = [module.cdn.frontend_url, "http://localhost:5173"]
+  cors_allowed_origins = concat(module.cdn.web_origins, ["http://localhost:5173"])
 }
 
 module "compute" {
@@ -200,6 +200,7 @@ module "cdn" {
   media_bucket_arn                     = module.storage.bucket_arns["media"]
   media_bucket_regional_domain_name    = module.storage.bucket_regional_domain_names["media"]
   api_endpoint                         = module.api.api_endpoint
+  domain_name                          = var.domain_name
 }
 
 module "cicd" {

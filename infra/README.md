@@ -85,7 +85,7 @@ terraform destroy
 - **DynamoDB** (`dynamodb.tf`): `notifications` (GSI `unread-index`) và `recommendation-events`, on-demand, TTL `expires_at`.
   Thiết kế bảng: `docs/db/notification-db.md`, `docs/db/recommendation-db.md`.
 - **S3** (`terraform/modules/storage`): `recruitment-{cv,frontend,media}-<account_id>`, chặn truy cập public, mã hóa SSE-S3.
-  Bucket `cv` và `media` có CORS (`POST`, `GET`, `HEAD` từ domain CloudFront của web và `http://localhost:5173`)
+  Bucket `cv` và `media` có CORS (`POST`, `GET`, `HEAD` từ các domain của web (output `cdn.web_origins`) và `http://localhost:5173`)
   để trình duyệt upload thẳng bằng Pre-signed POST; origin khác bị S3 trả 403 ở preflight.
 - **ECS cluster** (`terraform/modules/compute`): `recruitment-cluster`, chạy 4 service (xem [Chạy service](#chạy-service-ecs-alb-api-gateway)) và task db-init.
 
@@ -431,6 +431,43 @@ URL web và ID distribution:
 ```powershell
 terraform output -json cdn | ConvertFrom-Json | Select-Object frontend_url, media_base_url, distribution_id
 ```
+
+#### Tên miền riêng
+
+Biến `domain_name` mặc định là `jobstream.cv` (không cần khai báo trong `terraform.tfvars`, để thành viên nào apply cũng không xóa mất tên miền). Khi có tên miền, `terraform/modules/cdn/domain.tf` tạo thêm:
+
+- Hosted zone Route 53 cho tên miền (0,5 USD/tháng), bản ghi alias `A`, `AAAA` cho tên miền chính và `www` trỏ về distribution.
+- Chứng chỉ ACM ở `us-east-1` (CloudFront chỉ nhận chứng chỉ ở vùng này) cho tên miền chính và `www`, xác thực qua DNS.
+- Distribution nhận hai tên miền làm alias, dùng SNI và TLS 1.2 trở lên. Domain `*.cloudfront.net` vẫn mở được.
+
+`cdn.frontend_url` chuyển sang `https://<domain_name>` (link trong email thông báo dùng URL này); CORS của bucket upload
+nhận cả tên miền riêng, `www` và domain CloudFront. `MEDIA_BASE_URL` giữ domain CloudFront nên không phải deploy lại ECS.
+
+Chứng chỉ chỉ được cấp khi nhà đăng ký đã trỏ nameserver sang Route 53, nên **lần đầu apply hai bước**:
+
+```powershell
+# Bước 1: chỉ tạo hosted zone, lấy 4 nameserver
+terraform apply "-target=module.cdn.aws_route53_zone.main[0]"
+terraform output -json cdn | ConvertFrom-Json | Select-Object -ExpandProperty name_servers
+```
+
+Khai báo 4 nameserver đó ở trang quản lý tên miền (thay nameserver mặc định), rồi chờ DNS cập nhật:
+
+```powershell
+Resolve-DnsName jobstream.cv -Type NS -Server 8.8.8.8   # thấy awsdns-... là xong
+```
+
+```powershell
+# Bước 2: tạo chứng chỉ, chờ ACM cấp (thường vài phút), gắn tên miền vào CloudFront (5–10 phút)
+terraform apply
+```
+
+Bỏ tên miền: đặt `domain_name = ""` rồi apply; distribution quay về chứng chỉ `*.cloudfront.net`, hosted zone bị xóa.
+
+**Lưu ý khi `terraform destroy`:** hosted zone bị xóa theo. Lần apply sau Route 53 cấp **bộ nameserver khác**, nên phải
+khai báo lại ở nhà đăng ký và làm lại hai bước ở trên; nếu chưa khai báo mà apply toàn bộ thì bước chờ chứng chỉ
+(`aws_acm_certificate_validation`) treo tới hết thời gian chờ (khoảng 75 phút) rồi báo lỗi. Muốn bật lại nhanh mà chưa cần tên miền,
+apply với `-var=domain_name=""`.
 
 ### Deploy tự động (GitHub Actions)
 

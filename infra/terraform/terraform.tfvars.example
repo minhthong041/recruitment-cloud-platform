@@ -9,6 +9,10 @@ budget_alert_emails = [
   "thanh-vien-c@example.com",
 ]
 
+# Tên miền riêng của web, kèm www. Mặc định đã là jobstream.cv; không cần dòng này.
+# Chỉ đặt "" khi cả nhóm thống nhất bỏ tên miền (apply sẽ xóa hosted zone và chứng chỉ). Xem infra/README.md, mục "Tên miền riêng".
+# domain_name = "jobstream.cv"
+
 # Bật 4 ECS service. Đặt false khi nghỉ để mọi service về 0 task; ALB vẫn tính phí.
 services_enabled = true
 
