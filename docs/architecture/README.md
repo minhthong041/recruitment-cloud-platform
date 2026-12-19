@@ -14,6 +14,7 @@ Bản gốc: [architecture-final.drawio](architecture-final.drawio). Ảnh: [arc
 
 Khác với v2:
 
+- **Tên miền riêng** (PR 72): Route 53 trỏ `jobstream.cv` về CloudFront bằng bản ghi alias, ACM cấp chứng chỉ TLS ở `us-east-1`.
 - **Auto Scaling**: Job và Application Service tự chạy từ 1 đến 3 task để giữ CPU trung bình quanh 60%. User và Recommendation
   Service giữ 1 task. Số liệu đo thật: [load-test.md](../load-test.md).
 - **Giám sát vẽ thành luồng riêng**: CloudWatch (log, Dashboard, 7 Alarm) gửi cảnh báo qua SNS tới email của nhóm, và cấp số liệu
