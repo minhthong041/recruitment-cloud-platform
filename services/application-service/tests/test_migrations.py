@@ -21,6 +21,7 @@ from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app import models  # noqa: F401
@@ -116,6 +117,7 @@ def test_upgrade_matches_models_and_downgrade_cleans_up():
         diff, tables = asyncio.run(_schema_diff(TEST_DATABASE_URL))
         assert diff == [], f"Model và migration lệch nhau: {diff}"
         assert {"applications", "application_status_histories", "interviews"} <= set(tables)
+        asyncio.run(_check_interview_constraints(TEST_DATABASE_URL))
     finally:
         command.downgrade(cfg, "base")
         # downgrade giữ lại bảng alembic_version; xóa để lần chạy sau database vẫn trống.
@@ -123,6 +125,50 @@ def test_upgrade_matches_models_and_downgrade_cleans_up():
 
     _, tables = asyncio.run(_schema_diff(TEST_DATABASE_URL))
     assert tables == []
+
+
+async def _insert_interview(conn, application_id, status: str, duration: int = 30) -> None:
+    await conn.execute(
+        text(
+            "INSERT INTO interviews (id, application_id, scheduled_at, duration_minutes, mode,"
+            " location, status) VALUES (gen_random_uuid(), :app, now(), :dur, 'Online', 'x',"
+            " CAST(:status AS interview_status))"
+        ),
+        {"app": application_id, "dur": duration, "status": status},
+    )
+
+
+async def _check_interview_constraints(url: str) -> None:
+    """Một lịch chưa hủy mỗi hồ sơ; lịch Cancelled không tính; thời lượng 15–480 phút."""
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as conn:
+            trans = await conn.begin()
+            try:
+                app_id = (
+                    await conn.execute(
+                        text(
+                            "INSERT INTO applications (id, job_id, job_title, employer_id,"
+                            " candidate_id, candidate_email, candidate_name, cv_key)"
+                            " VALUES (gen_random_uuid(), gen_random_uuid(), 't', gen_random_uuid(),"
+                            " gen_random_uuid(), 'a@b.c', 'n', 'k') RETURNING id"
+                        )
+                    )
+                ).scalar_one()
+
+                await _insert_interview(conn, app_id, "Cancelled")
+                await _insert_interview(conn, app_id, "Cancelled")  # nhiều lịch hủy: hợp lệ
+                await _insert_interview(conn, app_id, "Proposed")  # lịch chưa hủy đầu tiên: hợp lệ
+
+                for status, duration in (("Confirmed", 30), ("Proposed", 14), ("Proposed", 481)):
+                    nested = await conn.begin_nested()
+                    with pytest.raises(IntegrityError):
+                        await _insert_interview(conn, app_id, status, duration)
+                    await nested.rollback()
+            finally:
+                await trans.rollback()
+    finally:
+        await engine.dispose()
 
 
 async def _drop_alembic_version(url: str) -> None:

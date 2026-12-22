@@ -54,6 +54,9 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name="interviews_pkey"),
+        sa.CheckConstraint(
+            "duration_minutes BETWEEN 15 AND 480", name="ck_interviews_duration_minutes"
+        ),
     )
     op.create_index("ix_interviews_application_id", "interviews", ["application_id"])
     op.create_index(

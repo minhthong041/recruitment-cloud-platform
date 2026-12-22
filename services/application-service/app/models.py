@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
@@ -132,6 +133,9 @@ class Interview(Base):
 
     __tablename__ = "interviews"
     __table_args__ = (
+        CheckConstraint(
+            "duration_minutes BETWEEN 15 AND 480", name="ck_interviews_duration_minutes"
+        ),
         Index("ix_interviews_application_id", "application_id"),
         # Lịch đã hủy giữ lại làm lịch sử; chỉ một dòng chưa hủy cho mỗi hồ sơ.
         Index(

@@ -60,6 +60,7 @@ applications.e3d66834-98ce-4b3f-b780-db768470be9b (index): candidate_id, applied
 application_status_histories.a96df204-bf06-413c-ba3f-bf9ff63fe0aa (index): application_id, changed_at
 interviews.ix_interviews_application_id (index): application_id
 interviews.uq_interviews_application_active (unique, partial WHERE status <> 'Cancelled'): application_id
+interviews.ck_interviews_duration_minutes (check): duration_minutes BETWEEN 15 AND 480
 
 ## Notes
 "candidate_email, candidate_name lấy từ User Service (GET /api/users/internal/{id}) lúc nộp hồ sơ (users.email là nguồn chung cho mọi service); candidate_email dùng làm recipient_email trong sự kiện SQS. job_id, candidate_id, employer_id là tham chiếu logic (không FK). Unique (job_id, candidate_id): ứng viên bị Rejected không nộp lại được job đó. Mỗi hồ sơ chỉ có một lịch chưa hủy (partial unique index); lịch Cancelled giữ lại làm lịch sử. Đổi lịch (PATCH) đưa status về Proposed. scheduled_at lưu UTC, frontend hiển thị giờ VN."
