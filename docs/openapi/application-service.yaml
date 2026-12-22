@@ -53,6 +53,8 @@ tags:
     description: Dùng chung cho ứng viên và nhà tuyển dụng
   - name: uploads
     description: Pre-signed URL để client upload file thẳng lên S3
+  - name: internal
+    description: API chỉ cho service khác gọi qua Service Connect (X-Internal-Token)
   - name: system
 
 paths:
