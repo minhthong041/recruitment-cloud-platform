@@ -88,7 +88,14 @@ class IdentityTests(ApiTestCase):
                 self.assertEqual(response.json()["role"], "candidate")
 
     def test_none_or_ambiguous_groups_return_403(self):
-        for raw in (None, "", "none", "admin", "candidate,employer", "[candidate employer]"):
+        for raw in (
+            None,
+            "",
+            "none",
+            "candidate,employer",
+            "[candidate employer]",
+            "candidate,admin",
+        ):
             with self.subTest(raw=raw):
                 self.as_user(raw)
                 self.assertEqual(self.client.get("/api/users/me").status_code, 403)
@@ -648,5 +655,5 @@ class AddressTests(ApiTestCase):
 class RoleRecordTests(TestCase):
     def test_roles_seeded(self):
         self.assertEqual(
-            set(Role.objects.values_list("name", flat=True)), {"candidate", "employer"}
+            set(Role.objects.values_list("name", flat=True)), {"candidate", "employer", "admin"}
         )

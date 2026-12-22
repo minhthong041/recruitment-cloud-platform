@@ -19,7 +19,7 @@ info:
     | Header | Lấy từ claim | Dùng để |
     |---|---|---|
     | `x-user-sub` | `sub` | xác định người gọi (`candidate_id`, `employer_id`, `changed_by`) |
-    | `x-user-groups` | `groups` (Lambda Pre Token Generation chép từ `cognito:groups`) | phân quyền `candidate` / `employer` |
+    | `x-user-groups` | `groups` (Lambda Pre Token Generation chép từ `cognito:groups`) | phân quyền `candidate` / `employer` / `admin` |
     | `x-user-email` | `email` | chỉ để log; email lưu vào hồ sơ vẫn lấy từ User Service |
 
     - API Gateway **ghi đè** các header này ở route cần đăng nhập và **xóa** chúng ở route công khai, ALB là internal,
@@ -51,6 +51,8 @@ tags:
     description: Nhà tuyển dụng xem và duyệt hồ sơ (group `employer`)
   - name: shared
     description: Dùng chung cho ứng viên và nhà tuyển dụng
+  - name: admin
+    description: Quản trị viên xem thống kê (group `admin`)
   - name: uploads
     description: Pre-signed URL để client upload file thẳng lên S3
   - name: internal
@@ -191,6 +193,35 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApplicationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/applications/stats:
+    get:
+      tags: [admin]
+      summary: Quản trị viên xem số hồ sơ theo trạng thái
+      operationId: getApplicationStats
+      description: |
+        Chỉ group `admin` (vai trò khác 403, chưa đăng nhập 401).
+      responses:
+        "200":
+          description: Số liệu thống kê
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, by_status]
+                properties:
+                  total: { type: integer, minimum: 0 }
+                  by_status:
+                    type: object
+                    description: Đủ năm khóa, trạng thái không có hồ sơ trả 0
+                    properties:
+                      Pending: { type: integer }
+                      Reviewed: { type: integer }
+                      Interviewing: { type: integer }
+                      Approved: { type: integer }
+                      Rejected: { type: integer }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 

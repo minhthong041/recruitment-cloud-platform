@@ -6,6 +6,12 @@ Endpoint công khai: bỏ qua header danh tính, id sai định dạng/không t�
 
 import uuid
 
+from django.test import SimpleTestCase
+from rest_framework.response import Response
+from rest_framework.test import APIRequestFactory
+from rest_framework.views import APIView
+
+from jobs.auth import IsAdmin
 from jobs.models import JobStatus
 
 from .test_api import ApiTestCase, make_job, payload
@@ -36,7 +42,7 @@ class RoleMatrixTests(ApiTestCase):
                 self.assertEqual(send(self.client, method, path).status_code, 401)
 
     def test_candidate_and_users_without_group_get_403(self):
-        for groups in ("candidate", "none", "candidate,employer", ""):
+        for groups in ("candidate", "admin", "none", "candidate,employer", "employer,admin", ""):
             self.as_user(groups)
             for method, path in EMPLOYER_ENDPOINTS:
                 with self.subTest(groups=groups, method=method, path=path):
@@ -52,6 +58,39 @@ class RoleMatrixTests(ApiTestCase):
         self.assertEqual(send(self.client, "get", f"/api/jobs/mine/{job.id}").status_code, 403)
         job.refresh_from_db()
         self.assertEqual(job.status, JobStatus.OPEN)
+
+
+class AdminRoleTests(ApiTestCase):
+    def test_django_admin_site_is_not_exposed(self):
+        # Đã bỏ trang Django admin; đường dẫn này không còn mở.
+        self.as_user("admin")
+        for path in ("/api/jobs/admin/", "/api/jobs/admin/login/"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+
+
+class IsAdminTests(SimpleTestCase):
+    def test_only_single_admin_group_allowed(self):
+        class AdminView(APIView):
+            permission_classes = [IsAdmin]
+
+            def get(self, request):
+                return Response({"ok": True})
+
+        cases = {
+            "admin": 200,
+            "candidate": 403,
+            "employer": 403,
+            "none": 403,
+            "": 403,
+            "employer,admin": 403,
+        }
+        for groups, expected in cases.items():
+            with self.subTest(groups=groups):
+                request = APIRequestFactory().get(
+                    "/", HTTP_X_USER_SUB=str(uuid.uuid4()), HTTP_X_USER_GROUPS=groups
+                )
+                self.assertEqual(AdminView.as_view()(request).status_code, expected)
 
 
 class InvalidBodyTests(ApiTestCase):

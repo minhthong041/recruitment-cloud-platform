@@ -28,6 +28,7 @@ from app.config import settings
 from app.db import Base, get_session
 from app.events import EventPublisher, get_event_publisher, make_sqs_client
 from app.main import app
+from app.models import ApplicationStatus
 from app.routers.applications import _today_vietnam
 from app.storage import get_s3_client, make_s3_client
 from tests.constants import TEST_REGION
@@ -684,3 +685,42 @@ def test_internal_access_requires_token(env, monkeypatch, token):
 def test_internal_access_closed_when_token_not_configured(env, monkeypatch):
     monkeypatch.setattr(settings, "internal_api_token", "")
     assert _access(env, EMPLOYER, CANDIDATE, token="").status_code == 403
+
+
+def test_admin_stats_counts_by_status(env):
+    jobs = [env.clients.add_job(title=f"Job {i}") for i in range(3)]
+    ids = [env.apply(job).json()["id"] for job in jobs]
+    assert env.apply(jobs[0], sub=OTHER_CANDIDATE).status_code == 201
+    assert env.set_status(ids[0], "Reviewed").status_code == 200
+    assert env.set_status(ids[1], "Rejected").status_code == 200
+
+    response = env.client.get(
+        "/api/applications/stats", headers=env.headers(OTHER_EMPLOYER, "admin")
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "total": 4,
+        "by_status": {
+            "Pending": 2,
+            "Reviewed": 1,
+            "Interviewing": 0,
+            "Approved": 0,
+            "Rejected": 1,
+        },
+    }
+
+
+def test_admin_stats_without_applications_returns_zeros(env):
+    response = env.client.get(
+        "/api/applications/stats", headers=env.headers(OTHER_EMPLOYER, "admin")
+    )
+    assert response.json()["total"] == 0
+    assert set(response.json()["by_status"]) == {s.value for s in ApplicationStatus}
+
+
+@pytest.mark.parametrize("groups", ["candidate", "employer", "none"])
+def test_admin_stats_requires_admin(env, groups):
+    path = "/api/applications/stats"
+    assert env.client.get(path, headers=env.headers(CANDIDATE, groups)).status_code == 403
+    assert env.client.get(path).status_code == 401

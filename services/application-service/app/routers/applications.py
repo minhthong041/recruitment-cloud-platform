@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app import events
-from app.auth import CANDIDATE, EMPLOYER, CurrentUser, CurrentUserDep, require_group
+from app.auth import ADMIN, CANDIDATE, EMPLOYER, CurrentUser, CurrentUserDep, require_group
 from app.clients import DependencyUnavailable, ServiceClients, get_service_clients
 from app.config import settings
 from app.db import get_session
@@ -35,6 +35,7 @@ S3Dep = Annotated[object, Depends(get_s3_client)]
 PublisherDep = Annotated[EventPublisher, Depends(get_event_publisher)]
 CandidateDep = Annotated[CurrentUser, Depends(require_group(CANDIDATE))]
 EmployerDep = Annotated[CurrentUser, Depends(require_group(EMPLOYER))]
+AdminDep = Annotated[CurrentUser, Depends(require_group(ADMIN))]
 
 CV_URL_EXPIRES_IN = 300  # giây
 # Hạn nộp (deadline) là ngày theo giờ Việt Nam, hết ngày đó mới coi là quá hạn.
@@ -301,6 +302,21 @@ async def list_my_applications(
     if job_id is not None:
         conditions.append(Application.job_id == job_id)
     return await _paginate(session, request, conditions, page, page_size)
+
+
+class ApplicationStats(BaseModel):
+    total: int
+    by_status: dict[ApplicationStatus, int]
+
+
+@router.get("/stats", response_model=ApplicationStats, tags=["admin"])
+async def application_stats(_: AdminDep, session: SessionDep):
+    rows = await session.execute(
+        select(Application.status, func.count()).group_by(Application.status)
+    )
+    counts = {row[0]: row[1] for row in rows}
+    by_status = {value: counts.get(value, 0) for value in ApplicationStatus}
+    return ApplicationStats(total=sum(by_status.values()), by_status=by_status)
 
 
 @router.get("/received", response_model=ApplicationPage, tags=["employer"])
