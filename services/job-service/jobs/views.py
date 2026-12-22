@@ -4,6 +4,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import exceptions, status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.pagination import PageNumberPagination
@@ -12,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import search, user_client
-from .auth import HasInternalToken, IsEmployer
+from .auth import HasInternalToken, IsAdmin, IsEmployer
 from .models import Currency, Job, JobSkill, JobStatus, Province, Skill, WorkModel
 from .serializers import (
     MAX_ID,
@@ -20,6 +21,7 @@ from .serializers import (
     InternalJobFilterSerializer,
     InternalOpenJobSerializer,
     JobFilterSerializer,
+    JobRemoveSerializer,
     JobSerializer,
     JobSummarySerializer,
     JobWriteSerializer,
@@ -233,7 +235,8 @@ class JobDetailView(APIView):
 
     def get(self, request, id):
         # Draft không bao giờ lộ ở route công khai (không có claims để biết ai là chủ tin).
-        job = get_object_or_404(job_queryset().exclude(status=JobStatus.DRAFT), pk=id)
+        hidden = [JobStatus.DRAFT, JobStatus.REMOVED]
+        job = get_object_or_404(job_queryset().exclude(status__in=hidden), pk=id)
         return Response(JobSerializer(job).data)
 
     def patch(self, request, id):
@@ -266,6 +269,29 @@ class JobDetailView(APIView):
         except IntegrityError:
             # Hai PATCH đồng thời của cùng chủ tin gộp thành lương không hợp lệ (CHECK ở database).
             raise exceptions.ValidationError({"detail": JOB_CHANGED}) from None
+        return Response(JobSerializer(job_queryset().get(pk=job.pk)).data)
+
+
+class JobRemoveView(APIView):
+    """Admin gỡ tin vi phạm kèm lý do. Tin Removed biến khỏi tìm kiếm, gợi ý và chi tiết công khai;
+    hồ sơ đã nộp giữ nguyên (application-service không bị đụng tới)."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request, id):
+        serializer = JobRemoveSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            # Draft chưa công khai nên không có gì để gỡ: coi như không tồn tại.
+            job = get_object_or_404(
+                Job.objects.select_for_update().exclude(status=JobStatus.DRAFT), pk=id
+            )
+            if job.status == JobStatus.REMOVED:
+                raise exceptions.ValidationError({"detail": "Tin đã bị gỡ trước đó."})
+            job.status = JobStatus.REMOVED
+            job.removed_reason = serializer.validated_data["reason"]
+            job.removed_at = timezone.now()
+            job.save()
         return Response(JobSerializer(job_queryset().get(pk=job.pk)).data)
 
 
