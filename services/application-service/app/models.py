@@ -38,6 +38,7 @@ class Application(Base):
         UniqueConstraint("job_id", "candidate_id", name="uq_applications_job_candidate"),
         Index("ix_applications_employer_status", "employer_id", "status"),
         Index("ix_applications_candidate_applied_at", "candidate_id", "applied_at"),
+        Index("ix_applications_employer_candidate", "employer_id", "candidate_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
