@@ -8,6 +8,7 @@ urlpatterns = [
     path(
         "internal/open-with-skills", views.InternalOpenJobsView.as_view(), name="internal-open-jobs"
     ),
+    path("stats", views.JobStatsView.as_view(), name="job-stats"),
     path("mine", views.MyJobListView.as_view(), name="my-jobs"),
     path("mine/<uuid:id>", views.MyJobDetailView.as_view(), name="my-job-detail"),
     path("skills", views.SkillListView.as_view(), name="skills"),

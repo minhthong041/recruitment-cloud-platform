@@ -19,6 +19,8 @@
     "ANY /api/users/me/company-profile",
     "GET /api/users/me/company-profile",
     "ANY /api/jobs/mine",
-    "GET /api/jobs/mine"
+    "GET /api/jobs/mine",
+    "ANY /api/jobs/stats",
+    "GET /api/jobs/stats"
   ]
 }

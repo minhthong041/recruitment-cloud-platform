@@ -1,7 +1,7 @@
 from urllib.parse import urlsplit
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -358,3 +358,14 @@ class InternalOpenJobsView(APIView):
         jobs = open_jobs(job_queryset())
         jobs = jobs.order_by("-created_at", "-id")[: params["limit"]]
         return Response(InternalOpenJobSerializer(jobs, many=True).data)
+
+
+class JobStatsView(APIView):
+    """Số tin theo trạng thái cho trang thống kê của quản trị viên."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        counts = dict(Job.objects.values_list("status").annotate(n=Count("id")))
+        by_status = {value: counts.get(value, 0) for value in JobStatus.values}
+        return Response({"total": sum(by_status.values()), "by_status": by_status})

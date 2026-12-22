@@ -206,6 +206,35 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /api/jobs/stats:
+    get:
+      tags: [jobs]
+      summary: Quản trị viên xem số tin theo trạng thái
+      operationId: getJobStats
+      description: |
+        Chỉ group `admin` (vai trò khác 403, chưa đăng nhập 401). Đếm mọi tin kể cả `Draft` và `Removed`.
+        Trang thống kê (việc 79) gọi riêng API này; một service lỗi không ảnh hưởng phần còn lại.
+      responses:
+        "200":
+          description: Số liệu thống kê
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, by_status]
+                properties:
+                  total: { type: integer, minimum: 0 }
+                  by_status:
+                    type: object
+                    description: Đủ bốn khóa, trạng thái không có tin trả 0
+                    properties:
+                      Draft: { type: integer }
+                      Open: { type: integer }
+                      Closed: { type: integer }
+                      Removed: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /api/jobs/{id}/remove:
     post:
       tags: [jobs]
