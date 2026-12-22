@@ -300,6 +300,125 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
+  /api/applications/{id}/interview:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      tags: [shared]
+      summary: Xem lịch phỏng vấn hiện tại của hồ sơ
+      operationId: getInterview
+      description: |
+        Ứng viên của hồ sơ hoặc nhà tuyển dụng của tin; người khác nhận 404.
+        Trả lịch chưa hủy (`Proposed`, `Confirmed`, `Declined`); nếu chưa có thì trả lịch `Cancelled` mới nhất,
+        chưa từng có lịch thì 404.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Interview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [employer]
+      summary: Nhà tuyển dụng đặt lịch phỏng vấn
+      operationId: createInterview
+      description: |
+        Chỉ nhà tuyển dụng của tin (người khác nhận 404). Hồ sơ phải đang `Pending`, `Reviewed` hoặc `Interviewing`;
+        `Approved`/`Rejected` → 409. Mỗi hồ sơ chỉ có một lịch chưa hủy (đã có → 409); sau khi hủy được đặt lại.
+        `scheduled_at` phải ở tương lai (có múi giờ; lưu UTC, frontend hiển thị giờ VN), `duration_minutes` 15–480,
+        `location` là link họp (Online) hoặc địa chỉ (Onsite).
+
+        Trong cùng transaction: tạo lịch `Proposed`; nếu hồ sơ chưa `Interviewing` thì chuyển sang `Interviewing`
+        và ghi `application_status_histories`. Sau commit gửi sự kiện `ApplicationStatusChanged`/thông báo cho ứng viên
+        (chi tiết ở việc 74).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InterviewCreate" }
+      responses:
+        "201":
+          description: Đã đặt lịch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Interview" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    patch:
+      tags: [employer]
+      summary: Nhà tuyển dụng đổi lịch phỏng vấn
+      operationId: updateInterview
+      description: |
+        Chỉ nhà tuyển dụng của tin. Chỉ đổi được lịch `Proposed`, `Confirmed` hoặc `Declined`; không có lịch chưa hủy → 404.
+        Chỉ gửi các trường cần đổi (ít nhất một). Sau khi đổi, `status` quay về `Proposed` và `candidate_note` bị xóa
+        để ứng viên xác nhận lại.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InterviewUpdate" }
+      responses:
+        "200":
+          description: Đã đổi lịch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Interview" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/applications/{id}/interview/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    post:
+      tags: [employer]
+      summary: Nhà tuyển dụng hủy lịch phỏng vấn
+      operationId: cancelInterview
+      description: |
+        Chỉ nhà tuyển dụng của tin. Lịch chuyển `Cancelled` (giữ lại làm lịch sử), không có body.
+        Không có lịch chưa hủy → 404. Trạng thái hồ sơ giữ nguyên `Interviewing`; nhà tuyển dụng tự quyết định
+        duyệt, từ chối hoặc đặt lịch mới.
+      responses:
+        "200":
+          description: Đã hủy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Interview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/applications/{id}/interview/response:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    post:
+      tags: [candidate]
+      summary: Ứng viên xác nhận hoặc từ chối lịch phỏng vấn
+      operationId: respondInterview
+      description: |
+        Chỉ ứng viên của hồ sơ (người khác nhận 404). Chỉ trả lời được lịch đang `Proposed` (đã trả lời rồi hoặc
+        đã hủy → 409). `accept = true` → `Confirmed`; `accept = false` → `Declined`, `candidate_note` nên ghi lý do
+        hoặc giờ đề xuất khác. Sau commit gửi thông báo cho nhà tuyển dụng.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InterviewResponse" }
+      responses:
+        "200":
+          description: Đã trả lời
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Interview" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -531,3 +650,58 @@ components:
           description: |
             Lời nhắn cho ứng viên (ví dụ lịch phỏng vấn, lý do từ chối). Lưu vào lịch sử,
             cả ứng viên và nhà tuyển dụng đều thấy.
+
+    InterviewMode:
+      type: string
+      enum: [Online, Onsite]
+
+    InterviewStatus:
+      type: string
+      description: |
+        `Proposed` (nhà tuyển dụng đề xuất, chờ ứng viên) → `Confirmed` / `Declined` (ứng viên trả lời);
+        `Cancelled` do nhà tuyển dụng hủy. Đổi lịch đưa `Confirmed`/`Declined` về `Proposed`.
+      enum: [Proposed, Confirmed, Declined, Cancelled]
+
+    Interview:
+      type: object
+      required: [id, application_id, scheduled_at, duration_minutes, mode, location, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        application_id: { type: string, format: uuid }
+        scheduled_at: { type: string, format: date-time, description: Giờ UTC; frontend đổi sang giờ VN }
+        duration_minutes: { type: integer, minimum: 15, maximum: 480 }
+        mode: { $ref: "#/components/schemas/InterviewMode" }
+        location: { type: string, maxLength: 500, description: Link họp (Online) hoặc địa chỉ (Onsite) }
+        note: { type: [string, "null"], description: Dặn dò của nhà tuyển dụng }
+        status: { $ref: "#/components/schemas/InterviewStatus" }
+        candidate_note: { type: [string, "null"], description: Lời nhắn của ứng viên khi trả lời }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: [string, "null"], format: date-time }
+
+    InterviewCreate:
+      type: object
+      required: [scheduled_at, duration_minutes, mode, location]
+      properties:
+        scheduled_at: { type: string, format: date-time, description: Phải có múi giờ và ở tương lai }
+        duration_minutes: { type: integer, minimum: 15, maximum: 480 }
+        mode: { $ref: "#/components/schemas/InterviewMode" }
+        location: { type: string, minLength: 1, maxLength: 500 }
+        note: { type: [string, "null"], maxLength: 1000 }
+
+    InterviewUpdate:
+      type: object
+      description: Gửi ít nhất một trường; trường không gửi giữ nguyên.
+      minProperties: 1
+      properties:
+        scheduled_at: { type: string, format: date-time }
+        duration_minutes: { type: integer, minimum: 15, maximum: 480 }
+        mode: { $ref: "#/components/schemas/InterviewMode" }
+        location: { type: string, minLength: 1, maxLength: 500 }
+        note: { type: [string, "null"], maxLength: 1000 }
+
+    InterviewResponse:
+      type: object
+      required: [accept]
+      properties:
+        accept: { type: boolean }
+        candidate_note: { type: [string, "null"], maxLength: 1000 }

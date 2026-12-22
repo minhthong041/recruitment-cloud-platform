@@ -55,7 +55,11 @@ def test_offline_upgrade_generates_expected_sql():
 
 
 def test_models_have_expected_tables():
-    assert set(Base.metadata.tables) == {"applications", "application_status_histories"}
+    assert set(Base.metadata.tables) == {
+        "applications",
+        "application_status_histories",
+        "interviews",
+    }
 
 
 async def _schema_diff(url: str):
@@ -111,7 +115,7 @@ def test_upgrade_matches_models_and_downgrade_cleans_up():
     try:
         diff, tables = asyncio.run(_schema_diff(TEST_DATABASE_URL))
         assert diff == [], f"Model và migration lệch nhau: {diff}"
-        assert {"applications", "application_status_histories"} <= set(tables)
+        assert {"applications", "application_status_histories", "interviews"} <= set(tables)
     finally:
         command.downgrade(cfg, "base")
         # downgrade giữ lại bảng alembic_version; xóa để lần chạy sau database vẫn trống.
