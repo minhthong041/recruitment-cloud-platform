@@ -1,11 +1,13 @@
 """Test việc 19: hồ sơ công ty, xem hồ sơ người khác, API nội bộ, danh mục tỉnh/xã."""
 
+import io
 import uuid
 from unittest import mock
+from urllib.error import URLError
 
 from django.test import override_settings
 
-from users import job_client
+from users import application_client, job_client
 from users.models import CandidateSkill, CompanyProfile, Province, Role, User, Ward
 from users.serializers import WEBSITE_TAKEN, CompanyProfileSerializer
 from users.test_api import ApiTestCase, fake_fetch_skills
@@ -170,6 +172,15 @@ class PublicCompanyProfileTests(ApiTestCase):
 
 @mock.patch("users.job_client.fetch_skills", side_effect=fake_fetch_skills)
 class CandidateProfileDetailTests(ApiTestCase):
+    def setUp(self):
+        super().setUp()
+        # Mặc định coi như ứng viên đã nộp vào tin của employer; test quyền tự đổi giá trị.
+        patcher = mock.patch(
+            "users.application_client.has_applied", autospec=True, return_value=True
+        )
+        self.has_applied = patcher.start()
+        self.addCleanup(patcher.stop)
+
     def make_candidate(self):
         sub = self.register("candidate")
         self.make_candidate_profile(sub, phone_number="0901234567", bio="Giới thiệu")
@@ -187,9 +198,10 @@ class CandidateProfileDetailTests(ApiTestCase):
 
     def test_employer_sees_profile_without_contact(self, _fetch):
         sub = self.make_candidate()
-        self.as_user("employer")  # Không cần gọi /me trước.
+        employer = self.as_user("employer")  # Không cần gọi /me trước.
         response = self.client.get(f"/api/users/{sub}/candidate-profile")
         self.assertEqual(response.status_code, 200, response.content)
+        self.has_applied.assert_called_once_with(employer, sub)
         body = response.json()
         self.assertEqual(body["user_id"], str(sub))
         self.assertEqual(body["full_name"], "Nguyễn Văn An")
@@ -222,6 +234,29 @@ class CandidateProfileDetailTests(ApiTestCase):
         sub = self.make_candidate()
         self.client.credentials()
         self.assertEqual(self.client.get(f"/api/users/{sub}/candidate-profile").status_code, 401)
+
+    def test_employer_forbidden_when_candidate_not_applied(self, _fetch):
+        sub = self.make_candidate()
+        self.as_user("employer")
+        self.has_applied.return_value = False
+        response = self.client.get(f"/api/users/{sub}/candidate-profile")
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("đã nộp vào tin của bạn", response.json()["detail"])
+        # Id không tồn tại cũng 403, không lộ id nào có hồ sơ.
+        response = self.client.get(f"/api/users/{uuid.uuid4()}/candidate-profile")
+        self.assertEqual(response.status_code, 403)
+
+    def test_application_service_down_returns_503(self, _fetch):
+        sub = self.make_candidate()
+        self.as_user("employer")
+        self.has_applied.side_effect = application_client.ApplicationServiceUnavailable
+        response = self.client.get(f"/api/users/{sub}/candidate-profile")
+        self.assertEqual(response.status_code, 503)
+
+    def test_candidate_self_does_not_call_application_service(self, _fetch):
+        sub = self.make_candidate()
+        self.assertEqual(self.client.get(f"/api/users/{sub}/candidate-profile").status_code, 200)
+        self.has_applied.assert_not_called()
 
     def test_unknown_returns_404(self, _fetch):
         self.as_user("employer")
@@ -359,3 +394,52 @@ class CompanyProfileModelTests(ApiTestCase):
         )
         User.objects.filter(pk=sub).delete()
         self.assertFalse(CompanyProfile.objects.filter(pk=sub).exists())
+
+
+@override_settings(
+    APPLICATION_SERVICE_URL="http://application-service:8000/",
+    INTERNAL_API_TOKEN=TOKEN,
+)
+class ApplicationClientTests(ApiTestCase):
+    employer = uuid.UUID("33333333-3333-4333-8333-333333333333")
+    candidate = uuid.UUID("11111111-1111-4111-8111-111111111111")
+
+    def fake_response(self, body):
+        response = mock.MagicMock()
+        response.__enter__.return_value = io.BytesIO(body)
+        return response
+
+    @mock.patch("users.application_client.urlopen")
+    def test_sends_token_and_reads_result(self, urlopen):
+        urlopen.return_value = self.fake_response(b'{"has_applied": true}')
+        self.assertTrue(application_client.has_applied(self.employer, self.candidate))
+        request = urlopen.call_args.args[0]
+        self.assertEqual(
+            request.full_url,
+            "http://application-service:8000/api/applications/internal/employers/"
+            f"{self.employer}/candidates/{self.candidate}",
+        )
+        self.assertEqual(request.get_header("X-internal-token"), TOKEN)
+
+    @mock.patch("users.application_client.urlopen")
+    def test_false_result(self, urlopen):
+        urlopen.return_value = self.fake_response(b'{"has_applied": false}')
+        self.assertFalse(application_client.has_applied(self.employer, self.candidate))
+
+    @mock.patch("users.application_client.urlopen")
+    def test_errors_raise_unavailable(self, urlopen):
+        cases = [
+            URLError("down"),
+            TimeoutError(),
+            self.fake_response(b"not json"),
+            self.fake_response(b"{}"),
+            self.fake_response(b'{"has_applied": "yes"}'),
+        ]
+        for case in cases:
+            with self.subTest(case=case):
+                if isinstance(case, Exception):
+                    urlopen.side_effect, urlopen.return_value = case, None
+                else:
+                    urlopen.side_effect, urlopen.return_value = None, case
+                with self.assertRaises(application_client.ApplicationServiceUnavailable):
+                    application_client.has_applied(self.employer, self.candidate)

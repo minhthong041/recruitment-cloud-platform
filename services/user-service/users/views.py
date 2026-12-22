@@ -1,13 +1,25 @@
+from datetime import timedelta
+
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import exceptions, status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import job_client
-from .auth import HasInternalToken, HasRole, IsCandidate, IsEmployer, current_role
+from . import application_client, job_client
+from .auth import (
+    HasInternalToken,
+    HasRole,
+    IsAdmin,
+    IsCandidate,
+    IsCandidateOrEmployer,
+    IsEmployer,
+    current_role,
+)
 from .models import (
     CandidateProfile,
     CandidateSkill,
@@ -38,6 +50,8 @@ EMAIL_MAX_LENGTH = User._meta.get_field("email").max_length
 USER_NOT_REGISTERED = "Chưa có tài khoản trong hệ thống, gọi GET /api/users/me trước."
 PROFILE_REQUIRED = "Cần tạo hồ sơ ứng viên trước."
 JOB_SERVICE_DOWN = "Không lấy được danh mục kỹ năng, vui lòng thử lại sau."
+APPLICATION_SERVICE_DOWN = "Không kiểm tra được quyền xem hồ sơ, vui lòng thử lại sau."
+EMPLOYER_PROFILE_FORBIDDEN = "Chỉ xem được hồ sơ của ứng viên đã nộp vào tin của bạn."
 
 
 @api_view(["GET"])
@@ -232,7 +246,7 @@ class ExperienceDetailView(APIView):
 
 
 class AddressListView(APIView):
-    permission_classes = [IsAuthenticated, HasRole]
+    permission_classes = [IsAuthenticated, IsCandidateOrEmployer]
 
     def get(self, request):
         user = current_user(request)
@@ -248,7 +262,7 @@ class AddressListView(APIView):
 
 
 class AddressDetailView(APIView):
-    permission_classes = [IsAuthenticated, HasRole]
+    permission_classes = [IsAuthenticated, IsCandidateOrEmployer]
 
     def get_object(self, request, pk):
         user = current_user(request)
@@ -291,14 +305,27 @@ class PublicCompanyProfileView(APIView):
 
 
 class CandidateProfileDetailView(APIView):
-    """Employer xem được mọi ứng viên; ứng viên chỉ xem được chính mình."""
+    """Ứng viên chỉ xem chính mình; employer chỉ xem ứng viên đã nộp vào tin của mình.
 
-    permission_classes = [IsAuthenticated, HasRole]
+    Admin không xem được.
+    """
+
+    permission_classes = [IsAuthenticated, IsCandidateOrEmployer]
 
     def get(self, request, user_id):
+        # Kiểm tra quyền trước khi tìm hồ sơ để không lộ id nào có hồ sơ.
         if current_role(request) == Role.CANDIDATE and request.user.sub != user_id:
-            # Kiểm tra trước khi tìm hồ sơ để không lộ id nào có hồ sơ.
             raise exceptions.PermissionDenied("Ứng viên chỉ xem được hồ sơ của chính mình.")
+        if current_role(request) == Role.EMPLOYER:
+            try:
+                allowed = application_client.has_applied(request.user.sub, user_id)
+            except application_client.ApplicationServiceUnavailable:
+                return Response(
+                    {"detail": APPLICATION_SERVICE_DOWN},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            if not allowed:
+                raise exceptions.PermissionDenied(EMPLOYER_PROFILE_FORBIDDEN)
         profile = get_object_or_404(CandidateProfile, pk=user_id)
         skills = list(profile.skills.order_by("skill_id"))
         return Response(candidate_profile_detail(profile, skills, fetch_skill_catalog(skills)))
@@ -347,3 +374,28 @@ class WardListView(APIView):
     def get(self, request, code):
         province = get_object_or_404(Province, pk=code)
         return Response(WardSerializer(province.wards.all(), many=True).data)
+
+
+class UserStatsView(APIView):
+    """Số tài khoản theo vai trò và trạng thái cho trang thống kê của quản trị viên."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        by_role = dict(User.objects.values_list("role__name").annotate(n=Count("id")))
+        active = User.objects.filter(is_active=True).count()
+        total = User.objects.count()
+        since = timezone.now() - timedelta(days=7)
+        return Response(
+            {
+                "total": total,
+                "by_role": {
+                    Role.CANDIDATE: by_role.get(Role.CANDIDATE, 0),
+                    Role.EMPLOYER: by_role.get(Role.EMPLOYER, 0),
+                    Role.ADMIN: by_role.get(Role.ADMIN, 0),
+                },
+                "active": active,
+                "locked": total - active,
+                "new_last_7_days": User.objects.filter(created_at__gte=since).count(),
+            }
+        )

@@ -4,7 +4,7 @@
 #   modules/database     RDS PostgreSQL (Single-AZ khi dev), DynamoDB tables
 #   modules/storage      S3 (frontend, CV, ảnh)
 #   modules/cdn          CloudFront cho web React, /api/* chuyển tới API Gateway
-#   modules/auth         Cognito User Pool + nhóm candidate/employer + Lambda trigger
+#   modules/auth         Cognito User Pool + nhóm candidate/employer/admin + Lambda trigger
 #   modules/compute      ECS Cluster, Fargate services, ALB, Auto Scaling (ECR đang ở file này)
 #   modules/api          API Gateway HTTP API, VPC Link, Cognito JWT Authorizer
 #   modules/messaging    SQS + DLQ, SES, Lambda Notification

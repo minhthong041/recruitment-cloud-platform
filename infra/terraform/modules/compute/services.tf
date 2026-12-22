@@ -38,6 +38,8 @@ locals {
       priority = 10
       environment = merge(local.django_environment, {
         JOB_SERVICE_URL = local.internal_urls.JOB_SERVICE_URL
+        # Kiểm tra employer chỉ xem hồ sơ ứng viên đã nộp vào tin của mình (API nội bộ, việc 72).
+        APPLICATION_SERVICE_URL = "http://application-service:${local.container_port}"
       })
       secrets = merge(local.django_db_secrets["user"], local.internal_api_token_secret)
     }

@@ -9,12 +9,14 @@ info:
     Quy ước chung (giống Job Service):
     - Lỗi: `{ "detail": "..." }`; lỗi kiểm tra dữ liệu: `{ "<tên trường>": ["..."] }`.
     - Frontend gửi **ID token** Cognito (có claim `email`). Người dùng xác định bằng claim `sub` (= `users.id`);
-      vai trò lấy từ nhóm Cognito (`candidate` / `employer`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
+      vai trò lấy từ nhóm Cognito (`candidate` / `employer` / `admin`). Các API `/me/...` luôn thao tác trên dữ liệu của chính người gọi.
     - Service không tự giải mã JWT mà đọc header do API Gateway ghi từ claims: `x-user-sub` ← `sub`,
       `x-user-email` ← `email`, `x-user-groups` ← `groups`. Claim `groups` do Lambda Pre Token Generation thêm vì
       API Gateway không đọc được `cognito:groups`; giá trị là các nhóm nối bằng dấu phẩy (`candidate`,
       `candidate,employer`), không có nhóm thì là `none`.
     - Bản ghi `users` được tạo ở lần gọi `GET /api/users/me` đầu tiên từ các header trên.
+      Nhóm `admin` không tự đăng ký được; quản trị viên chỉ dùng được `GET /api/users/me` và các API quản trị,
+      không dùng được API hồ sơ, địa chỉ và không xem được hồ sơ ứng viên (403).
       Lambda Cognito Post-Confirmation chỉ gán người dùng vào nhóm `candidate` / `employer`, không ghi vào `user_db`.
     - API `/api/users/internal/*` chỉ cho service khác gọi qua ECS Service Connect, bắt buộc header `X-Internal-Token`.
     - Tên kỹ năng lấy từ Job Service (`GET /api/jobs/skills?ids=`); User Service chỉ lưu `skill_id`.
@@ -76,7 +78,7 @@ paths:
         Lần sau, `email` trong claims khác bản ghi thì cập nhật theo claims.
         Email lưu dạng chữ thường và so sánh không phân biệt hoa/thường (`An@x.com` và `an@x.com` là một;
         database có index trên `lower(email)`).
-        Token không có đúng một group `candidate` hoặc `employer` (kể cả `x-user-groups: none`) thì trả 403.
+        Token không có đúng một group `candidate`, `employer` hoặc `admin` (kể cả `x-user-groups: none`) thì trả 403.
         `email` không UNIQUE trong `user_db`: Cognito đã bảo đảm email không trùng giữa các tài khoản còn hoạt động.
         `email` trong claims trùng với bản ghi `users` của một `sub` khác (thường gặp khi xóa tài khoản Cognito
         rồi đăng ký lại cùng email, nên `sub` mới khác `sub` cũ) thì vẫn tạo hoặc cập nhật bình thường;
@@ -326,7 +328,7 @@ paths:
       tags: [me]
       summary: Địa chỉ của tôi
       operationId: listMyAddresses
-      description: Cả `candidate` và `employer`; token không có đúng một nhóm thì 403.
+      description: Cả `candidate` và `employer`; `admin` hoặc token không có đúng một nhóm thì 403.
       responses:
         "200":
           description: OK
@@ -395,6 +397,36 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/users/stats:
+    get:
+      tags: [users]
+      summary: Quản trị viên xem số tài khoản
+      operationId: getUserStats
+      description: |
+        Chỉ group `admin` (vai trò khác 403, chưa đăng nhập 401).
+        `locked` là tài khoản `is_active = false`; `new_last_7_days` đếm theo `created_at` trong 7 ngày gần nhất.
+      responses:
+        "200":
+          description: Số liệu thống kê
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, by_role, active, locked, new_last_7_days]
+                properties:
+                  total: { type: integer, minimum: 0 }
+                  by_role:
+                    type: object
+                    properties:
+                      candidate: { type: integer }
+                      employer: { type: integer }
+                      admin: { type: integer }
+                  active: { type: integer }
+                  locked: { type: integer }
+                  new_last_7_days: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /api/users/internal/{id}:
     get:
@@ -473,12 +505,14 @@ paths:
       summary: Hồ sơ đầy đủ của một ứng viên
       operationId: getCandidateProfile
       description: |
-        Group `employer` hoặc chính ứng viên đó; ứng viên khác nhận 403 (kể cả `id` không tồn tại, để không lộ
-        id nào có hồ sơ). Không cần gọi `GET /api/users/me` trước.
+        Chính ứng viên đó, hoặc group `employer` khi ứng viên đã nộp ít nhất một hồ sơ (mọi trạng thái) vào tin
+        của employer này. `admin` và người khác nhận 403, kể cả `id` không tồn tại, để không lộ id nào có hồ sơ.
+        Không cần gọi `GET /api/users/me` trước.
+        Quyền của employer hỏi Application Service qua API nội bộ
+        `GET /api/applications/internal/employers/{employer_id}/candidates/{candidate_id}` (kèm `X-Internal-Token`);
+        Application Service không trả lời thì 503.
         Gồm kỹ năng và kinh nghiệm; không có số điện thoại và email. Job Service không trả lời thì `name`, `slug`
         của kỹ năng là `null`.
-        User Service không biết ai đã nộp vào tin nào (dữ liệu ở Application Service), nên Đợt 2 chưa giới hạn
-        employer chỉ xem ứng viên đã nộp vào tin của mình; nếu cần sẽ bổ sung khi làm màn hình duyệt hồ sơ.
       parameters:
         - $ref: "#/components/parameters/UserId"
       responses:
@@ -490,6 +524,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          description: Application Service tạm thời không trả lời
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/users/provinces:
     get:
@@ -619,7 +658,7 @@ components:
 
     Role:
       type: string
-      enum: [candidate, employer]
+      enum: [candidate, employer, admin]
 
     Me:
       type: object
@@ -633,7 +672,7 @@ components:
         is_active: { type: boolean }
         has_profile:
           type: boolean
-          description: Đã có hồ sơ ứng viên (candidate) hoặc hồ sơ công ty (employer) chưa
+          description: Đã có hồ sơ ứng viên (candidate) hoặc hồ sơ công ty (employer) chưa; `admin` thì thường là `false`
         created_at: { type: string, format: date-time }
 
     InternalUser:

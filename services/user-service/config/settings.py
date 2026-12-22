@@ -20,7 +20,6 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",")
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -103,6 +102,12 @@ REST_FRAMEWORK = {
 # Job Service (tên kỹ năng). Mặc định là tên ECS Service Connect, giống application-service.
 JOB_SERVICE_URL = os.environ.get("JOB_SERVICE_URL", "http://job-service:8000")
 JOB_SERVICE_TIMEOUT = float(os.environ.get("JOB_SERVICE_TIMEOUT", "3"))
+
+# Application Service: nhà tuyển dụng chỉ xem hồ sơ ứng viên đã nộp vào tin của mình.
+APPLICATION_SERVICE_URL = os.environ.get(
+    "APPLICATION_SERVICE_URL", "http://application-service:8000"
+)
+APPLICATION_SERVICE_TIMEOUT = float(os.environ.get("APPLICATION_SERVICE_TIMEOUT", "3"))
 
 # Bí mật dùng chung cho /api/users/internal/* (header X-Internal-Token).
 # Để trống thì API nội bộ luôn trả 403.

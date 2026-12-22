@@ -92,3 +92,26 @@ resource "aws_lb_listener_rule" "block_internal" {
     }
   }
 }
+
+# Như trên cho /api/applications/internal/* (User Service gọi để kiểm quyền xem hồ sơ ứng viên).
+# Rule riêng vì một điều kiện path_pattern chỉ nhận tối đa 5 giá trị.
+resource "aws_lb_listener_rule" "block_internal_applications" {
+  listener_arn = aws_lb_listener.http.arn
+  priority     = 6
+
+  action {
+    type = "fixed-response"
+
+    fixed_response {
+      content_type = "application/json"
+      message_body = jsonencode({ detail = "Not Found" })
+      status_code  = "404"
+    }
+  }
+
+  condition {
+    path_pattern {
+      values = ["/api/applications/internal", "/api/applications/internal/*"]
+    }
+  }
+}

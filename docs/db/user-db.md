@@ -22,7 +22,7 @@ updated_at: timestamptz nullable
 
 ## roles
 id: serial PK
-name: varchar(50) unique
+name: varchar(50) unique -- candidate, employer, admin (trùng tên nhóm Cognito)
 
 ## company_profiles
 user_id: uuid PK FK
