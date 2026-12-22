@@ -1,5 +1,9 @@
+from datetime import timedelta
+
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import exceptions, status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -7,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import job_client
-from .auth import HasInternalToken, HasRole, IsCandidate, IsEmployer, current_role
+from .auth import HasInternalToken, HasRole, IsAdmin, IsCandidate, IsEmployer, current_role
 from .models import (
     CandidateProfile,
     CandidateSkill,
@@ -347,3 +351,27 @@ class WardListView(APIView):
     def get(self, request, code):
         province = get_object_or_404(Province, pk=code)
         return Response(WardSerializer(province.wards.all(), many=True).data)
+
+
+class UserStatsView(APIView):
+    """Số tài khoản theo vai trò và trạng thái cho trang thống kê của quản trị viên."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        by_role = dict(User.objects.values_list("role__name").annotate(n=Count("id")))
+        active = User.objects.filter(is_active=True).count()
+        total = User.objects.count()
+        since = timezone.now() - timedelta(days=7)
+        return Response(
+            {
+                "total": total,
+                "by_role": {
+                    Role.CANDIDATE: by_role.get(Role.CANDIDATE, 0),
+                    Role.EMPLOYER: by_role.get(Role.EMPLOYER, 0),
+                },
+                "active": active,
+                "locked": total - active,
+                "new_last_7_days": User.objects.filter(created_at__gte=since).count(),
+            }
+        )

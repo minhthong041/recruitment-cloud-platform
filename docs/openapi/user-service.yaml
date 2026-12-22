@@ -396,6 +396,35 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /api/users/stats:
+    get:
+      tags: [users]
+      summary: Quản trị viên xem số tài khoản
+      operationId: getUserStats
+      description: |
+        Chỉ group `admin` (vai trò khác 403, chưa đăng nhập 401).
+        `locked` là tài khoản `is_active = false`; `new_last_7_days` đếm theo `created_at` trong 7 ngày gần nhất.
+      responses:
+        "200":
+          description: Số liệu thống kê
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, by_role, active, locked, new_last_7_days]
+                properties:
+                  total: { type: integer, minimum: 0 }
+                  by_role:
+                    type: object
+                    properties:
+                      candidate: { type: integer }
+                      employer: { type: integer }
+                  active: { type: integer }
+                  locked: { type: integer }
+                  new_last_7_days: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /api/users/internal/{id}:
     get:
       tags: [internal]

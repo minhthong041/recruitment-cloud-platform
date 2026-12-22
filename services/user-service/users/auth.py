@@ -70,6 +70,18 @@ def current_role(request):
     return getattr(request.user, "role", None)
 
 
+ADMIN = "admin"
+
+
+class IsAdmin(BasePermission):
+    """Token có nhóm `admin` (nhóm này do quản trị gán, không ai tự đăng ký được)."""
+
+    message = "Chức năng này chỉ dành cho quản trị viên."
+
+    def has_permission(self, request, view):
+        return ADMIN in getattr(request.user, "groups", frozenset())
+
+
 class HasRole(BasePermission):
     """Token phải có đúng một nhóm candidate hoặc employer.
 
