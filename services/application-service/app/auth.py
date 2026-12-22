@@ -16,6 +16,9 @@ from fastapi import Depends, Header, HTTPException, status
 
 CANDIDATE = "candidate"
 EMPLOYER = "employer"
+ADMIN = "admin"
+
+GROUP_LABELS = {CANDIDATE: "ứng viên", EMPLOYER: "nhà tuyển dụng", ADMIN: "quản trị viên"}
 
 
 @dataclass(frozen=True)
@@ -58,5 +61,6 @@ def require_group(group: str) -> Callable:
 
 def ensure_group(user: CurrentUser, group: str) -> None:
     if group not in user.groups:
-        label = "ứng viên" if group == CANDIDATE else "nhà tuyển dụng"
-        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Chức năng này chỉ dành cho {label}.")
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, f"Chức năng này chỉ dành cho {GROUP_LABELS[group]}."
+        )

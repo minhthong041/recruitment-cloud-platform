@@ -1,6 +1,6 @@
 data "aws_region" "current" {}
 
-# Đăng nhập bằng email + mật khẩu. Vai trò gốc nằm ở group candidate/employer;
+# Đăng nhập bằng email + mật khẩu. Vai trò gốc nằm ở group candidate/employer/admin;
 # Lambda Post-Confirmation đọc custom:role lúc đăng ký để gán group (lambda.tf).
 resource "aws_cognito_user_pool" "main" {
   name = "${var.project_name}-users"
@@ -82,6 +82,8 @@ resource "aws_cognito_user_group" "role" {
   for_each = {
     candidate = "Ung vien tim viec"
     employer  = "Nha tuyen dung"
+    # Không tự đăng ký được: Pre Sign-up chỉ nhận candidate/employer. Cách tạo: infra/README.md.
+    admin = "Quan tri vien"
   }
 
   user_pool_id = aws_cognito_user_pool.main.id

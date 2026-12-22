@@ -4,9 +4,16 @@ Mỗi endpoint cần đăng nhập phải trả đúng: 401 khi không có danh 
 400 khi dữ liệu sai. Các test chi tiết từng nghiệp vụ nằm ở test_api.py và test_public_api.py.
 """
 
+import uuid
 from unittest import mock
 
-from users.models import Ward
+from django.test import SimpleTestCase
+from rest_framework.response import Response
+from rest_framework.test import APIRequestFactory
+from rest_framework.views import APIView
+
+from users.auth import IsAdmin
+from users.models import CandidateProfile, Ward
 
 from .test_api import ApiTestCase, fake_fetch_skills
 
@@ -71,6 +78,61 @@ class RoleMatrixTests(ApiTestCase):
                     self.assertEqual(
                         send(self.client, method, path).status_code, 403, (method, path)
                     )
+
+
+class AdminRoleTests(ApiTestCase):
+    def test_me_returns_admin_role(self):
+        self.as_user("admin")
+        response = self.client.get("/api/users/me")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["role"], "admin")
+        self.assertFalse(response.json()["has_profile"])
+
+    def test_admin_cannot_use_candidate_or_employer_endpoints(self):
+        self.register("admin")
+        addresses = [item for item in BOTH_ROLES if item[1] != "/api/users/me"]
+        for method, path in (*CANDIDATE_ONLY, *EMPLOYER_ONLY, *addresses):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(send(self.client, method, path).status_code, 403)
+
+    def test_admin_cannot_view_candidate_profile(self):
+        sub = self.register("candidate")
+        self.make_candidate_profile(sub)
+        self.assertTrue(CandidateProfile.objects.filter(pk=sub).exists())
+        self.register("admin")
+        response = self.client.get(f"/api/users/{sub}/candidate-profile")
+        self.assertEqual(response.status_code, 403)
+
+    def test_django_admin_site_is_not_exposed(self):
+        # /api/users/admin/* dành cho API quản trị (việc 69), không phải trang Django admin.
+        self.as_user("admin")
+        for path in ("/api/users/admin/", "/api/users/admin/login/"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+
+
+class IsAdminTests(SimpleTestCase):
+    def test_only_single_admin_group_allowed(self):
+        class AdminView(APIView):
+            permission_classes = [IsAdmin]
+
+            def get(self, request):
+                return Response({"ok": True})
+
+        cases = {
+            "admin": 200,
+            "candidate": 403,
+            "employer": 403,
+            "none": 403,
+            "": 403,
+            "candidate,admin": 403,
+        }
+        for groups, expected in cases.items():
+            with self.subTest(groups=groups):
+                request = APIRequestFactory().get(
+                    "/", HTTP_X_USER_SUB=str(uuid.uuid4()), HTTP_X_USER_GROUPS=groups
+                )
+                self.assertEqual(AdminView.as_view()(request).status_code, expected)
 
 
 class InvalidBodyTests(ApiTestCase):

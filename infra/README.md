@@ -121,7 +121,7 @@ chạy trong VPC, tạo user, database và đặt mật khẩu theo `terraform/m
 `terraform/modules/auth`: User Pool `recruitment-users` (gói Lite, miễn phí tới 10.000 MAU), đăng nhập bằng email + mật khẩu,
 xác minh email bằng mã (Cognito tự gửi, tối đa 50 email/ngày).
 
-- **Group** `candidate`, `employer`: vai trò gốc, xuất hiện trong claim `cognito:groups` của ID token
+- **Group** `candidate`, `employer`, `admin`: vai trò gốc, xuất hiện trong claim `cognito:groups` của ID token
   và trong claim `groups` (do Pre Token Generation thêm, xem bên dưới).
 - **Thuộc tính `custom:role`**: vai trò người dùng chọn lúc đăng ký, **không sửa được** sau đó.
   Custom attribute không đổi tên hay xóa được: muốn đổi phải tạo lại User Pool (mất toàn bộ tài khoản).
@@ -142,6 +142,14 @@ xác minh email bằng mã (Cognito tự gửi, tối đa 50 email/ngày).
     và Post-Confirmation không chạy cho tài khoản do admin tạo, nên thêm group bằng `admin-add-user-to-group`.
   - Sau lần `apply` đầu có trigger: đăng nhập lại để lấy ID token mới có claim `groups`
     (token cũ còn hạn tới 15 phút không có claim này).
+- **Tạo quản trị viên**: không ai tự đăng ký được vai trò `admin`. Đăng ký một tài khoản ứng viên trên web và xác nhận email,
+  rồi chuyển nhóm bằng hai lệnh dưới. Service chỉ nhận tài khoản có đúng một nhóm nên phải bỏ nhóm `candidate`.
+  Đăng nhập lại để ID token có nhóm mới. `custom:role` vẫn là `candidate` nhưng không ảnh hưởng phân quyền.
+
+  ```powershell
+  aws cognito-idp admin-add-user-to-group --user-pool-id <USER_POOL_ID> --username <EMAIL> --group-name admin
+  aws cognito-idp admin-remove-user-from-group --user-pool-id <USER_POOL_ID> --username <EMAIL> --group-name candidate
+  ```
 - **Đổi email**: email cũ giữ nguyên cho tới khi người dùng nhập mã gửi tới email mới
   (`attributes_require_verification_before_update`), nên claim `email` luôn là email đã xác minh.
 - **App client** `recruitment-frontend`: public client cho SPA (không secret), đăng nhập bằng SRP;

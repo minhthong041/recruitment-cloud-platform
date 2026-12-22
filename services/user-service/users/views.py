@@ -7,7 +7,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import job_client
-from .auth import HasInternalToken, HasRole, IsCandidate, IsEmployer, current_role
+from .auth import (
+    HasInternalToken,
+    HasRole,
+    IsCandidate,
+    IsCandidateOrEmployer,
+    IsEmployer,
+    current_role,
+)
 from .models import (
     CandidateProfile,
     CandidateSkill,
@@ -232,7 +239,7 @@ class ExperienceDetailView(APIView):
 
 
 class AddressListView(APIView):
-    permission_classes = [IsAuthenticated, HasRole]
+    permission_classes = [IsAuthenticated, IsCandidateOrEmployer]
 
     def get(self, request):
         user = current_user(request)
@@ -248,7 +255,7 @@ class AddressListView(APIView):
 
 
 class AddressDetailView(APIView):
-    permission_classes = [IsAuthenticated, HasRole]
+    permission_classes = [IsAuthenticated, IsCandidateOrEmployer]
 
     def get_object(self, request, pk):
         user = current_user(request)
@@ -291,9 +298,9 @@ class PublicCompanyProfileView(APIView):
 
 
 class CandidateProfileDetailView(APIView):
-    """Employer xem được mọi ứng viên; ứng viên chỉ xem được chính mình."""
+    """Employer xem được mọi ứng viên; ứng viên chỉ xem được chính mình; admin không xem được."""
 
-    permission_classes = [IsAuthenticated, HasRole]
+    permission_classes = [IsAuthenticated, IsCandidateOrEmployer]
 
     def get(self, request, user_id):
         if current_role(request) == Role.CANDIDATE and request.user.sub != user_id:

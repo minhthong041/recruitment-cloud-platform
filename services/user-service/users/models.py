@@ -10,10 +10,11 @@ from django.db.models.functions import Lower
 
 
 class Role(models.Model):
-    """Bản sao nhóm Cognito (candidate/employer) để truy vấn; nguồn gốc vẫn là Cognito group."""
+    """Bản sao nhóm Cognito (candidate/employer/admin) để truy vấn; nguồn gốc là Cognito group."""
 
     CANDIDATE = "candidate"
     EMPLOYER = "employer"
+    ADMIN = "admin"
 
     id = models.AutoField(primary_key=True)
     name = models.CharField(max_length=50, unique=True)

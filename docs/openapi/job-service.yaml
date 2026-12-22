@@ -18,7 +18,7 @@ info:
       Claims chỉ có trên route có Cognito Authorizer; route công khai (`security: []`) không biết người gọi là ai
       và service không tự decode header `Authorization`.
     - API dành cho nhà tuyển dụng yêu cầu token có **đúng một** nhóm và đó là `employer`; không có nhóm, nhóm khác hoặc
-      có cả hai nhóm đều trả 403 (giống User Service).
+      có từ hai nhóm trở lên đều trả 403 (giống User Service). API quản trị (`/api/jobs/admin/*`) tương tự với nhóm `admin`.
     - Tên và logo công ty trong tin là bản sao từ User Service (`GET /api/users/{id}/company-profile`, API công khai
       nên không cần token); cấu hình bằng `USER_SERVICE_URL`, timeout `USER_SERVICE_TIMEOUT` (mặc định 3 giây).
     - Tìm kiếm toàn văn bằng tham số `q` của `GET /api/jobs`.
