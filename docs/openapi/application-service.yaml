@@ -19,7 +19,7 @@ info:
     | Header | Lấy từ claim | Dùng để |
     |---|---|---|
     | `x-user-sub` | `sub` | xác định người gọi (`candidate_id`, `employer_id`, `changed_by`) |
-    | `x-user-groups` | `groups` (Lambda Pre Token Generation chép từ `cognito:groups`) | phân quyền `candidate` / `employer` |
+    | `x-user-groups` | `groups` (Lambda Pre Token Generation chép từ `cognito:groups`) | phân quyền `candidate` / `employer` / `admin` |
     | `x-user-email` | `email` | chỉ để log; email lưu vào hồ sơ vẫn lấy từ User Service |
 
     - API Gateway **ghi đè** các header này ở route cần đăng nhập và **xóa** chúng ở route công khai, ALB là internal,

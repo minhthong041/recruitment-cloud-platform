@@ -24,7 +24,7 @@ class UserStatsTests(ApiTestCase):
             response.json(),
             {
                 "total": 5,
-                "by_role": {"candidate": 3, "employer": 2},
+                "by_role": {"candidate": 3, "employer": 2, "admin": 0},
                 "active": 4,
                 "locked": 1,
                 "new_last_7_days": 4,
@@ -36,7 +36,7 @@ class UserStatsTests(ApiTestCase):
         self.as_user("admin")
         body = self.client.get("/api/users/stats").json()
         self.assertEqual(body["total"], 0)
-        self.assertEqual(body["by_role"], {"candidate": 0, "employer": 0})
+        self.assertEqual(body["by_role"], {"candidate": 0, "employer": 0, "admin": 0})
 
     def test_other_roles_get_403_and_anonymous_401(self):
         for groups in ("employer", "candidate", "none", None):

@@ -21,8 +21,12 @@ from rest_framework.permissions import BasePermission
 
 from .models import Role
 
-ROLES = frozenset({Role.CANDIDATE, Role.EMPLOYER})
-ROLE_LABELS = {Role.CANDIDATE: "ứng viên", Role.EMPLOYER: "nhà tuyển dụng"}
+ROLES = frozenset({Role.CANDIDATE, Role.EMPLOYER, Role.ADMIN})
+ROLE_LABELS = {
+    Role.CANDIDATE: "ứng viên",
+    Role.EMPLOYER: "nhà tuyển dụng",
+    Role.ADMIN: "quản trị viên",
+}
 
 
 def parse_groups(raw):
@@ -42,7 +46,7 @@ class Identity:
 
     @property
     def role(self):
-        """Vai trò khi token có đúng một nhóm candidate hoặc employer, ngược lại None."""
+        """Vai trò khi token có đúng một nhóm trong ROLES, ngược lại None."""
         roles = self.groups & ROLES
         return next(iter(roles)) if len(roles) == 1 else None
 
@@ -70,29 +74,26 @@ def current_role(request):
     return getattr(request.user, "role", None)
 
 
-ADMIN = "admin"
-
-
-class IsAdmin(BasePermission):
-    """Token có nhóm `admin` (nhóm này do quản trị gán, không ai tự đăng ký được)."""
-
-    message = "Chức năng này chỉ dành cho quản trị viên."
-
-    def has_permission(self, request, view):
-        return ADMIN in getattr(request.user, "groups", frozenset())
-
-
 class HasRole(BasePermission):
-    """Token phải có đúng một nhóm candidate hoặc employer.
+    """Token phải có đúng một nhóm candidate, employer hoặc admin.
 
-    Người có cả hai nhóm bị 403. Post-Confirmation chỉ gán một nhóm nên không gặp trường hợp này
-    (application-service thì cho đi tiếp nếu có nhóm cần thiết).
+    Người có từ hai nhóm trở lên bị 403. Post-Confirmation chỉ gán một nhóm nên không gặp
+    trường hợp này (application-service thì cho đi tiếp nếu có nhóm cần thiết).
     """
 
-    message = "Tài khoản chưa được gán vai trò ứng viên hoặc nhà tuyển dụng."
+    message = "Tài khoản chưa được gán đúng một vai trò."
 
     def has_permission(self, request, view):
         return current_role(request) is not None
+
+
+class IsCandidateOrEmployer(BasePermission):
+    """Như HasRole nhưng không cho quản trị viên: dữ liệu cá nhân của ứng viên, nhà tuyển dụng."""
+
+    message = "Chức năng này chỉ dành cho ứng viên hoặc nhà tuyển dụng."
+
+    def has_permission(self, request, view):
+        return current_role(request) in (Role.CANDIDATE, Role.EMPLOYER)
 
 
 class _RolePermission(BasePermission):
@@ -112,6 +113,10 @@ class IsCandidate(_RolePermission):
 
 class IsEmployer(_RolePermission):
     role = Role.EMPLOYER
+
+
+class IsAdmin(_RolePermission):
+    role = Role.ADMIN
 
 
 class HasInternalToken(BasePermission):

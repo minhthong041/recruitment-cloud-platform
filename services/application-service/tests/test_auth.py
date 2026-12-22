@@ -4,7 +4,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.auth import CANDIDATE, CurrentUserDep, parse_groups, require_group
+from app.auth import ADMIN, CANDIDATE, EMPLOYER, CurrentUserDep, parse_groups, require_group
 
 
 @pytest.mark.parametrize(
@@ -63,3 +63,26 @@ def test_require_group_rejects_other_roles():
     assert response.status_code == 403
     ok = client.get("/candidate-only", headers={"x-user-sub": sub, "x-user-groups": "candidate"})
     assert ok.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("group", "label"),
+    [(CANDIDATE, "ứng viên"), (EMPLOYER, "nhà tuyển dụng"), (ADMIN, "quản trị viên")],
+)
+def test_require_group_allows_only_that_group_and_names_it(group, label):
+    demo = FastAPI()
+
+    @demo.get("/only", dependencies=[Depends(require_group(group))])
+    async def only():
+        return {"ok": True}
+
+    client = TestClient(demo)
+    for sent in (CANDIDATE, EMPLOYER, ADMIN):
+        response = client.get(
+            "/only", headers={"x-user-sub": str(uuid.uuid4()), "x-user-groups": sent}
+        )
+        if sent == group:
+            assert response.status_code == 200
+        else:
+            assert response.status_code == 403
+            assert response.json()["detail"] == f"Chức năng này chỉ dành cho {label}."

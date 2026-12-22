@@ -18,6 +18,8 @@ CANDIDATE = "candidate"
 EMPLOYER = "employer"
 ADMIN = "admin"
 
+GROUP_LABELS = {CANDIDATE: "ứng viên", EMPLOYER: "nhà tuyển dụng", ADMIN: "quản trị viên"}
+
 
 @dataclass(frozen=True)
 class CurrentUser:
@@ -59,5 +61,6 @@ def require_group(group: str) -> Callable:
 
 def ensure_group(user: CurrentUser, group: str) -> None:
     if group not in user.groups:
-        label = {CANDIDATE: "ứng viên", ADMIN: "quản trị viên"}.get(group, "nhà tuyển dụng")
-        raise HTTPException(status.HTTP_403_FORBIDDEN, f"Chức năng này chỉ dành cho {label}.")
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, f"Chức năng này chỉ dành cho {GROUP_LABELS[group]}."
+        )
