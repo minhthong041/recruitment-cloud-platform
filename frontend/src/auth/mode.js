@@ -1,6 +1,6 @@
-export const ROLES = { CANDIDATE: "candidate", EMPLOYER: "employer" };
+export const ROLES = { CANDIDATE: "candidate", EMPLOYER: "employer", ADMIN: "admin" };
 
-export const ROLE_LABELS = { candidate: "Ứng viên", employer: "Nhà tuyển dụng" };
+export const ROLE_LABELS = { candidate: "Ứng viên", employer: "Nhà tuyển dụng", admin: "Quản trị viên" };
 
 /**
  * Chế độ đăng nhập giả lập (chọn vai trò, không cần Cognito):

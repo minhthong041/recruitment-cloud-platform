@@ -20,6 +20,7 @@ import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import {
   IconBell,
+  IconShield,
   IconBuilding,
   IconCamera,
   IconFileText,
@@ -68,9 +69,12 @@ const MENU_LINKS = {
   [ROLES.EMPLOYER]: ROLE_LINKS[ROLES.EMPLOYER],
 };
 
-function useMenuLinks() {
+const ADMIN_LINK = { to: "/admin", label: "Quản trị", icon: IconShield };
+
+function useMenuLinks(avatar = false) {
   const { role } = useAuth();
-  return [...PUBLIC_LINKS, ...(ROLE_LINKS[role] ?? [])];
+  const links = (avatar ? MENU_LINKS : ROLE_LINKS)[role] ?? [];
+  return [...(avatar ? [] : PUBLIC_LINKS), ...links, ...(role === ROLES.ADMIN ? [ADMIN_LINK] : [])];
 }
 
 /** Mục menu đang mở: khớp đúng đường dẫn (end) hoặc là tiền tố, ví dụ /employer/jobs/new thuộc "Tin tuyển dụng". */
@@ -167,7 +171,7 @@ function displayName(user) {
 function AccountArea({ avatar }) {
   const { isAuthenticated, user, role, logout } = useAuth();
   const inputRef = useRef(null);
-  const links = MENU_LINKS[role] ?? [];
+  const links = useMenuLinks(true);
 
   if (!isAuthenticated) {
     return (
@@ -207,13 +211,15 @@ function AccountArea({ avatar }) {
               </Text>
             </div>
           </Group>
-          <Menu.Item
-            leftSection={<IconCamera size={16} />}
-            onClick={() => inputRef.current?.click()}
-            disabled={avatar.uploading}
-          >
-            {avatar.uploading ? "Đang tải ảnh lên…" : "Đổi ảnh đại diện"}
-          </Menu.Item>
+          {avatar.accept && (
+            <Menu.Item
+              leftSection={<IconCamera size={16} />}
+              onClick={() => inputRef.current?.click()}
+              disabled={avatar.uploading}
+            >
+              {avatar.uploading ? "Đang tải ảnh lên…" : "Đổi ảnh đại diện"}
+            </Menu.Item>
+          )}
           {links.length > 0 && <Menu.Divider />}
           {links.map(({ to, label, icon: Icon }) => (
             <Menu.Item key={to} component={Link} to={to} leftSection={<Icon size={16} />}>
@@ -227,17 +233,19 @@ function AccountArea({ avatar }) {
         </Menu.Dropdown>
       </Menu>
       {/* Ngoài Menu.Dropdown: menu đóng khi bấm mục, input vẫn còn để nhận file. */}
-      <input
-        ref={inputRef}
-        type="file"
-        accept={avatar.accept}
-        hidden
-        data-testid="avatar-input"
-        onChange={(event) => {
-          avatar.changeAvatar(event.currentTarget.files?.[0]);
-          event.currentTarget.value = "";
-        }}
-      />
+      {avatar.accept && (
+        <input
+          ref={inputRef}
+          type="file"
+          accept={avatar.accept}
+          hidden
+          data-testid="avatar-input"
+          onChange={(event) => {
+            avatar.changeAvatar(event.currentTarget.files?.[0]);
+            event.currentTarget.value = "";
+          }}
+        />
+      )}
     </Group>
   );
 }
