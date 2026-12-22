@@ -22,6 +22,7 @@ from rest_framework.permissions import BasePermission
 EMPLOYER = "employer"
 CANDIDATE = "candidate"
 ROLES = frozenset({EMPLOYER, CANDIDATE})
+ADMIN = "admin"
 
 
 def parse_groups(raw):
@@ -73,6 +74,15 @@ class IsEmployer(BasePermission):
 
     def has_permission(self, request, view):
         return getattr(request.user, "role", None) == EMPLOYER
+
+
+class IsAdmin(BasePermission):
+    """Token có nhóm `admin` (nhóm này do quản trị gán, không ai tự đăng ký được)."""
+
+    message = "Chức năng này chỉ dành cho quản trị viên."
+
+    def has_permission(self, request, view):
+        return ADMIN in getattr(request.user, "groups", frozenset())
 
 
 class HasInternalToken(BasePermission):
