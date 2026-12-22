@@ -63,6 +63,7 @@ services:
       DB_NAME: user_db
       INTERNAL_API_TOKEN: *internal-token
       JOB_SERVICE_URL: http://job-service:8000
+      APPLICATION_SERVICE_URL: http://application-service:8000
     ports:
       - "8001:8000"
     volumes:

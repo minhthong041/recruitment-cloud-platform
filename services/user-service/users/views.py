@@ -6,7 +6,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import job_client
+from . import application_client, job_client
 from .auth import HasInternalToken, HasRole, IsCandidate, IsEmployer, current_role
 from .models import (
     CandidateProfile,
@@ -38,6 +38,8 @@ EMAIL_MAX_LENGTH = User._meta.get_field("email").max_length
 USER_NOT_REGISTERED = "Chưa có tài khoản trong hệ thống, gọi GET /api/users/me trước."
 PROFILE_REQUIRED = "Cần tạo hồ sơ ứng viên trước."
 JOB_SERVICE_DOWN = "Không lấy được danh mục kỹ năng, vui lòng thử lại sau."
+APPLICATION_SERVICE_DOWN = "Không kiểm tra được quyền xem hồ sơ, vui lòng thử lại sau."
+EMPLOYER_PROFILE_FORBIDDEN = "Chỉ xem được hồ sơ của ứng viên đã nộp vào tin của bạn."
 
 
 @api_view(["GET"])
@@ -291,14 +293,24 @@ class PublicCompanyProfileView(APIView):
 
 
 class CandidateProfileDetailView(APIView):
-    """Employer xem được mọi ứng viên; ứng viên chỉ xem được chính mình."""
+    """Ứng viên chỉ xem được chính mình; employer chỉ xem ứng viên đã nộp vào tin của mình."""
 
     permission_classes = [IsAuthenticated, HasRole]
 
     def get(self, request, user_id):
+        # Kiểm tra quyền trước khi tìm hồ sơ để không lộ id nào có hồ sơ.
         if current_role(request) == Role.CANDIDATE and request.user.sub != user_id:
-            # Kiểm tra trước khi tìm hồ sơ để không lộ id nào có hồ sơ.
             raise exceptions.PermissionDenied("Ứng viên chỉ xem được hồ sơ của chính mình.")
+        if current_role(request) == Role.EMPLOYER:
+            try:
+                allowed = application_client.has_applied(request.user.sub, user_id)
+            except application_client.ApplicationServiceUnavailable:
+                return Response(
+                    {"detail": APPLICATION_SERVICE_DOWN},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            if not allowed:
+                raise exceptions.PermissionDenied(EMPLOYER_PROFILE_FORBIDDEN)
         profile = get_object_or_404(CandidateProfile, pk=user_id)
         skills = list(profile.skills.order_by("skill_id"))
         return Response(candidate_profile_detail(profile, skills, fetch_skill_catalog(skills)))
