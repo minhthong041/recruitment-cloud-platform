@@ -18,7 +18,7 @@ info:
       Claims chỉ có trên route có Cognito Authorizer; route công khai (`security: []`) không biết người gọi là ai
       và service không tự decode header `Authorization`.
     - API dành cho nhà tuyển dụng yêu cầu token có **đúng một** nhóm và đó là `employer`; không có nhóm, nhóm khác hoặc
-      có từ hai nhóm trở lên đều trả 403 (giống User Service). API quản trị (`/api/jobs/admin/*`) tương tự với nhóm `admin`.
+      có từ hai nhóm trở lên đều trả 403 (giống User Service). API quản trị (như `POST /api/jobs/{id}/remove`) cũng cần đúng một nhóm `admin`.
     - Tên và logo công ty trong tin là bản sao từ User Service (`GET /api/users/{id}/company-profile`, API công khai
       nên không cần token); cấu hình bằng `USER_SERVICE_URL`, timeout `USER_SERVICE_TIMEOUT` (mặc định 3 giây).
     - Tìm kiếm toàn văn bằng tham số `q` của `GET /api/jobs`.
@@ -206,6 +206,38 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /api/jobs/{id}/remove:
+    post:
+      tags: [jobs]
+      summary: Quản trị viên gỡ tin vi phạm
+      operationId: removeJob
+      description: |
+        Chỉ group `admin` (vai trò khác 403). Tin `Open` hoặc `Closed` chuyển sang `Removed` kèm `reason`, ghi `removed_at`.
+        Tin `Removed` biến khỏi `GET /api/jobs`, `GET /api/jobs/{id}` (404) và gợi ý việc làm; hồ sơ đã nộp giữ nguyên.
+        Không mở lại được: nhà tuyển dụng sửa hoặc đổi trạng thái tin này trả 400.
+        Tin `Draft` hoặc không tồn tại trả 404; tin đã `Removed` trả 400.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000, example: Nội dung lừa đảo }
+      responses:
+        "200":
+          description: Đã gỡ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/jobs/{id}:
     get:
       tags: [jobs]
@@ -217,6 +249,7 @@ paths:
         Tin `Draft` **không bao giờ** được trả ở đây (404 cho mọi người, kể cả chủ tin), vì route công khai
         không có claims để biết ai là chủ tin; chủ tin xem qua `GET /api/jobs/mine/{id}`.
         Tin `Open` quá hạn và tin `Closed` vẫn xem được để link cũ không bị hỏng.
+        Tin `Removed` (admin gỡ vì vi phạm) cũng trả 404; chủ tin xem lý do qua `GET /api/jobs/mine/{id}`.
       security: []
       parameters:
         - $ref: "#/components/parameters/JobId"
@@ -235,7 +268,8 @@ paths:
       description: |
         Chỉ chủ tin (`employer_id = sub`). Gửi trường nào sửa trường đó; body rỗng không đổi gì.
         Đổi trạng thái hợp lệ: `Draft → Open`, `Draft → Closed`, `Open → Closed`; chuyển khác trả 400 ở trường `status`.
-        Tin `Closed` không sửa được nữa (400, mọi request, kể cả chỉ gửi `status`).
+        Tin `Closed` hoặc `Removed` không sửa được nữa (400, mọi request, kể cả chỉ gửi `status`). Nhà tuyển dụng không tự
+        đặt `status = Removed` được (400) và không mở lại được tin đã bị gỡ.
         Không phải chủ tin: tin `Draft` hoặc không tồn tại trả 404 (không lộ bản nháp của người khác), tin đã công khai
         (`Open`, `Closed`) trả 403.
         `deadline` giữ nguyên giá trị đang lưu thì không bị coi là "ở quá khứ" (sửa mô tả tin đã quá hạn vẫn được); đặt
@@ -456,7 +490,7 @@ components:
 
     JobStatus:
       type: string
-      enum: [Draft, Open, Closed]
+      enum: [Draft, Open, Closed, Removed]
 
     EmploymentType:
       type: string
@@ -529,6 +563,7 @@ components:
         work_model: { type: string, example: hybrid }
         employment_type: { $ref: "#/components/schemas/EmploymentType" }
         status: { $ref: "#/components/schemas/JobStatus" }
+        removed_reason: { type: [string, "null"], description: Lý do admin gỡ tin; chỉ có khi `status = Removed` }
         province: { $ref: "#/components/schemas/Province" }
         deadline: { type: [string, "null"], format: date }
         company_name: { type: string, description: Bản sao từ User Service }

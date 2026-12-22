@@ -62,7 +62,7 @@ class RoleMatrixTests(ApiTestCase):
 
 class AdminRoleTests(ApiTestCase):
     def test_django_admin_site_is_not_exposed(self):
-        # /api/jobs/admin/* dành cho API quản trị (việc 71), không phải trang Django admin.
+        # Đã bỏ trang Django admin; đường dẫn này không còn mở.
         self.as_user("admin")
         for path in ("/api/jobs/admin/", "/api/jobs/admin/login/"):
             with self.subTest(path=path):

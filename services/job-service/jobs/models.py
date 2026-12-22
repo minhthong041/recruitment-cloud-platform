@@ -69,6 +69,7 @@ class JobStatus(models.TextChoices):
     DRAFT = "Draft"
     OPEN = "Open"
     CLOSED = "Closed"
+    REMOVED = "Removed"  # quản trị viên gỡ vì vi phạm; không mở lại được
 
 
 class EmploymentType(models.TextChoices):
@@ -93,6 +94,8 @@ class Job(models.Model):
     )
     work_model = models.ForeignKey(WorkModel, on_delete=models.PROTECT, related_name="jobs")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    removed_reason = models.TextField(null=True, blank=True, help_text="Lý do admin gỡ tin")
+    removed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True, null=True)
     province = models.ForeignKey(
