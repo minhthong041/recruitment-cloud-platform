@@ -140,3 +140,20 @@ resource "aws_iam_role_policy" "ecs_exec" {
   role   = each.value.id
   policy = data.aws_iam_policy_document.ecs_exec.json
 }
+
+resource "aws_iam_role_policy" "user_account_status" {
+  name = "user-account-status"
+  role = aws_iam_role.task["user"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "cognito-idp:AdminListGroupsForUser",
+        "cognito-idp:AdminDisableUser",
+        "cognito-idp:AdminEnableUser",
+      ]
+      Resource = var.user_pool_arn
+    }]
+  })
+}

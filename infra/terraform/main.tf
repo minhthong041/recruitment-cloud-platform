@@ -118,6 +118,9 @@ module "storage" {
 module "compute" {
   source = "./modules/compute"
 
+  user_pool_id  = module.auth.user_pool_id
+  user_pool_arn = module.auth.user_pool_arn
+
   project_name             = var.project_name
   vpc_id                   = module.network.vpc_id
   private_subnet_ids       = module.network.private_subnet_ids

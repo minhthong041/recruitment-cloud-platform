@@ -38,6 +38,15 @@ def validate_media_key(value, prefix, sub, field):
     return value
 
 
+class LockAccountSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500)
+
+    def validate_reason(self, value):
+        if not isinstance(self.initial_data["reason"], str):
+            raise serializers.ValidationError("Lý do phải là chuỗi.")
+        return value
+
+
 class MeSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     email = serializers.CharField()

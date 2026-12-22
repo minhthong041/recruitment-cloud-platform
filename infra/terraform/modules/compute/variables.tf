@@ -1,3 +1,11 @@
+variable "user_pool_id" {
+  type = string
+}
+
+variable "user_pool_arn" {
+  type = string
+}
+
 variable "project_name" {
   description = "Tiền tố đặt tên cho mọi tài nguyên"
   type        = string

@@ -10,7 +10,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import application_client, job_client
+from . import application_client, cognito_client, job_client
 from .auth import (
     HasInternalToken,
     HasRole,
@@ -36,6 +36,7 @@ from .serializers import (
     AddressSerializer,
     CandidateProfileSerializer,
     CompanyProfileSerializer,
+    LockAccountSerializer,
     MeSerializer,
     ProvinceSerializer,
     WardSerializer,
@@ -374,6 +375,32 @@ class WardListView(APIView):
     def get(self, request, code):
         province = get_object_or_404(Province, pk=code)
         return Response(WardSerializer(province.wards.all(), many=True).data)
+
+
+class AccountStatusView(APIView):
+    permission_classes = [IsAuthenticated, IsAdmin]
+    active = None
+
+    @transaction.atomic
+    def patch(self, request, user_id):
+        reason = None
+        if not self.active:
+            if user_id == request.user.sub:
+                raise exceptions.PermissionDenied("Không thể tự khóa tài khoản.")
+            data = LockAccountSerializer(data=request.data)
+            data.is_valid(raise_exception=True)
+            reason = data.validated_data["reason"]
+
+        # Tuần tự hóa thao tác trên cùng tài khoản. Gửi lại cả khi DB đã có
+        # trạng thái đích để đồng bộ lại sau lần gọi Cognito bị mất phản hồi.
+        user = get_object_or_404(User.objects.select_for_update(), pk=user_id)
+        if not self.active and user.role.name == Role.ADMIN:
+            raise exceptions.PermissionDenied("Không thể khóa tài khoản quản trị viên.")
+        user.is_active = self.active
+        user.lock_reason = reason
+        user.save(update_fields=["is_active", "lock_reason", "updated_at"])
+        cognito_client.set_active(user.id, self.active)
+        return Response({"id": user.id, "is_active": user.is_active, "lock_reason": reason})
 
 
 class UserStatsView(APIView):
