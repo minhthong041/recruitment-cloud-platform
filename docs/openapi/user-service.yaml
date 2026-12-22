@@ -505,12 +505,14 @@ paths:
       summary: Hồ sơ đầy đủ của một ứng viên
       operationId: getCandidateProfile
       description: |
-        Group `employer` hoặc chính ứng viên đó; `admin` và ứng viên khác nhận 403 (kể cả `id` không tồn tại, để không lộ
-        id nào có hồ sơ). Không cần gọi `GET /api/users/me` trước.
+        Chính ứng viên đó, hoặc group `employer` khi ứng viên đã nộp ít nhất một hồ sơ (mọi trạng thái) vào tin
+        của employer này. `admin` và người khác nhận 403, kể cả `id` không tồn tại, để không lộ id nào có hồ sơ.
+        Không cần gọi `GET /api/users/me` trước.
+        Quyền của employer hỏi Application Service qua API nội bộ
+        `GET /api/applications/internal/employers/{employer_id}/candidates/{candidate_id}` (kèm `X-Internal-Token`);
+        Application Service không trả lời thì 503.
         Gồm kỹ năng và kinh nghiệm; không có số điện thoại và email. Job Service không trả lời thì `name`, `slug`
         của kỹ năng là `null`.
-        User Service không biết ai đã nộp vào tin nào (dữ liệu ở Application Service), nên Đợt 2 chưa giới hạn
-        employer chỉ xem ứng viên đã nộp vào tin của mình; nếu cần sẽ bổ sung khi làm màn hình duyệt hồ sơ.
       parameters:
         - $ref: "#/components/parameters/UserId"
       responses:
@@ -522,6 +524,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          description: Application Service tạm thời không trả lời
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/users/provinces:
     get:

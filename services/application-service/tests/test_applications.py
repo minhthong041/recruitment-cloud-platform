@@ -647,6 +647,46 @@ def test_without_queue_url_nothing_is_sent_and_employer_not_looked_up(env, monke
     assert env.sent_events() == []
 
 
+# ---------- GET /api/applications/internal/employers/{e}/candidates/{c} ----------
+
+INTERNAL_TOKEN = "test-internal-token"
+
+
+def _access(env, employer, candidate, token=INTERNAL_TOKEN):
+    headers = {"x-internal-token": token} if token is not None else {}
+    return env.client.get(
+        f"/api/applications/internal/employers/{employer}/candidates/{candidate}", headers=headers
+    )
+
+
+def test_internal_access_true_only_for_own_jobs(env, monkeypatch):
+    monkeypatch.setattr(settings, "internal_api_token", INTERNAL_TOKEN)
+    assert env.apply(env.clients.add_job()).status_code == 201
+
+    assert _access(env, EMPLOYER, CANDIDATE).json() == {"has_applied": True}
+    assert _access(env, OTHER_EMPLOYER, CANDIDATE).json() == {"has_applied": False}
+    assert _access(env, EMPLOYER, OTHER_CANDIDATE).json() == {"has_applied": False}
+
+
+def test_internal_access_counts_rejected_application(env, monkeypatch):
+    monkeypatch.setattr(settings, "internal_api_token", INTERNAL_TOKEN)
+    application_id = env.apply(env.clients.add_job()).json()["id"]
+    assert env.set_status(application_id, "Rejected").status_code == 200
+
+    assert _access(env, EMPLOYER, CANDIDATE).json() == {"has_applied": True}
+
+
+@pytest.mark.parametrize("token", [None, "", "sai-token"])
+def test_internal_access_requires_token(env, monkeypatch, token):
+    monkeypatch.setattr(settings, "internal_api_token", INTERNAL_TOKEN)
+    assert _access(env, EMPLOYER, CANDIDATE, token=token).status_code == 403
+
+
+def test_internal_access_closed_when_token_not_configured(env, monkeypatch):
+    monkeypatch.setattr(settings, "internal_api_token", "")
+    assert _access(env, EMPLOYER, CANDIDATE, token="").status_code == 403
+
+
 def test_admin_stats_counts_by_status(env):
     jobs = [env.clients.add_job(title=f"Job {i}") for i in range(3)]
     ids = [env.apply(job).json()["id"] for job in jobs]

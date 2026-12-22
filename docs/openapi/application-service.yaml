@@ -35,7 +35,7 @@ info:
       có trong response cho nhà tuyển dụng (khác `GET /api/users/{id}/candidate-profile` vốn ẩn email).
       Form nộp hồ sơ trên frontend phải ghi rõ điều này. Số điện thoại không được chia sẻ.
 
-    Ghi chú triển khai: khai báo route `/mine`, `/received`, `/uploads` **trước** `/{id}`; nếu không FastAPI
+    Ghi chú triển khai: khai báo route `/mine`, `/received`, `/uploads`, `/internal/*` **trước** `/{id}`; nếu không FastAPI
     sẽ hiểu `mine` là `{id}` và trả lỗi UUID không hợp lệ.
 servers:
   - url: http://localhost:8003
@@ -55,6 +55,8 @@ tags:
     description: Quản trị viên xem thống kê (group `admin`)
   - name: uploads
     description: Pre-signed URL để client upload file thẳng lên S3
+  - name: internal
+    description: API chỉ cho service khác gọi qua Service Connect (X-Internal-Token)
   - name: system
 
 paths:
@@ -331,6 +333,38 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/DependencyUnavailable" }
 
+  /api/applications/internal/employers/{employer_id}/candidates/{candidate_id}:
+    get:
+      tags: [internal]
+      summary: Ứng viên đã nộp vào tin của nhà tuyển dụng này chưa (chỉ gọi nội bộ)
+      operationId: getCandidateAccessInternal
+      description: |
+        User Service gọi qua ECS Service Connect khi nhà tuyển dụng mở `GET /api/users/{id}/candidate-profile`:
+        `has_applied` là `true` khi có ít nhất một hồ sơ (mọi trạng thái, kể cả Rejected) với đúng cặp
+        `employer_id`, `candidate_id`; `false` thì User Service trả 403.
+        Bảo vệ giống `GET /api/users/internal/{id}`:
+        1. Bắt buộc header `X-Internal-Token` khớp `INTERNAL_API_TOKEN`; thiếu hoặc sai trả 403.
+           Service chưa cấu hình `INTERNAL_API_TOKEN` thì mọi request đều 403.
+        2. ALB trả 404 cho `/api/applications/internal*` nên request từ Internet không tới được service
+           (`infra/terraform/modules/compute/alb.tf`).
+      security:
+        - internalToken: []
+      parameters:
+        - { name: employer_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: candidate_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CandidateAccess" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "403":
+          description: Thiếu hoặc sai header X-Internal-Token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -342,6 +376,11 @@ components:
         Service không nhận token: chỉ đọc header `x-user-sub`, `x-user-groups` do API Gateway ghi vào sau khi
         xác thực. Email lưu vào hồ sơ ứng tuyển lấy từ User Service
         (`users.email`) để mọi service dùng chung một nguồn.
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: Bí mật dùng chung giữa các service (biến môi trường `INTERNAL_API_TOKEN`, trên AWS lấy từ Secrets Manager).
 
   parameters:
     ApplicationId:
@@ -411,6 +450,11 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
+    CandidateAccess:
+      type: object
+      required: [has_applied]
+      properties:
+        has_applied: { type: boolean }
     Error:
       type: object
       required: [detail]
