@@ -8,7 +8,19 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -27,6 +39,30 @@ class ApplicationStatus(enum.StrEnum):
 application_status = Enum(
     ApplicationStatus,
     name="application_status",
+    values_callable=lambda e: [member.value for member in e],
+)
+
+
+class InterviewMode(enum.StrEnum):
+    ONLINE = "Online"
+    ONSITE = "Onsite"
+
+
+class InterviewStatus(enum.StrEnum):
+    PROPOSED = "Proposed"
+    CONFIRMED = "Confirmed"
+    DECLINED = "Declined"
+    CANCELLED = "Cancelled"
+
+
+interview_mode = Enum(
+    InterviewMode,
+    name="interview_mode",
+    values_callable=lambda e: [member.value for member in e],
+)
+interview_status = Enum(
+    InterviewStatus,
+    name="interview_status",
     values_callable=lambda e: [member.value for member in e],
 )
 
@@ -58,6 +94,12 @@ class Application(Base):
     applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    interviews: Mapped[list["Interview"]] = relationship(
+        back_populates="application",
+        order_by="Interview.created_at",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
     history: Mapped[list["ApplicationStatusHistory"]] = relationship(
         back_populates="application",
         order_by="ApplicationStatusHistory.changed_at",
@@ -85,3 +127,42 @@ class ApplicationStatusHistory(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     application: Mapped[Application] = relationship(back_populates="history")
+
+
+class Interview(Base):
+    """Lịch phỏng vấn của một hồ sơ. Mỗi hồ sơ chỉ có một lịch chưa hủy tại một thời điểm."""
+
+    __tablename__ = "interviews"
+    __table_args__ = (
+        CheckConstraint(
+            "duration_minutes BETWEEN 15 AND 480", name="ck_interviews_duration_minutes"
+        ),
+        Index("ix_interviews_application_id", "application_id"),
+        # Lịch đã hủy giữ lại làm lịch sử; chỉ một dòng chưa hủy cho mỗi hồ sơ.
+        Index(
+            "uq_interviews_application_active",
+            "application_id",
+            unique=True,
+            postgresql_where=text("status <> 'Cancelled'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    application_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("applications.id", ondelete="CASCADE")
+    )
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_minutes: Mapped[int] = mapped_column(Integer)
+    mode: Mapped[InterviewMode] = mapped_column(interview_mode)
+    location: Mapped[str] = mapped_column(String(500))
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[InterviewStatus] = mapped_column(
+        interview_status,
+        default=InterviewStatus.PROPOSED,
+        server_default=InterviewStatus.PROPOSED.value,
+    )
+    candidate_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    application: Mapped[Application] = relationship(back_populates="interviews")
