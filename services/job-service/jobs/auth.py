@@ -21,8 +21,8 @@ from rest_framework.permissions import BasePermission
 
 EMPLOYER = "employer"
 CANDIDATE = "candidate"
-ROLES = frozenset({EMPLOYER, CANDIDATE})
 ADMIN = "admin"
+ROLES = frozenset({EMPLOYER, CANDIDATE, ADMIN})
 
 
 def parse_groups(raw):
@@ -41,7 +41,7 @@ class Identity:
 
     @property
     def role(self):
-        """Vai trò khi token có đúng một nhóm candidate hoặc employer, ngược lại None."""
+        """Vai trò khi token có đúng một nhóm trong ROLES, ngược lại None."""
         roles = self.groups & ROLES
         return next(iter(roles)) if len(roles) == 1 else None
 
@@ -66,8 +66,9 @@ class HeaderAuthentication(BaseAuthentication):
 class IsEmployer(BasePermission):
     """Token phải có đúng một nhóm và đó là `employer`.
 
-    Người có cả hai nhóm bị 403. Post-Confirmation chỉ gán một nhóm nên không gặp trường hợp này
-    (application-service thì cho đi tiếp nếu có nhóm cần thiết; user-service cũng 403 như ở đây).
+    Người có từ hai nhóm trở lên bị 403. Post-Confirmation chỉ gán một nhóm nên không gặp
+    trường hợp này (application-service thì cho đi tiếp nếu có nhóm cần thiết;
+    user-service cũng 403 như ở đây).
     """
 
     message = "Chức năng này chỉ dành cho nhà tuyển dụng."
@@ -77,12 +78,12 @@ class IsEmployer(BasePermission):
 
 
 class IsAdmin(BasePermission):
-    """Token có nhóm `admin` (nhóm này do quản trị gán, không ai tự đăng ký được)."""
+    """Token phải có đúng một nhóm và đó là `admin`."""
 
     message = "Chức năng này chỉ dành cho quản trị viên."
 
     def has_permission(self, request, view):
-        return ADMIN in getattr(request.user, "groups", frozenset())
+        return getattr(request.user, "role", None) == ADMIN
 
 
 class HasInternalToken(BasePermission):

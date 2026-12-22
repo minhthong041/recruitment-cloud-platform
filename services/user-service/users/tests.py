@@ -52,7 +52,7 @@ class SeedDataTests(TestCase):
 
     def test_roles_seeded(self):
         self.assertEqual(
-            list(Role.objects.values_list("name", flat=True)), ["candidate", "employer"]
+            list(Role.objects.values_list("name", flat=True)), ["candidate", "employer", "admin"]
         )
 
     def test_provinces_seeded(self):
