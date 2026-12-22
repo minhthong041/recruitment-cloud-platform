@@ -14,5 +14,6 @@ urlpatterns = [
     path("provinces", views.ProvinceListView.as_view(), name="provinces"),
     path("currencies", views.CurrencyListView.as_view(), name="currencies"),
     path("work-models", views.WorkModelListView.as_view(), name="work-models"),
+    path("<uuid:id>/remove", views.JobRemoveView.as_view(), name="job-remove"),
     path("<uuid:id>", views.JobDetailView.as_view(), name="job-detail"),
 ]

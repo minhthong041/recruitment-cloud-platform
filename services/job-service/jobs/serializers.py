@@ -13,6 +13,7 @@ ALLOWED_TRANSITIONS = {
     JobStatus.DRAFT: {JobStatus.OPEN, JobStatus.CLOSED},
     JobStatus.OPEN: {JobStatus.CLOSED},
     JobStatus.CLOSED: set(),
+    JobStatus.REMOVED: set(),
 }
 
 
@@ -68,6 +69,7 @@ class JobSummarySerializer(serializers.ModelSerializer):
             "work_model",
             "employment_type",
             "status",
+            "removed_reason",
             "province",
             "deadline",
             "company_name",
@@ -110,6 +112,10 @@ class JobFilterSerializer(serializers.Serializer):
 
 class MyJobFilterSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=JobStatus.choices, required=False, allow_blank=True)
+
+
+class JobRemoveSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=1000, trim_whitespace=True)
 
 
 class InternalJobFilterSerializer(serializers.Serializer):
@@ -203,6 +209,8 @@ class JobWriteSerializer(serializers.Serializer):
         return value
 
     def validate_status(self, value):
+        if value == JobStatus.REMOVED:
+            raise serializers.ValidationError("Chỉ quản trị viên mới gỡ được tin.")
         if self.instance is None:
             if value == JobStatus.CLOSED:
                 raise serializers.ValidationError("Khi tạo, status chỉ được là Draft hoặc Open.")
@@ -219,6 +227,8 @@ class JobWriteSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         instance = self.instance
+        if instance is not None and instance.status == JobStatus.REMOVED:
+            raise serializers.ValidationError("Tin đã bị quản trị viên gỡ, không sửa được nữa.")
         if instance is not None and instance.status == JobStatus.CLOSED:
             raise serializers.ValidationError("Tin đã đóng, không sửa được nữa.")
 
