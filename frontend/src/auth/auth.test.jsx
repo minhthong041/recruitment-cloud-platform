@@ -4,11 +4,16 @@ import { useEffect } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGet } from "../api/client.js";
-import { AuthProvider, MOCK_SUBS, useAuth } from "./AuthProvider.jsx";
+import { AuthProvider, MOCK_SUBS, mockIdentityHeaders, useAuth } from "./AuthProvider.jsx";
 import { isMockMode } from "./mode.js";
 import { RequireRole } from "./RequireRole.jsx";
 import * as cognito from "./cognito.js";
 import { callsTo, mockApi } from "../test/fetchMock.js";
+
+it("mock headers require exactly one recognized role, regardless of group order", () => {
+  expect(mockIdentityHeaders({ "cognito:groups": ["admin", "candidate"] })).toBeNull();
+  expect(mockIdentityHeaders({ "cognito:groups": ["other", "admin"] })["x-user-groups"]).toBe("admin");
+});
 
 // Amplify không chạy trong test: giả lập lớp bọc, giữ nguyên cognitoErrorMessage thật.
 vi.mock("./cognito.js", async (importOriginal) => {

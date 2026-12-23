@@ -1,6 +1,7 @@
 import { ROLES } from "./mode.js";
 
 const DEFAULT_PATHS = {
+  [ROLES.ADMIN]: "/admin",
   [ROLES.CANDIDATE]: "/candidate/profile",
   [ROLES.EMPLOYER]: "/employer/jobs",
 };
