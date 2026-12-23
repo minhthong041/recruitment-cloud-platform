@@ -1,5 +1,6 @@
-import { Alert, Badge, Button, Group, Modal, Pagination, Stack, Table, Text, Textarea } from "@mantine/core";
+import { Alert, Badge, Button, Group, Modal, Pagination, Stack, Table, NativeSelect, Text, Textarea, TextInput } from "@mantine/core";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { apiGet, apiPatch } from "../../api/client.js";
 import { EmptyState } from "../../components/EmptyState.jsx";
 import { ErrorState } from "../../components/ErrorState.jsx";
@@ -10,14 +11,26 @@ import { useApiData } from "../../hooks/useApiData.js";
 const roles = { candidate: "Ứng viên", employer: "Nhà tuyển dụng", admin: "Quản trị viên" };
 
 export default function AccountsPage() {
-  const [page, setPage] = useState(1);
+  const [params, setParams] = useSearchParams();
+  const page = Number(params.get("page") || 1);
+  const q = params.get("q") ?? "";
+  const role = params.get("role") ?? "";
+  const active = params.get("is_active") ?? "";
+
+  function update(key, value) {
+    const next = new URLSearchParams(params);
+    next.delete("page");
+    if (value) next.set(key, String(value));
+    else next.delete(key);
+    setParams(next);
+  }
   const [target, setTarget] = useState(null);
   const [reason, setReason] = useState("");
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
   const { data, loading, error, reload, setData } = useApiData(
-    (signal) => apiGet("/api/users/accounts", { query: { page }, signal }),
-    [page],
+    (signal) => apiGet("/api/users/accounts", { query: { page, q, role, is_active: active }, signal }),
+    [page, q, role, active],
   );
 
   async function confirmChange(event) {
@@ -46,8 +59,30 @@ export default function AccountsPage() {
   return (
     <Stack>
       <PageHeader title="Quản lý tài khoản" />
+      <Group align="end">
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          update("q", event.currentTarget.elements.email.value.trim());
+        }}>
+          <Group align="end" gap="xs">
+            <TextInput key={q} label="Tìm theo email" name="email" defaultValue={q} maxLength={200}
+              placeholder="Nhập một phần email" />
+            <Button type="submit">Tìm</Button>
+          </Group>
+        </form>
+        <NativeSelect label="Vai trò" value={role} onChange={(e) => update("role", e.currentTarget.value)}
+          data={[{ value: "", label: "Tất cả vai trò" },
+            ...Object.entries(roles).map(([value, label]) => ({ value, label }))]} />
+        <NativeSelect label="Trạng thái" value={active} onChange={(e) => update("is_active", e.currentTarget.value)}
+          data={[
+            { value: "", label: "Tất cả trạng thái" },
+            { value: "true", label: "Đang hoạt động" },
+            { value: "false", label: "Đã khóa" },
+          ]} />
+        <Button variant="subtle" onClick={() => setParams({})}>Xóa bộ lọc</Button>
+      </Group>
       {loading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={reload} /> :
-        !data?.results.length ? <EmptyState title="Chưa có tài khoản" /> : (
+        !data?.results.length ? <EmptyState title={q || role || active ? "Không tìm thấy tài khoản phù hợp" : "Chưa có tài khoản"} /> : (
           <>
             <Table.ScrollContainer minWidth={620}>
               <Table verticalSpacing="md" highlightOnHover>
@@ -85,7 +120,7 @@ export default function AccountsPage() {
                 </Table.Tbody>
               </Table>
             </Table.ScrollContainer>
-            {data.count > 20 && <Pagination total={Math.ceil(data.count / 20)} value={page} onChange={setPage} />}
+            {data.count > 20 && <Pagination total={Math.ceil(data.count / 20)} value={page} onChange={(value) => update("page", value)} />}
           </>
         )}
       <Modal opened={!!target} onClose={() => !saving && setTarget(null)}
@@ -95,8 +130,11 @@ export default function AccountsPage() {
             <Stack>
               <Text>{target.email}</Text>
               {target.is_active && (
-                <Textarea required label="Lý do khóa" maxLength={500} disabled={saving}
+                <Stack gap="xs">
+                  <Text size="sm">Sau khi khóa, người dùng có thể tiếp tục sử dụng tài khoản tối đa 15 phút cho đến khi token hiện tại hết hạn.</Text>
+                  <Textarea required label="Lý do khóa" maxLength={500} disabled={saving}
                   value={reason} onChange={(event) => setReason(event.currentTarget.value)} />
+                </Stack>
               )}
               {failure && <Alert role="alert" color="red">{failure}</Alert>}
               <Group justify="end">
