@@ -398,6 +398,48 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /api/users/{id}/lock:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    patch:
+      tags: [users]
+      operationId: lockAccount
+      summary: Admin khóa tài khoản và lưu lý do
+      description: |
+        Vô hiệu hóa đăng nhập Cognito theo sub. JWT đã cấp có thể còn được
+        API Gateway chấp nhận tới khi hết hạn (tối đa 15 phút). Trả 403 khi tự khóa
+        hoặc khóa tài khoản quản trị viên khác (kiểm tra cả user_db và Cognito).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+      responses:
+        "200": { $ref: "#/components/responses/AccountState" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/CognitoUnavailable" }
+
+  /api/users/{id}/unlock:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    patch:
+      tags: [users]
+      operationId: unlockAccount
+      summary: Admin bật lại đăng nhập Cognito và xóa lý do khóa
+      responses:
+        "200": { $ref: "#/components/responses/AccountState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/CognitoUnavailable" }
+
   /api/users/stats:
     get:
       tags: [users]
@@ -600,6 +642,22 @@ components:
       schema: { type: integer }
 
   responses:
+    AccountState:
+      description: Trạng thái sau khi Cognito xác nhận
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, is_active, lock_reason]
+            properties:
+              id: { type: string, format: uuid }
+              is_active: { type: boolean }
+              lock_reason: { type: [string, "null"], maxLength: 500 }
+    CognitoUnavailable:
+      description: Không xác nhận được trạng thái trên Cognito, có thể gửi lại yêu cầu.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     NotFound:
       description: Không tìm thấy
       content:

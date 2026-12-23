@@ -9,6 +9,7 @@ role_id: int FK indexed
 email: varchar(100)
 created_at: timestamptz
 is_active: boolean default:true
+lock_reason: varchar(500) nullable
 updated_at: timestamptz nullable
 
 ## candidate_profiles
