@@ -1,6 +1,6 @@
 import { MantineProvider } from "@mantine/core";
-import { Notifications } from "@mantine/notifications";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { Notifications, notifications } from "@mantine/notifications";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -74,7 +74,10 @@ function renderAt(path, role = "employer") {
   return router;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  notifications.clean();
+});
 
 describe("employer received applications", () => {
   it("lists applications with filters from the URL", async () => {
@@ -246,10 +249,10 @@ describe("employer application detail", () => {
     });
     renderAt(`/employer/applications/${APP_ID}`);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Mời phỏng vấn" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Đánh dấu đã xem" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText(/Lời nhắn cho ứng viên/), "Thứ 2, 9h");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Mời phỏng vấn" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Đánh dấu đã xem" }));
 
     expect(await screen.findByText("Lỗi máy chủ.")).toBeInTheDocument();
     expect(within(screen.getByRole("dialog")).getByLabelText(/Lời nhắn cho ứng viên/)).toHaveValue("Thứ 2, 9h");
@@ -264,10 +267,10 @@ describe("employer application detail", () => {
     });
     renderAt(`/employer/applications/${APP_ID}`);
 
-    await userEvent.click(await screen.findByRole("button", { name: "Mời phỏng vấn" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Đánh dấu đã xem" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText(/Lời nhắn cho ứng viên/), "x");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Mời phỏng vấn" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Đánh dấu đã xem" }));
     expect(await within(dialog).findByText("Tối đa 1000 ký tự.")).toBeInTheDocument();
   });
 
@@ -291,5 +294,154 @@ describe("employer application detail", () => {
     renderAt(`/employer/applications/${APP_ID}`);
     expect(await screen.findByText("Không tìm thấy hồ sơ.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
+  });
+});
+
+const INTERVIEW = {
+  id: "i1",
+  application_id: APP_ID,
+  scheduled_at: "2099-01-05T02:00:00Z",
+  duration_minutes: 60,
+  mode: "Online",
+  location: "https://meet.example.com/abc",
+  note: null,
+  status: "Proposed",
+  candidate_note: null,
+  created_at: "2026-12-23T03:00:00Z",
+  updated_at: null,
+};
+const INTERVIEW_PATH = `/api/applications/${APP_ID}/interview`;
+
+function setScheduledAt(dialog, value) {
+  fireEvent.change(within(dialog).getByLabelText(/Thời gian \(giờ Việt Nam\)/), { target: { value } });
+}
+
+describe("employer interview schedule", () => {
+  it("'Mời phỏng vấn' opens the schedule form and sends VN time with +07:00", async () => {
+    let gets = 0;
+    const fetch = mockApi({
+      [`GET /api/applications/${APP_ID}`]: () => {
+        gets += 1;
+        return gets === 1 ? DETAIL : { ...DETAIL, status: "Interviewing" };
+      },
+      [`GET /api/users/${CANDIDATE}/candidate-profile`]: PROFILE,
+      [`POST ${INTERVIEW_PATH}`]: INTERVIEW,
+    });
+    renderAt(`/employer/applications/${APP_ID}`);
+
+    expect(await screen.findByText("Chưa có lịch phỏng vấn.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mời phỏng vấn" }));
+    const dialog = await screen.findByRole("dialog");
+    setScheduledAt(dialog, "2099-01-05T09:00");
+    await userEvent.type(within(dialog).getByLabelText(/Link họp/), "  https://meet.example.com/abc ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi lịch phỏng vấn" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(callsTo(fetch, "POST", INTERVIEW_PATH)[0].body).toEqual({
+      scheduled_at: "2099-01-05T09:00:00+07:00",
+      duration_minutes: 60,
+      mode: "Online",
+      location: "https://meet.example.com/abc",
+      note: null,
+    });
+    expect(callsTo(fetch, "PATCH", `/api/applications/${APP_ID}/status`)).toHaveLength(0);
+    expect(await screen.findByText(/Thứ Hai, 05\/01\/2099 09:00 \(giờ VN\)/)).toBeInTheDocument();
+    expect(screen.getByText("Chờ ứng viên xác nhận")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "https://meet.example.com/abc" })).toHaveAttribute("target", "_blank");
+    await waitFor(() => expect(callsTo(fetch, "GET", `/api/applications/${APP_ID}`)).toHaveLength(2));
+  });
+
+  it("validates the form before calling the API and shows server field errors", async () => {
+    const fetch = mockApi({
+      [`GET /api/applications/${APP_ID}`]: DETAIL,
+      [`GET /api/users/${CANDIDATE}/candidate-profile`]: PROFILE,
+      [`POST ${INTERVIEW_PATH}`]: jsonResponse(400, { scheduled_at: ["Thời gian phỏng vấn phải ở tương lai."] }),
+    });
+    renderAt(`/employer/applications/${APP_ID}`);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mời phỏng vấn" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi lịch phỏng vấn" }));
+    expect(within(dialog).getByText("Chọn ngày giờ phỏng vấn.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Nhập link họp hoặc địa chỉ.")).toBeInTheDocument();
+
+    setScheduledAt(dialog, "2020-01-01T09:00");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Tại văn phòng" }));
+    await userEvent.type(within(dialog).getByLabelText(/Địa chỉ/), "Tầng 5, 1 Lê Duẩn");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi lịch phỏng vấn" }));
+    expect(within(dialog).getByText("Thời gian phải ở tương lai.")).toBeInTheDocument();
+    expect(callsTo(fetch, "POST", INTERVIEW_PATH)).toHaveLength(0);
+
+    setScheduledAt(dialog, "2099-01-05T09:00");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Gửi lịch phỏng vấn" }));
+    expect(await within(dialog).findByText("Thời gian phỏng vấn phải ở tương lai.")).toBeInTheDocument();
+    expect(callsTo(fetch, "POST", INTERVIEW_PATH)[0].body).toMatchObject({ mode: "Onsite", location: "Tầng 5, 1 Lê Duẩn" });
+  });
+
+  it("reschedules with only the changed fields; changing mode also sends location", async () => {
+    const fetch = mockApi({
+      [`GET /api/applications/${APP_ID}`]: { ...DETAIL, status: "Interviewing" },
+      [`GET /api/users/${CANDIDATE}/candidate-profile`]: PROFILE,
+      [`GET ${INTERVIEW_PATH}`]: { ...INTERVIEW, status: "Declined", candidate_note: "Xin dời sang chiều." },
+      [`PATCH ${INTERVIEW_PATH}`]: ({ body }) => ({ ...INTERVIEW, ...body, candidate_note: null }),
+    });
+    renderAt(`/employer/applications/${APP_ID}`);
+
+    expect(await screen.findByText("Xin dời sang chiều.")).toBeInTheDocument();
+    expect(screen.getByText("Ứng viên từ chối lịch")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Đổi lịch" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText(/Thời gian \(giờ Việt Nam\)/)).toHaveValue("2099-01-05T09:00");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu lịch mới" }));
+    expect(await screen.findByText("Bạn chưa thay đổi thông tin nào.")).toBeInTheDocument();
+    expect(callsTo(fetch, "PATCH", INTERVIEW_PATH)).toHaveLength(0);
+
+    setScheduledAt(dialog, "2099-01-05T14:00");
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Tại văn phòng" }));
+    const location = within(dialog).getByLabelText(/Địa chỉ/);
+    await userEvent.clear(location);
+    await userEvent.type(location, "Phòng 301");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu lịch mới" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(callsTo(fetch, "PATCH", INTERVIEW_PATH)[0].body).toEqual({
+      scheduled_at: "2099-01-05T14:00:00+07:00",
+      mode: "Onsite",
+      location: "Phòng 301",
+    });
+    expect(await screen.findByText(/05\/01\/2099 14:00/)).toBeInTheDocument();
+    expect(screen.queryByText("Xin dời sang chiều.")).not.toBeInTheDocument();
+  });
+
+  it("cancels after confirmation and offers to schedule again", async () => {
+    const fetch = mockApi({
+      [`GET /api/applications/${APP_ID}`]: { ...DETAIL, status: "Interviewing" },
+      [`GET /api/users/${CANDIDATE}/candidate-profile`]: PROFILE,
+      [`GET ${INTERVIEW_PATH}`]: { ...INTERVIEW, status: "Confirmed" },
+      [`POST ${INTERVIEW_PATH}/cancel`]: { ...INTERVIEW, status: "Cancelled" },
+    });
+    renderAt(`/employer/applications/${APP_ID}`);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Hủy lịch" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Hủy lịch" }));
+
+    expect(await screen.findByText("Đã hủy")).toBeInTheDocument();
+    expect(callsTo(fetch, "POST", `${INTERVIEW_PATH}/cancel`)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Đặt lịch phỏng vấn" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Đổi lịch" })).not.toBeInTheDocument();
+  });
+
+  it("hides schedule actions once the application is closed", async () => {
+    mockApi({
+      [`GET /api/applications/${APP_ID}`]: { ...DETAIL, status: "Approved" },
+      [`GET /api/users/${CANDIDATE}/candidate-profile`]: PROFILE,
+      [`GET ${INTERVIEW_PATH}`]: { ...INTERVIEW, status: "Confirmed" },
+    });
+    renderAt(`/employer/applications/${APP_ID}`);
+
+    expect(await screen.findByText("Ứng viên đã xác nhận")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Đổi lịch" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hủy lịch" })).not.toBeInTheDocument();
   });
 });

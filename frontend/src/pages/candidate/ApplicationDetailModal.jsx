@@ -1,10 +1,11 @@
-import { Anchor, Button, Divider, Group, Modal, Stack, Text, Timeline } from "@mantine/core";
+import { Anchor, Button, Card, Divider, Group, Modal, Stack, Text, Textarea, Timeline } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { IconFileTypePdf } from "@tabler/icons-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { apiGet } from "../../api/client.js";
+import { apiGet, apiPost } from "../../api/client.js";
 import { ErrorState } from "../../components/ErrorState.jsx";
+import { InterviewDetails, useInterview } from "../../components/InterviewCard.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
 import { StatusBadge } from "../../components/StatusBadge.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
@@ -33,6 +34,100 @@ export function useOpenCv() {
   return { opening, openCv };
 }
 
+export const CANDIDATE_NOTE_MAX_LENGTH = 1000;
+
+/** Lịch phỏng vấn của hồ sơ; ứng viên xác nhận hoặc từ chối khi lịch đang chờ (Proposed). */
+function CandidateInterview({ applicationId, closed }) {
+  const { data: interview, error, loading, reload, setData } = useInterview(applicationId);
+  const [declining, setDeclining] = useState(false);
+  const [note, setNote] = useState("");
+  const [noteError, setNoteError] = useState(null);
+  const [sending, setSending] = useState(null);
+
+  if (loading) return <LoadingState />;
+  // Lỗi tải lịch không che phần còn lại của hồ sơ; chưa có lịch thì không hiện gì.
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (!interview) return null;
+
+  async function respond(accept) {
+    setSending(accept ? "accept" : "decline");
+    setNoteError(null);
+    try {
+      const saved = await apiPost(`/api/applications/${applicationId}/interview/response`, {
+        accept,
+        candidate_note: note.trim() || null,
+      });
+      notifications.show({
+        color: "green",
+        message: accept ? "Đã xác nhận lịch phỏng vấn." : "Đã báo nhà tuyển dụng bạn không tham gia được lịch này.",
+      });
+      setDeclining(false);
+      setNote("");
+      setData(saved);
+    } catch (err) {
+      if (err.fieldErrors?.candidate_note) {
+        setNoteError(err.fieldErrors.candidate_note);
+      } else {
+        notifications.show({ color: "red", message: err.message });
+        // 409/404: lịch đã bị đổi/hủy ở nơi khác → tải lại để thấy lịch mới.
+        if (err.status === 409 || err.status === 404) reload();
+      }
+    } finally {
+      setSending(null);
+    }
+  }
+
+  const canRespond = interview.status === "Proposed" && !closed;
+  return (
+    <Card withBorder padding="md">
+      <Stack gap="sm">
+        <Text fw={600} size="sm">
+          Lịch phỏng vấn
+        </Text>
+        <InterviewDetails interview={interview} candidate />
+        {canRespond && !declining && (
+          <Group gap="xs">
+            <Button color="green" onClick={() => respond(true)} loading={sending === "accept"}>
+              Xác nhận tham gia
+            </Button>
+            <Button variant="default" onClick={() => setDeclining(true)} disabled={sending !== null}>
+              Không tham gia được
+            </Button>
+          </Group>
+        )}
+        {canRespond && declining && (
+          <Stack gap="xs">
+            <Textarea
+              label="Lời nhắn cho nhà tuyển dụng"
+              description="Nên ghi lý do hoặc khung giờ khác bạn có thể tham gia."
+              value={note}
+              onChange={(e) => setNote(e.currentTarget.value)}
+              maxLength={CANDIDATE_NOTE_MAX_LENGTH}
+              autosize
+              minRows={2}
+              maxRows={6}
+              error={noteError}
+            />
+            <Group gap="xs" justify="flex-end">
+              <Button variant="default" onClick={() => setDeclining(false)} disabled={sending !== null}>
+                Quay lại
+              </Button>
+              <Button color="red" onClick={() => respond(false)} loading={sending === "decline"}>
+                Từ chối lịch
+              </Button>
+            </Group>
+          </Stack>
+        )}
+        {interview.status === "Declined" && (
+          <Text size="xs" c="dimmed">
+            Nhà tuyển dụng sẽ đổi lịch nếu có thể; bạn sẽ nhận thông báo khi có lịch mới.
+          </Text>
+        )}
+      </Stack>
+    </Card>
+  );
+}
+
 function Detail({ applicationId }) {
   const { data, error, loading, reload } = useApiData(
     (signal) => apiGet(`/api/applications/${applicationId}`, { signal }),
@@ -56,6 +151,11 @@ function Detail({ applicationId }) {
         </Stack>
         <StatusBadge status={data.status} />
       </Group>
+
+      <CandidateInterview
+        applicationId={data.id}
+        closed={data.status === "Approved" || data.status === "Rejected"}
+      />
 
       <Button
         variant="light"

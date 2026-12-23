@@ -374,3 +374,88 @@ describe("Nộp hồ sơ", () => {
     expect(callsTo(fetch, "POST", "/api/applications/uploads")).toHaveLength(1);
   });
 });
+
+const INTERVIEW = {
+  id: "i1",
+  application_id: APPLICATION.id,
+  scheduled_at: "2099-01-05T02:00:00Z",
+  duration_minutes: 45,
+  mode: "Onsite",
+  location: "Tầng 5, 1 Lê Duẩn",
+  note: "Mang CCCD",
+  status: "Proposed",
+  candidate_note: null,
+  created_at: "2026-12-23T03:00:00Z",
+  updated_at: null,
+};
+const INTERVIEW_PATH = `/api/applications/${APPLICATION.id}/interview`;
+
+async function openDetail(routes, application = APPLICATION) {
+  const fetch = mockApi({
+    "GET /api/applications/mine": { count: 1, next: null, previous: null, results: [application] },
+    [`GET /api/applications/${application.id}`]: { ...application, history: [] },
+    ...routes,
+  });
+  renderAt("/candidate/applications");
+  await userEvent.click(await screen.findByRole("button", { name: "Chi tiết" }));
+  return { fetch, dialog: await screen.findByRole("dialog") };
+}
+
+describe("lịch phỏng vấn của ứng viên", () => {
+  it("shows the schedule in VN time and confirms it", async () => {
+    const { fetch, dialog } = await openDetail({
+      [`GET ${INTERVIEW_PATH}`]: INTERVIEW,
+      [`POST ${INTERVIEW_PATH}/response`]: { ...INTERVIEW, status: "Confirmed" },
+    });
+
+    expect(await within(dialog).findByText(/Thứ Hai, 05\/01\/2099 09:00 \(giờ VN\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Tầng 5, 1 Lê Duẩn/)).toBeInTheDocument();
+    expect(within(dialog).getByText("Mang CCCD")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận tham gia" }));
+
+    expect(await within(dialog).findByText("Đã xác nhận tham gia")).toBeInTheDocument();
+    expect(callsTo(fetch, "POST", `${INTERVIEW_PATH}/response`)[0].body).toEqual({ accept: true, candidate_note: null });
+    expect(within(dialog).queryByRole("button", { name: "Xác nhận tham gia" })).not.toBeInTheDocument();
+  });
+
+  it("declines with a note and shows note errors from the API", async () => {
+    let calls = 0;
+    const { fetch, dialog } = await openDetail({
+      [`GET ${INTERVIEW_PATH}`]: INTERVIEW,
+      [`POST ${INTERVIEW_PATH}/response`]: ({ body }) => {
+        calls += 1;
+        return calls === 1
+          ? jsonResponse(400, { candidate_note: ["Tối đa 1000 ký tự."] })
+          : { ...INTERVIEW, status: "Declined", candidate_note: body.candidate_note };
+      },
+    });
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Không tham gia được" }));
+    await userEvent.type(within(dialog).getByLabelText(/Lời nhắn cho nhà tuyển dụng/), "  Xin dời sang chiều.  ");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Từ chối lịch" }));
+    expect(await within(dialog).findByText("Tối đa 1000 ký tự.")).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Từ chối lịch" }));
+    expect(await within(dialog).findByText("Bạn đã từ chối lịch")).toBeInTheDocument();
+    expect(within(dialog).getByText("Xin dời sang chiều.")).toBeInTheDocument();
+    expect(callsTo(fetch, "POST", `${INTERVIEW_PATH}/response`)[1].body).toEqual({
+      accept: false,
+      candidate_note: "Xin dời sang chiều.",
+    });
+  });
+
+  it("has no response buttons when there is no schedule or the application is closed", async () => {
+    const { dialog } = await openDetail(
+      { [`GET ${INTERVIEW_PATH}`]: INTERVIEW },
+      { ...APPLICATION, status: "Rejected" },
+    );
+    expect(await within(dialog).findByText("Mang CCCD")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Xác nhận tham gia" })).not.toBeInTheDocument();
+  });
+
+  it("shows nothing about interviews before one is scheduled", async () => {
+    const { dialog } = await openDetail({});
+    expect(await within(dialog).findByRole("button", { name: "Xem CV đã nộp" })).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).queryByText("Lịch phỏng vấn")).not.toBeInTheDocument());
+  });
+});
