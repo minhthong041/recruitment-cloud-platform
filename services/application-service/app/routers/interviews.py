@@ -96,6 +96,11 @@ class InterviewOut(BaseModel):
 # ---------- Helpers ----------
 
 
+def _as_utc(moment: datetime) -> datetime:
+    # SQLite trả datetime không có múi giờ; giá trị lưu là UTC.
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+
+
 def _field_error(field: str, message: str) -> RequestValidationError:
     # Đi qua handler chung nên trả 400 {field: [message]} như lỗi validate khác.
     return RequestValidationError([{"loc": ("body", field), "msg": message, "type": "value_error"}])
@@ -243,16 +248,25 @@ async def update_interview(
         raise _field_error("location", "Đổi hình thức phỏng vấn thì phải gửi lại địa điểm.")
 
     now = _now()
+
+    # Chỉ đổi giờ, thời lượng, hình thức hoặc địa điểm mới là dời lịch; đổi `note` thì giữ nguyên.
+    def _current(field):
+        value = getattr(interview, field)
+        return _as_utc(value) if field == "scheduled_at" else value
+
+    rescheduled = any(_current(f) != v for f, v in changes.items() if f != "note")
     for field, value in changes.items():
         setattr(interview, field, value)
-    # Lịch đã đổi: ứng viên phải xác nhận lại.
-    interview.status = InterviewStatus.PROPOSED
-    interview.candidate_note = None
+    if rescheduled:
+        # Lịch đã đổi: ứng viên phải xác nhận lại.
+        interview.status = InterviewStatus.PROPOSED
+        interview.candidate_note = None
     interview.updated_at = now
     await session.commit()
 
     result = InterviewOut.model_validate(interview)
-    await _publish(publisher, clients, application, interview, InterviewAction.RESCHEDULED, now)
+    if rescheduled:
+        await _publish(publisher, clients, application, interview, InterviewAction.RESCHEDULED, now)
     return result
 
 
@@ -296,8 +310,10 @@ async def respond_interview(
         raise _no_interview()
     if interview.status != InterviewStatus.PROPOSED:
         raise _conflict("Bạn đã trả lời lịch phỏng vấn này.")
-
     now = _now()
+    if _as_utc(interview.scheduled_at) <= now:
+        raise _conflict("Lịch phỏng vấn đã qua giờ, không trả lời được nữa.")
+
     interview.status = InterviewStatus.CONFIRMED if body.accept else InterviewStatus.DECLINED
     interview.candidate_note = body.candidate_note
     interview.updated_at = now

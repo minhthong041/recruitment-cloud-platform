@@ -440,6 +440,53 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/CognitoUnavailable" }
 
+  /api/users/accounts:
+    get:
+      tags: [users]
+      summary: Quản trị viên xem tài khoản mới nhất trước, 20 tài khoản mỗi trang
+      operationId: listAdminAccounts
+      description: Các bộ lọc áp dụng đồng thời. Liên kết phân trang là đường dẫn tương đối.
+      parameters:
+        - in: query
+          name: q
+          description: Tìm một phần email, không phân biệt hoa thường
+          schema: { type: string, maxLength: 200 }
+        - in: query
+          name: role
+          schema: { type: string, enum: [candidate, employer, admin] }
+        - in: query
+          name: is_active
+          description: Chỉ nhận true hoặc false
+          schema: { type: boolean }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1, default: 1 }
+      responses:
+        '200':
+          description: Danh sách tài khoản
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  next: { type: [string, "null"] }
+                  previous: { type: [string, "null"] }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        email: { type: string }
+                        role: { type: string }
+                        is_active: { type: boolean }
+                        lock_reason: { type: [string, "null"] }
+        '401': { description: Chưa đăng nhập }
+        '403': { description: Không có quyền quản trị }
+        '400': { description: Bộ lọc không hợp lệ hoặc page không phải số nguyên dương }
+        '404': { description: Trang không tồn tại }
+
   /api/users/stats:
     get:
       tags: [users]

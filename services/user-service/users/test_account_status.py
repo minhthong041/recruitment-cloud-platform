@@ -1,8 +1,10 @@
 import uuid
+from datetime import timedelta
 from unittest.mock import call, patch
 
 from botocore.exceptions import ClientError, ReadTimeoutError
 from django.test import override_settings
+from django.utils import timezone
 
 from users.models import Role
 from users.test_api import ApiTestCase
@@ -135,3 +137,50 @@ class AccountStatusTests(ApiTestCase):
         self.target.refresh_from_db()
         self.assertFalse(self.target.is_active)
         self.assertEqual(self.target.lock_reason, "Spam")
+
+
+class AccountListTests(ApiTestCase):
+    url = "/api/users/accounts"
+
+    def test_combined_filters_and_email_case(self):
+        self.as_user(Role.ADMIN)
+        target = make_user(email="An.Le@example.com", is_active=False)
+        make_user(email="an.le2@example.com")
+        make_user(Role.EMPLOYER, email="an.le3@example.com", is_active=False)
+        make_user(email="other@example.com", is_active=False)
+        params = {"q": " AN.le ", "role": "candidate", "is_active": "false"}
+        data = self.client.get(self.url, params).json()
+        self.assertEqual([row["id"] for row in data["results"]], [str(target.id)])
+        self.assertEqual(self.client.get(self.url, {"is_active": "true"}).json()["count"], 1)
+
+    def test_invalid_filters(self):
+        self.as_user(Role.ADMIN)
+        for params in [{"q": "a" * 201}, {"role": "root"}, {"is_active": "yes"}, {"page": 0}]:
+            with self.subTest(params=params):
+                self.assertEqual(self.client.get(self.url, params).status_code, 400)
+
+    def test_newest_first_and_relative_links(self):
+        self.as_user(Role.ADMIN)
+        oldest = make_user()
+        oldest.created_at = timezone.now() - timedelta(days=1)
+        oldest.save(update_fields=["created_at"])
+        for _ in range(20):
+            make_user()
+        first = self.client.get(self.url, {"role": "candidate"}).json()
+        self.assertEqual(len(first["results"]), 20)
+        self.assertEqual(first["next"], self.url + "?page=2&role=candidate")
+        second = self.client.get(first["next"]).json()
+        self.assertEqual(second["previous"], self.url + "?role=candidate")
+        self.assertEqual([row["id"] for row in second["results"]], [str(oldest.id)])
+
+    def test_only_admin_can_list_accounts(self):
+        url = "/api/users/accounts"
+        target = make_user(Role.CANDIDATE)
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.as_user(Role.EMPLOYER)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.as_user(Role.ADMIN)
+        data = self.client.get(url).json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["id"], str(target.id))
+        self.assertEqual(data["results"][0]["role"], "candidate")

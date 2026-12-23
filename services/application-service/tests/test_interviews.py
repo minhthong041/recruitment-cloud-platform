@@ -238,8 +238,41 @@ def test_reschedule_resets_to_proposed(env):
     assert body["location"] == "https://meet.google.com/abc-defg-hij"
     assert body["updated_at"] is not None
     event = _single_event(env)
-    assert event["data"]["action"] == "Rescheduled"
-    assert event["data"]["recipient_id"] == str(CANDIDATE)
+    data = event["data"]
+    assert data["action"] == "Rescheduled"
+    assert data["application_id"] == application_id
+    assert data["recipient_id"] == str(CANDIDATE)
+    assert data["recipient_email"] == env.clients.users[CANDIDATE].email
+    assert data["scheduled_at"] == new_time.isoformat().replace("+00:00", "Z")
+    assert data["duration_minutes"] == 45
+    assert data["mode"] == "Online"
+    assert data["location"] == "https://meet.google.com/abc-defg-hij"
+    assert data["candidate_note"] is None
+
+
+def test_note_only_update_keeps_response_and_sends_no_event(env):
+    application_id = _application(env)
+    first = _schedule(env, application_id).json()
+    env.client.post(
+        _url(application_id, "/response"),
+        json={"accept": True, "candidate_note": "Em sẽ có mặt."},
+        headers=_candidate(env),
+    )
+    env.sent_events()
+
+    response = env.client.patch(
+        _url(application_id),
+        # Gửi lại giờ cũ kèm ghi chú mới: không phải dời lịch.
+        json={"note": "Mang theo laptop.", "scheduled_at": first["scheduled_at"]},
+        headers=_employer(env),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["note"] == "Mang theo laptop."
+    assert body["status"] == "Confirmed"
+    assert body["candidate_note"] == "Em sẽ có mặt."
+    assert env.sent_events() == []
 
 
 def test_reschedule_mode_requires_location(env):
@@ -311,7 +344,12 @@ def test_cancel_interview_keeps_application_status(env):
     assert response.json()["status"] == "Cancelled"
     detail = env.client.get(f"/api/applications/{application_id}", headers=_employer(env)).json()
     assert detail["status"] == "Interviewing"
-    assert _single_event(env)["data"]["action"] == "Cancelled"
+    data = _single_event(env)["data"]
+    assert data["action"] == "Cancelled"
+    assert data["application_id"] == application_id
+    assert data["recipient_id"] == str(CANDIDATE)
+    assert data["recipient_email"] == env.clients.users[CANDIDATE].email
+    assert data["mode"] == "Online"
     again = env.client.post(_url(application_id, "/cancel"), headers=_employer(env))
     assert again.status_code == 404
 
@@ -350,6 +388,24 @@ def test_candidate_responds_and_employer_is_notified(env, accept, expected):
     assert event["data"]["recipient_id"] == str(EMPLOYER)
     assert event["data"]["recipient_email"] == EMPLOYER_EMAIL
     assert event["data"]["candidate_note"] == "Em cảm ơn."
+    assert event["data"]["application_id"] == application_id
+    assert event["data"]["duration_minutes"] == 60
+
+
+def test_cannot_respond_after_interview_time(env, monkeypatch):
+    from app.routers import interviews
+
+    application_id = _application(env)
+    _schedule(env, application_id)
+    env.sent_events()
+    monkeypatch.setattr(interviews, "_now", lambda: datetime.now(UTC) + timedelta(days=10))
+
+    response = env.client.post(
+        _url(application_id, "/response"), json={"accept": True}, headers=_candidate(env)
+    )
+
+    assert response.status_code == 409
+    assert env.sent_events() == []
 
 
 def test_responding_twice_returns_409(env):
