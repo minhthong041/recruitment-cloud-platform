@@ -199,7 +199,7 @@ components:
             Định danh mờ = base64url của sort key `sk` (`<occurred_at>#<event_id>`).
             Dùng nguyên giá trị này trong đường dẫn `/{id}/read`.
           example: MjAyNi0xMS0xOVQwODozMDowMFojM2YxYzJkNGU
-        type: { type: string, enum: [APPLICATION_SUBMITTED, APPLICATION_STATUS_CHANGED] }
+        type: { type: string, enum: [APPLICATION_SUBMITTED, APPLICATION_STATUS_CHANGED, INTERVIEW_CHANGED] }
         title: { type: string, example: Hồ sơ của bạn đã được duyệt }
         content: { type: string, example: "Hồ sơ ứng tuyển vị trí Backend Developer đã chuyển sang trạng thái Approved." }
         link:
@@ -216,8 +216,17 @@ components:
             job_id: { type: string, format: uuid }
             job_title: { type: string }
             candidate_name: { type: string }
-            old_status: { type: [string, "null"] }
-            new_status: { type: string }
+            old_status: { type: [string, "null"], description: Không có ở INTERVIEW_CHANGED }
+            new_status: { type: string, description: Không có ở INTERVIEW_CHANGED }
+            action:
+              type: string
+              enum: [Scheduled, Rescheduled, Cancelled, Confirmed, Declined]
+              description: Chỉ có ở INTERVIEW_CHANGED
+            scheduled_at: { type: string, format: date-time, description: Giờ phỏng vấn (UTC), chỉ có ở INTERVIEW_CHANGED }
+            duration_minutes: { type: integer, description: Chỉ có ở INTERVIEW_CHANGED }
+            mode: { type: string, enum: [Online, Onsite], description: Chỉ có ở INTERVIEW_CHANGED }
+            location: { type: string, description: Chỉ có ở INTERVIEW_CHANGED }
+            candidate_note: { type: string, description: Lời nhắn của ứng viên khi trả lời lịch (nếu có) }
             note:
               type: string
               description: Lời nhắn của nhà tuyển dụng (chỉ có ở APPLICATION_STATUS_CHANGED khi có lời nhắn)

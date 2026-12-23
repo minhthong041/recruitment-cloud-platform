@@ -367,8 +367,8 @@ paths:
         Các giá trị sai → 400.
 
         Trong cùng transaction: tạo lịch `Proposed`; nếu hồ sơ chưa `Interviewing` thì chuyển sang `Interviewing`
-        và ghi `application_status_histories`. Sau commit gửi sự kiện `ApplicationStatusChanged`/thông báo cho ứng viên
-        (chi tiết ở việc 74).
+        và ghi `application_status_histories`. Sau commit gửi sự kiện `InterviewChanged` (`action = Scheduled`, người nhận: ứng viên;
+        docs/events/interview-changed.schema.json).
       requestBody:
         required: true
         content:
@@ -393,8 +393,11 @@ paths:
         không có lịch chưa hủy → 404.
         Chỉ gửi các trường cần đổi (ít nhất một). Nếu gửi `scheduled_at` thì cũng phải ở tương lai (như `POST`, sai → 400).
         Đổi `mode` thì bắt buộc gửi lại `location` cùng lúc (thiếu → 400) để không còn link họp ở lịch `Onsite`
-        hay địa chỉ phòng ở lịch `Online`. Sau khi đổi, `status` quay về `Proposed` và `candidate_note` bị xóa
-        để ứng viên xác nhận lại.
+        hay địa chỉ phòng ở lịch `Online`. Nếu `scheduled_at`, `duration_minutes`, `mode` hoặc `location` thực sự đổi
+        thì `status` quay về `Proposed`, `candidate_note` bị xóa để ứng viên xác nhận lại, và sau commit gửi sự kiện
+        `InterviewChanged` (`Rescheduled`, người nhận: ứng viên). Chỉ đổi `note` thì giữ nguyên `status`,
+        `candidate_note` và không gửi sự kiện.
+        Lịch đã qua giờ vẫn đổi được (dời sang giờ mới ở tương lai) và vẫn hủy được để dọn lịch cũ.
       requestBody:
         required: true
         content:
@@ -421,7 +424,7 @@ paths:
       description: |
         Chỉ nhà tuyển dụng của tin (người khác nhận 404). Hồ sơ đã `Approved`/`Rejected` → 409 (kiểm tra trước).
         Lịch chuyển `Cancelled` (giữ lại làm lịch sử), không có body. Không có lịch chưa hủy → 404. Trạng thái hồ sơ giữ nguyên `Interviewing`; nhà tuyển dụng tự quyết định
-        duyệt, từ chối hoặc đặt lịch mới.
+        duyệt, từ chối hoặc đặt lịch mới. Sau commit gửi sự kiện `InterviewChanged` (`Cancelled`, người nhận: ứng viên).
       responses:
         "200":
           description: Đã hủy
@@ -441,8 +444,8 @@ paths:
       operationId: respondInterview
       description: |
         Chỉ ứng viên của hồ sơ (người khác nhận 404). Hồ sơ đã `Approved`/`Rejected` → 409 (kiểm tra trước); không có lịch chưa hủy → 404;
-        chỉ trả lời được lịch đang `Proposed` (đã `Confirmed`/`Declined` rồi → 409). `accept = true` → `Confirmed`; `accept = false` → `Declined`, `candidate_note` nên ghi lý do
-        hoặc giờ đề xuất khác. Sau commit gửi thông báo cho nhà tuyển dụng.
+        chỉ trả lời được lịch đang `Proposed` (đã `Confirmed`/`Declined` rồi → 409) và chưa tới giờ phỏng vấn (`scheduled_at` đã qua → 409). `accept = true` → `Confirmed`; `accept = false` → `Declined`, `candidate_note` nên ghi lý do
+        hoặc giờ đề xuất khác. Sau commit gửi sự kiện `InterviewChanged` (`Confirmed`/`Declined`, người nhận: nhà tuyển dụng).
       requestBody:
         required: true
         content:

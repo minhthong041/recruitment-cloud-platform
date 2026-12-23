@@ -144,6 +144,8 @@ class Interview(Base):
             "application_id",
             unique=True,
             postgresql_where=text("status <> 'Cancelled'"),
+            # Chỉ để test trên SQLite chạy giống PostgreSQL (migration không có dòng này).
+            sqlite_where=text("status <> 'Cancelled'"),
         ),
     )
 

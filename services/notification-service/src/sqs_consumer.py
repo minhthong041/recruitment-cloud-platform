@@ -20,6 +20,7 @@ import logging
 import os
 import re
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import notifications as n
 from botocore.exceptions import BotoCoreError, ClientError
@@ -27,7 +28,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 logger = logging.getLogger()
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
-SUPPORTED_EVENTS = {"ApplicationSubmitted", "ApplicationStatusChanged"}
+SUPPORTED_EVENTS = {"ApplicationSubmitted", "ApplicationStatusChanged", "InterviewChanged"}
 SUPPORTED_VERSION = 1
 
 # Lỗi SES gửi lại cũng không khỏi (địa chỉ chưa xác minh khi còn sandbox, domain gửi chưa xác minh):
@@ -50,6 +51,18 @@ STATUS_TITLES = {
     "Approved": "Hồ sơ của bạn đã được duyệt",
     "Rejected": "Hồ sơ của bạn chưa phù hợp",
 }
+
+VIETNAM_TZ = timezone(timedelta(hours=7))
+# action → (người nhận là ứng viên?, tiêu đề).
+# Đặt/đổi/hủy do nhà tuyển dụng làm; xác nhận/từ chối do ứng viên làm.
+INTERVIEW_ACTIONS = {
+    "Scheduled": (True, "Bạn có lịch phỏng vấn mới"),
+    "Rescheduled": (True, "Lịch phỏng vấn của bạn đã thay đổi"),
+    "Cancelled": (True, "Lịch phỏng vấn của bạn đã bị hủy"),
+    "Confirmed": (False, "Ứng viên đã xác nhận lịch phỏng vấn"),
+    "Declined": (False, "Ứng viên đã từ chối lịch phỏng vấn"),
+}
+INTERVIEW_MODES = {"Online": "trực tuyến", "Onsite": "trực tiếp"}
 
 
 class InvalidMessage(ValueError):
@@ -116,33 +129,97 @@ def parse_event(message) -> dict:
     for field in COMMON_FIELDS:
         _require_uuid(data, field)
     _require_text(data, "job_title")
-    if data.get("new_status") not in STATUS_LABELS:
-        raise InvalidMessage(f"new_status khong hop le: {data.get('new_status')}")
     if "recipient_email" not in data:
         raise InvalidMessage("Thieu recipient_email")
     email = data["recipient_email"]
     if email is not None and (not isinstance(email, str) or "@" not in email):
         raise InvalidMessage("recipient_email khong hop le")
 
-    if event_type == "ApplicationSubmitted":
-        _require_text(data, "candidate_name")
-        expected_recipient = data["employer_id"]
+    if event_type == "InterviewChanged":
+        expected_recipient = _parse_interview(data)
     else:
-        if data.get("old_status") not in STATUS_LABELS:
-            raise InvalidMessage(f"old_status khong hop le: {data.get('old_status')}")
-        expected_recipient = data["candidate_id"]
+        expected_recipient = _parse_status_change(event_type, data)
     if data["recipient_id"] != expected_recipient:
         raise InvalidMessage("recipient_id khong khop nguoi nhan cua su kien")
     return message
 
 
+def _parse_status_change(event_type: str, data: dict) -> str:
+    if data.get("new_status") not in STATUS_LABELS:
+        raise InvalidMessage(f"new_status khong hop le: {data.get('new_status')}")
+    if event_type == "ApplicationSubmitted":
+        _require_text(data, "candidate_name")
+        return data["employer_id"]
+    if data.get("old_status") not in STATUS_LABELS:
+        raise InvalidMessage(f"old_status khong hop le: {data.get('old_status')}")
+    return data["candidate_id"]
+
+
+def _parse_interview(data: dict) -> str:
+    action = data.get("action")
+    if action not in INTERVIEW_ACTIONS:
+        raise InvalidMessage(f"action khong hop le: {action}")
+    _require_text(data, "candidate_name")
+    _require_text(data, "location")
+    scheduled_at = data.get("scheduled_at")
+    if not isinstance(scheduled_at, str) or not OCCURRED_AT.match(scheduled_at):
+        raise InvalidMessage("scheduled_at phai la ISO 8601 UTC ket thuc bang Z")
+    duration = data.get("duration_minutes")
+    if not isinstance(duration, int) or isinstance(duration, bool) or not 15 <= duration <= 480:
+        raise InvalidMessage("duration_minutes khong hop le")
+    if data.get("mode") not in INTERVIEW_MODES:
+        raise InvalidMessage(f"mode khong hop le: {data.get('mode')}")
+    note = data.get("candidate_note")
+    if note is not None and (not isinstance(note, str) or len(note) > 1000):
+        raise InvalidMessage("candidate_note phai la chuoi toi da 1000 ky tu hoac null")
+    to_candidate = INTERVIEW_ACTIONS[action][0]
+    return data["candidate_id"] if to_candidate else data["employer_id"]
+
+
 # ---------- Nội dung thông báo ----------
+
+
+def vietnam_time(utc_text: str) -> str:
+    """`2026-12-28T02:00:00Z` → `09:00 28/12/2026` (giờ Việt Nam)."""
+    moment = datetime.fromisoformat(utc_text.replace("Z", "+00:00")).astimezone(VIETNAM_TZ)
+    return moment.strftime("%H:%M %d/%m/%Y")
+
+
+def describe_interview(data: dict) -> dict:
+    action = data["action"]
+    to_candidate, title = INTERVIEW_ACTIONS[action]
+    when = f"{vietnam_time(data['scheduled_at'])} (giờ Việt Nam)"
+    job_title = data["job_title"]
+    if action == "Cancelled":
+        content = f"Lịch phỏng vấn vị trí {job_title} lúc {when} đã bị hủy."
+    elif to_candidate:
+        mode = INTERVIEW_MODES[data["mode"]]
+        content = (
+            f"Phỏng vấn vị trí {job_title} lúc {when}, {data['duration_minutes']} phút, "
+            f"hình thức {mode}: {data['location']}. Vui lòng xác nhận lịch."
+        )
+    else:
+        verb = "xác nhận" if action == "Confirmed" else "từ chối"
+        content = (
+            f"{data['candidate_name']} đã {verb} lịch phỏng vấn vị trí {job_title} lúc {when}."
+        )
+        note = (data.get("candidate_note") or "").strip()
+        if note:
+            content += f" Lời nhắn: {note}"
+    link = (
+        "/candidate/applications"
+        if to_candidate
+        else f"/employer/applications/{data['application_id']}"
+    )
+    return {"type": n.INTERVIEW_CHANGED, "title": title, "content": content, "link": link}
 
 
 def describe(event: dict) -> dict:
     """Loại, tiêu đề, nội dung và link (đường dẫn trên frontend) của thông báo."""
     data = event["data"]
     job_title = data["job_title"]
+    if event["event_type"] == "InterviewChanged":
+        return describe_interview(data)
     if event["event_type"] == "ApplicationSubmitted":
         return {
             "type": n.APPLICATION_SUBMITTED,
@@ -176,13 +253,18 @@ def build_item(event: dict, now) -> dict:
         "application_id": data["application_id"],
         "job_id": data["job_id"],
         "job_title": data["job_title"],
-        "old_status": data.get("old_status"),
-        "new_status": data["new_status"],
     }
+    if event["event_type"] == "InterviewChanged":
+        for field in ("action", "scheduled_at", "duration_minutes", "mode", "location"):
+            shown_data[field] = data[field]
+    else:
+        shown_data["old_status"] = data.get("old_status")
+        shown_data["new_status"] = data["new_status"]
     if "candidate_name" in data:
         shown_data["candidate_name"] = data["candidate_name"]
-    if data.get("note"):
-        shown_data["note"] = data["note"]
+    for field in ("note", "candidate_note"):
+        if data.get(field):
+            shown_data[field] = data[field]
     return {
         "user_id": user_id,
         "sk": f"{event['occurred_at']}#{event['event_id']}",

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://recruitment-cloud-platform/events/interview-changed.schema.json",
+  "title": "InterviewChanged",
+  "description": "Application Service gửi khi lịch phỏng vấn thay đổi. Scheduled/Rescheduled/Cancelled (nhà tuyển dụng làm) → người nhận là ứng viên; Confirmed/Declined (ứng viên trả lời) → người nhận là nhà tuyển dụng.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "version", "occurred_at", "data"],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUID sinh mới cho mỗi sự kiện; Lambda dùng làm notification_id và để xử lý idempotent"
+    },
+    "event_type": { "const": "InterviewChanged" },
+    "version": { "const": 1 },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Thời điểm thay đổi lịch, ISO 8601 UTC"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "application_id",
+        "job_id",
+        "job_title",
+        "candidate_id",
+        "employer_id",
+        "candidate_name",
+        "action",
+        "scheduled_at",
+        "duration_minutes",
+        "mode",
+        "location",
+        "candidate_note",
+        "recipient_id",
+        "recipient_email"
+      ],
+      "properties": {
+        "application_id": { "type": "string", "format": "uuid" },
+        "job_id": { "type": "string", "format": "uuid" },
+        "job_title": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "candidate_id": { "type": "string", "format": "uuid" },
+        "employer_id": { "type": "string", "format": "uuid" },
+        "candidate_name": { "type": "string", "minLength": 1 },
+        "action": { "enum": ["Scheduled", "Rescheduled", "Cancelled", "Confirmed", "Declined"] },
+        "scheduled_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$",
+          "description": "Giờ phỏng vấn (UTC); Lambda đổi sang giờ Việt Nam khi viết nội dung"
+        },
+        "duration_minutes": { "type": "integer", "minimum": 15, "maximum": 480 },
+        "mode": { "enum": ["Online", "Onsite"] },
+        "location": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "candidate_note": {
+          "type": ["string", "null"],
+          "maxLength": 1000,
+          "description": "Lời nhắn của ứng viên khi trả lời (Confirmed/Declined)"
+        },
+        "recipient_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "candidate_id với Scheduled/Rescheduled/Cancelled; employer_id với Confirmed/Declined"
+        },
+        "recipient_email": {
+          "type": ["string", "null"],
+          "format": "email",
+          "description": "null thì Lambda chỉ lưu thông báo in-app (email_status = SKIPPED)"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "5c4b3a29-5555-4f3e-9d2c-1b0a9f8e7d6c",
+      "event_type": "InterviewChanged",
+      "version": 1,
+      "occurred_at": "2026-12-23T03:00:00Z",
+      "data": {
+        "application_id": "6b1d3c4e-1111-4a2b-9c3d-0e1f2a3b4c5d",
+        "job_id": "9a8b7c6d-2222-4e5f-8a9b-1c2d3e4f5a6b",
+        "job_title": "Backend Developer",
+        "candidate_id": "2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f",
+        "employer_id": "7e6d5c4b-3333-4a1b-8c2d-3e4f5a6b7c8d",
+        "candidate_name": "Nguyễn Văn An",
+        "action": "Scheduled",
+        "scheduled_at": "2026-12-28T02:00:00Z",
+        "duration_minutes": 60,
+        "mode": "Online",
+        "location": "https://meet.google.com/abc-defg-hij",
+        "candidate_note": null,
+        "recipient_id": "2f0c6a1e-4b7d-4e55-9c1a-8d5b7a1e2c3f",
+        "recipient_email": "ung.vien@example.com"
+      }
+    }
+  ]
+}
