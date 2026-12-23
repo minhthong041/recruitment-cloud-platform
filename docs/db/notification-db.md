@@ -19,11 +19,11 @@ Dữ liệu thông báo nằm trong một bảng DynamoDB, ghi bởi Lambda `sqs
 | `user_id` | S | ✔ | Partition key |
 | `sk` | S | ✔ | Sort key. Thời gian lấy từ `occurred_at` của sự kiện (không phải lúc Lambda chạy) để retry ra đúng cùng key |
 | `notification_id` | S | ✔ | = `event_id` của sự kiện SQS |
-| `type` | S | ✔ | `APPLICATION_SUBMITTED`, `APPLICATION_STATUS_CHANGED` |
+| `type` | S | ✔ | `APPLICATION_SUBMITTED`, `APPLICATION_STATUS_CHANGED`, `INTERVIEW_CHANGED` |
 | `title` | S | ✔ | Tiêu đề hiển thị, ví dụ "Hồ sơ của bạn đã được duyệt" |
 | `content` | S | ✔ | Nội dung ngắn |
 | `link` | S | | Đường dẫn trên frontend: nhà tuyển dụng `/employer/applications/<application_id>`, ứng viên `/candidate/applications` |
-| `data` | M | | `application_id`, `job_id`, `job_title`, `old_status`, `new_status`, `candidate_name` (ApplicationSubmitted), `note` (nếu có) để frontend hiển thị; không lưu email |
+| `data` | M | | `application_id`, `job_id`, `job_title`, `old_status`, `new_status`, `candidate_name` (ApplicationSubmitted), `note` (nếu có) để frontend hiển thị; `INTERVIEW_CHANGED` thay `old_status`/`new_status` bằng `action`, `scheduled_at`, `duration_minutes`, `mode`, `location`, `candidate_note`; không lưu email |
 | `is_read` | BOOL | ✔ | Mặc định `false` |
 | `read_at` | S | | ISO 8601, khi người dùng đọc |
 | `unread_user_id` | S | | = `user_id` khi chưa đọc; **xóa thuộc tính này** khi đánh dấu đã đọc → item rời khỏi `unread-index` |
@@ -96,6 +96,7 @@ JSON Schema đầy đủ của từng sự kiện: [docs/events/](../events/READ
 |---|---|---|
 | `ApplicationSubmitted` | `employer_id` | `old_status = null`, `new_status = Pending`; có thêm `candidate_name` để ghi nội dung thông báo |
 | `ApplicationStatusChanged` | `candidate_id` | Có `old_status`, `new_status`; `note` (lời nhắn của nhà tuyển dụng) không bắt buộc |
+| `InterviewChanged` | `candidate_id` (Scheduled/Rescheduled/Cancelled), `employer_id` (Confirmed/Declined) | Giờ phỏng vấn UTC trong `scheduled_at`; Lambda ghi nội dung theo giờ Việt Nam |
 
 `recipient_email` do Application Service điền sẵn, vì Lambda chạy ngoài VPC nên không gọi được User Service qua Service Connect.
 Email ứng viên (`candidate_email`) và email nhà tuyển dụng đều lấy từ User Service (`GET /api/users/internal/{id}`) lúc nộp hồ sơ,

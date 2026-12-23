@@ -28,6 +28,15 @@ def status_changed():
     return _example("application-status-changed.schema.json")
 
 
+def interview_changed(action="Scheduled"):
+    event = _example("interview-changed.schema.json")
+    event["data"]["action"] = action
+    if action in ("Confirmed", "Declined"):
+        event["data"]["recipient_id"] = event["data"]["employer_id"]
+        event["data"]["recipient_email"] = "ntd@example.com"
+    return event
+
+
 def _record(message_id, body):
     if not isinstance(body, str):
         body = json.dumps(body, ensure_ascii=False)
@@ -113,6 +122,58 @@ def test_status_changed_event_notifies_candidate_with_note(aws):
     assert item["link"] == "/candidate/applications"
     [email] = _sent_emails()
     assert email.destinations["ToAddresses"] == ["ung.vien@example.com"]
+
+
+def test_interview_scheduled_notifies_candidate_in_vietnam_time(aws):
+    event = interview_changed()
+
+    assert _run(event) == {"batchItemFailures": []}
+
+    [item] = _items(aws)
+    assert item["user_id"] == event["data"]["candidate_id"]
+    assert item["type"] == "INTERVIEW_CHANGED"
+    assert item["title"] == "Bạn có lịch phỏng vấn mới"
+    # 02:00Z = 09:00 giờ Việt Nam
+    assert "09:00 28/12/2026 (giờ Việt Nam)" in item["content"]
+    assert "https://meet.google.com/abc-defg-hij" in item["content"]
+    assert item["data"]["action"] == "Scheduled"
+    assert item["data"]["duration_minutes"] == 60
+    assert "new_status" not in item["data"]
+    assert item["link"] == "/candidate/applications"
+    [email] = _sent_emails()
+    assert email.destinations["ToAddresses"] == ["ung.vien@example.com"]
+
+
+@pytest.mark.parametrize(
+    ("action", "title"),
+    [
+        ("Confirmed", "Ứng viên đã xác nhận lịch phỏng vấn"),
+        ("Declined", "Ứng viên đã từ chối lịch phỏng vấn"),
+    ],
+)
+def test_interview_response_notifies_employer(aws, action, title):
+    event = interview_changed(action)
+    event["data"]["candidate_note"] = "Em xin dời sang chiều."
+
+    assert _run(event) == {"batchItemFailures": []}
+
+    [item] = _items(aws)
+    assert item["user_id"] == event["data"]["employer_id"]
+    assert item["title"] == title
+    assert "Nguyễn Văn An" in item["content"]
+    assert "Lời nhắn: Em xin dời sang chiều." in item["content"]
+    assert item["data"]["candidate_note"] == "Em xin dời sang chiều."
+    assert item["link"] == f"/employer/applications/{event['data']['application_id']}"
+    [email] = _sent_emails()
+    assert email.destinations["ToAddresses"] == ["ntd@example.com"]
+
+
+def test_interview_cancelled_message(aws):
+    assert _run(interview_changed("Cancelled")) == {"batchItemFailures": []}
+
+    [item] = _items(aws)
+    assert item["title"] == "Lịch phỏng vấn của bạn đã bị hủy"
+    assert "đã bị hủy" in item["content"]
 
 
 def test_null_email_only_saves_in_app_notification(aws):
@@ -207,6 +268,15 @@ def _without(field):
         {**submitted(), "data": {**submitted()["data"], "recipient_id": "not-a-uuid"}},
         {**submitted(), "data": {**submitted()["data"], "recipient_email": "khong-co-a-cong"}},
         {**status_changed(), "data": {**status_changed()["data"], "new_status": "Done"}},
+        {**interview_changed(), "data": {**interview_changed()["data"], "action": "Moved"}},
+        {
+            **interview_changed(),
+            "data": {**interview_changed()["data"], "scheduled_at": "2026-12-28T09:00:00+07:00"},
+        },
+        {**interview_changed(), "data": {**interview_changed()["data"], "duration_minutes": 5}},
+        {**interview_changed(), "data": {**interview_changed()["data"], "mode": "Phone"}},
+        {**interview_changed(), "data": {**interview_changed()["data"], "candidate_note": 123}},
+        {**interview_changed(), "data": {**interview_changed()["data"], "location": ""}},
     ],
     ids=[
         "not-json",
@@ -221,6 +291,12 @@ def _without(field):
         "bad-recipient",
         "bad-email",
         "bad-status",
+        "bad-interview-action",
+        "interview-time-not-z",
+        "bad-duration",
+        "bad-mode",
+        "bad-candidate-note",
+        "empty-location",
     ],
 )
 def test_invalid_message_is_reported_and_not_saved(aws, body):
@@ -231,6 +307,13 @@ def test_invalid_message_is_reported_and_not_saved(aws, body):
 def test_recipient_must_match_event_role(aws):
     event = status_changed()
     event["data"]["recipient_id"] = event["data"]["employer_id"]
+
+    assert _run(event) == {"batchItemFailures": [{"itemIdentifier": "1"}]}
+
+
+def test_interview_response_must_go_to_employer(aws):
+    event = interview_changed("Confirmed")
+    event["data"]["recipient_id"] = event["data"]["candidate_id"]
 
     assert _run(event) == {"batchItemFailures": [{"itemIdentifier": "1"}]}
 
