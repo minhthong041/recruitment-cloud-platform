@@ -275,7 +275,12 @@ export default function ApplicationDetailPage() {
               Tải CV
             </Button>
             {actions.map((a) => (
-              <Button key={a.status} color={a.color} variant={a.variant} onClick={() => (a.schedule ? setScheduling(true) : setAction(a))}>
+              <Button
+                key={a.status}
+                color={a.color}
+                variant={a.variant}
+                onClick={() => (a.schedule ? setScheduling(true) : setAction(a))}
+              >
                 {a.label}
               </Button>
             ))}

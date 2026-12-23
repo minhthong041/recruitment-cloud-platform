@@ -55,7 +55,8 @@ function CandidateInterview({ applicationId, closed }) {
     try {
       const saved = await apiPost(`/api/applications/${applicationId}/interview/response`, {
         accept,
-        candidate_note: note.trim() || null,
+        // Lời nhắn chỉ đi kèm khi từ chối; xác nhận thì không gửi.
+        candidate_note: accept ? null : note.trim() || null,
       });
       notifications.show({
         color: "green",
@@ -109,7 +110,15 @@ function CandidateInterview({ applicationId, closed }) {
               error={noteError}
             />
             <Group gap="xs" justify="flex-end">
-              <Button variant="default" onClick={() => setDeclining(false)} disabled={sending !== null}>
+              <Button
+                variant="default"
+                onClick={() => {
+                  setDeclining(false);
+                  setNote("");
+                  setNoteError(null);
+                }}
+                disabled={sending !== null}
+              >
                 Quay lại
               </Button>
               <Button color="red" onClick={() => respond(false)} loading={sending === "decline"}>

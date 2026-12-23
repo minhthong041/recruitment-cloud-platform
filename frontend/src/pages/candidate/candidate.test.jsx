@@ -444,6 +444,21 @@ describe("lịch phỏng vấn của ứng viên", () => {
     });
   });
 
+  it("drops the decline note after going back and confirming", async () => {
+    const { fetch, dialog } = await openDetail({
+      [`GET ${INTERVIEW_PATH}`]: INTERVIEW,
+      [`POST ${INTERVIEW_PATH}/response`]: { ...INTERVIEW, status: "Confirmed" },
+    });
+
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Không tham gia được" }));
+    await userEvent.type(within(dialog).getByLabelText(/Lời nhắn cho nhà tuyển dụng/), "Xin dời sang chiều.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Quay lại" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Xác nhận tham gia" }));
+
+    expect(await within(dialog).findByText("Đã xác nhận tham gia")).toBeInTheDocument();
+    expect(callsTo(fetch, "POST", `${INTERVIEW_PATH}/response`)[0].body).toEqual({ accept: true, candidate_note: null });
+  });
+
   it("has no response buttons when there is no schedule or the application is closed", async () => {
     const { dialog } = await openDetail(
       { [`GET ${INTERVIEW_PATH}`]: INTERVIEW },
