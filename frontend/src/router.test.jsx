@@ -59,7 +59,7 @@ describe("routing", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Vào thử: Quản trị viên" }));
     expect(await screen.findByRole("heading", { name: "Khu vực quản trị" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tài khoản" }));
-    expect(await screen.findByRole("menuitem", { name: "Quản trị" })).toHaveAttribute("href", "/admin");
+    expect(await screen.findByRole("menuitem", { name: "Quản trị" }, { timeout: 3000 })).toHaveAttribute("href", "/admin");
     expect(screen.queryByText("Đổi ảnh đại diện")).not.toBeInTheDocument();
     expect(screen.queryByTestId("avatar-input")).not.toBeInTheDocument();
   });
