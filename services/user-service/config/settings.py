@@ -112,6 +112,7 @@ APPLICATION_SERVICE_TIMEOUT = float(os.environ.get("APPLICATION_SERVICE_TIMEOUT"
 # Bí mật dùng chung cho /api/users/internal/* (header X-Internal-Token).
 # Để trống thì API nội bộ luôn trả 403.
 INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "")
+COGNITO_USER_POOL_ID = os.environ.get("COGNITO_USER_POOL_ID", "")
 
 CORS_ALLOWED_ORIGINS = [
     o for o in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o
