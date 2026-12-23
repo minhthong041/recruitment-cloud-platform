@@ -76,6 +76,7 @@ const PolicyPage = lazyPage(() => import("./pages/PolicyPage.jsx"));
 const PrivacyPage = lazyPage(() => import("./pages/PrivacyPage.jsx"));
 const RegisterPage = lazyPage(() => import("./pages/RegisterPage.jsx"));
 const StatusPage = lazyPage(() => import("./pages/StatusPage.jsx"));
+const AccountsPage = lazyPage(() => import("./pages/admin/AccountsPage.jsx"));
 const AdminPage = lazyPage(() => import("./pages/admin/AdminPage.jsx"));
 
 // Bảng route và người phụ trách nội dung: docs/frontend/wireframes.md
@@ -103,7 +104,10 @@ export const routes = [
           {
             path: "/admin",
             element: <RequireRole role={ROLES.ADMIN} />,
-            children: [{ index: true, element: <AdminPage /> }],
+            children: [
+              { index: true, element: <AdminPage /> },
+              { path: "accounts", element: <AccountsPage /> },
+            ],
           },
           {
             element: <RequireRole />,
