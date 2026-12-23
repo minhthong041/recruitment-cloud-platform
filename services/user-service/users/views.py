@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import exceptions, status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -375,6 +376,28 @@ class WardListView(APIView):
     def get(self, request, code):
         province = get_object_or_404(Province, pk=code)
         return Response(WardSerializer(province.wards.all(), many=True).data)
+
+
+class AccountListView(APIView):
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        paginator = PageNumberPagination()
+        paginator.page_size = 20
+        users = User.objects.select_related("role").order_by("-created_at", "id")
+        page = paginator.paginate_queryset(users, request)
+        return paginator.get_paginated_response(
+            [
+                {
+                    "id": user.id,
+                    "email": user.email,
+                    "role": user.role.name,
+                    "is_active": user.is_active,
+                    "lock_reason": user.lock_reason,
+                }
+                for user in page
+            ]
+        )
 
 
 class AccountStatusView(APIView):

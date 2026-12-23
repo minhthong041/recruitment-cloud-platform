@@ -135,3 +135,17 @@ class AccountStatusTests(ApiTestCase):
         self.target.refresh_from_db()
         self.assertFalse(self.target.is_active)
         self.assertEqual(self.target.lock_reason, "Spam")
+
+
+class AccountListTests(ApiTestCase):
+    def test_only_admin_can_list_accounts(self):
+        url = "/api/users/accounts"
+        target = make_user(Role.CANDIDATE)
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.as_user(Role.EMPLOYER)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.as_user(Role.ADMIN)
+        data = self.client.get(url).json()
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["id"], str(target.id))
+        self.assertEqual(data["results"][0]["role"], "candidate")
