@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, apiGet, setIdentityHeadersProvider, setTokenProvider, setUnauthorizedHandler } from "../api/client.js";
 import * as cognito from "./cognito.js";
-import { isMockMode, ROLE_LABELS } from "./mode.js";
+import { isMockMode, ROLE_LABELS, ROLES } from "./mode.js";
 
 const STORAGE_KEY = "rcp.mockUser";
 const NO_ROLE = "Tài khoản chưa được gán vai trò, vui lòng thử lại sau hoặc liên hệ quản trị.";
@@ -10,12 +10,21 @@ const NO_ROLE = "Tài khoản chưa được gán vai trò, vui lòng thử lạ
 export const MOCK_SUBS = {
   candidate: "00000000-0000-4000-8000-000000000001",
   employer: "00000000-0000-4000-8000-000000000002",
+  admin: "00000000-0000-4000-8000-000000000003",
 };
+
+// Giống Identity.role của user-service, chỉ nhận đúng một vai trò nghiệp vụ.
+function resolveRole(user) {
+  const groups = user?.["cognito:groups"];
+  if (!Array.isArray(groups)) return null;
+  const roles = Object.values(ROLES).filter((role) => groups.includes(role));
+  return roles.length === 1 ? roles[0] : null;
+}
 
 /** Header danh tính thay cho API Gateway khi chạy local ở chế độ giả lập (xem setIdentityHeadersProvider). */
 export function mockIdentityHeaders(user) {
-  const role = user?.["cognito:groups"]?.[0];
-  if (!MOCK_SUBS[role]) return null;
+  const role = resolveRole(user);
+  if (!role) return null;
   return { "x-user-sub": MOCK_SUBS[role], "x-user-email": user.email, "x-user-groups": role };
 }
 
@@ -186,10 +195,9 @@ export function AuthProvider({ children }) {
   }, [isMock, logout]);
 
   const value = useMemo(() => {
-    const role = user?.["cognito:groups"]?.[0] ?? null;
     return {
       user,
-      role,
+      role: resolveRole(user),
       isAuthenticated: Boolean(user),
       isMock,
       cognitoReady,

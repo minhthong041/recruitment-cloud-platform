@@ -84,6 +84,13 @@ class JobSerializer(JobSummarySerializer):
         fields = [*JobSummarySerializer.Meta.fields, "description", "requirements", "updated_at"]
 
 
+class AdminJobSerializer(JobSummarySerializer):
+    """`JobSummary` kèm thời điểm gỡ, cho trang kiểm duyệt tin của quản trị viên."""
+
+    class Meta(JobSummarySerializer.Meta):
+        fields = [*JobSummarySerializer.Meta.fields, "removed_at"]
+
+
 # ---------- Tham số lọc của GET /api/jobs ----------
 
 
@@ -112,6 +119,10 @@ class JobFilterSerializer(serializers.Serializer):
 
 class MyJobFilterSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=JobStatus.choices, required=False, allow_blank=True)
+
+
+class AdminJobFilterSerializer(MyJobFilterSerializer):
+    q = serializers.CharField(required=False, allow_blank=True, max_length=200)
 
 
 class JobRemoveSerializer(serializers.Serializer):

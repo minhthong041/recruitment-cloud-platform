@@ -1,3 +1,4 @@
+import unicodedata
 from urllib.parse import urlsplit
 
 from django.db import IntegrityError, transaction
@@ -17,6 +18,8 @@ from .auth import HasInternalToken, IsAdmin, IsEmployer
 from .models import Currency, Job, JobSkill, JobStatus, Province, Skill, WorkModel
 from .serializers import (
     MAX_ID,
+    AdminJobFilterSerializer,
+    AdminJobSerializer,
     CurrencySerializer,
     InternalJobFilterSerializer,
     InternalOpenJobSerializer,
@@ -270,6 +273,23 @@ class JobDetailView(APIView):
             # Hai PATCH đồng thời của cùng chủ tin gộp thành lương không hợp lệ (CHECK ở database).
             raise exceptions.ValidationError({"detail": JOB_CHANGED}) from None
         return Response(JobSerializer(job_queryset().get(pk=job.pk)).data)
+
+
+class AdminJobListView(APIView):
+    """Mọi tin của mọi công ty, đủ bốn trạng thái, cho trang kiểm duyệt tin."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        params = validated_query(AdminJobFilterSerializer, request)
+        jobs = job_queryset()
+        if params.get("status"):
+            jobs = jobs.filter(status=params["status"])
+        # Chữ có dấu tổ hợp (NFD, thường gặp khi gõ trên macOS) phải khớp dữ liệu NFC.
+        text = unicodedata.normalize("NFC", params.get("q", ""))
+        if text:
+            jobs = jobs.filter(Q(title__icontains=text) | Q(company_name__icontains=text))
+        return paginated(request, jobs.order_by("-created_at", "-id"), AdminJobSerializer)
 
 
 class JobRemoveView(APIView):

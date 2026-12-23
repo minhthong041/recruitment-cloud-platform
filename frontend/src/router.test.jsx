@@ -54,6 +54,35 @@ const PAGES = [
 ];
 
 describe("routing", () => {
+  it("shows the admin menu and opens the admin area after login", async () => {
+    renderAt("/login");
+    await userEvent.click(await screen.findByRole("button", { name: "Vào thử: Quản trị viên" }));
+    expect(await screen.findByRole("heading", { name: "Khu vực quản trị" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Tài khoản" }));
+    expect(await screen.findByRole("menuitem", { name: "Quản trị" }, { timeout: 3000 })).toHaveAttribute("href", "/admin");
+    expect(screen.queryByText("Đổi ảnh đại diện")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("avatar-input")).not.toBeInTheDocument();
+  });
+
+  it("denies conflicting roles like user-service", async () => {
+    sessionStorage.setItem("rcp.mockUser", JSON.stringify({ name: "An", "cognito:groups": ["candidate", "admin"] }));
+    renderAt("/admin");
+    expect(await screen.findByText("403")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Quản trị", hidden: true })).not.toBeInTheDocument();
+  });
+
+  it.each(["candidate", "employer"])("hides the admin menu and shows 403 for %s", async (role) => {
+    renderAt("/admin", role);
+    expect(await screen.findByText("403")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Quản trị", hidden: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Khu vực quản trị" })).not.toBeInTheDocument();
+  });
+
+  it("requires login for guests visiting /admin", async () => {
+    renderAt("/admin");
+    expect(await screen.findByRole("heading", { name: "Đăng nhập" })).toBeInTheDocument();
+  });
+
   it("home is public", async () => {
     renderAt("/");
     expect(await screen.findByRole("heading", { name: "Bạn muốn làm việc gì?" })).toBeInTheDocument();

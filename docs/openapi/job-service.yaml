@@ -206,6 +206,38 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /api/jobs/admin:
+    get:
+      tags: [jobs]
+      summary: Quản trị viên xem mọi tin
+      operationId: listAdminJobs
+      description: |
+        Chỉ group `admin` (vai trò khác 403, chưa đăng nhập 401). Trả tin của mọi công ty, đủ bốn trạng thái
+        `Draft`, `Open`, `Closed`, `Removed`, kể cả tin `Open` đã quá hạn. Dùng cho trang kiểm duyệt tin (việc 76).
+        Sắp xếp như `GET /api/jobs/mine` (`created_at` giảm dần, trùng thì `id` giảm dần).
+        `status` sai giá trị hoặc `q` dài quá 200 ký tự trả 400.
+      parameters:
+        - name: q
+          in: query
+          description: |
+            Tìm trong tiêu đề hoặc tên công ty, khớp một phần, không phân biệt hoa/thường, có phân biệt dấu.
+            Khác `q` của `GET /api/jobs` (Full-text Search trên tiêu đề, mô tả, yêu cầu).
+          schema: { type: string, maxLength: 200 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/JobStatus" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminJobPage" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /api/jobs/stats:
     get:
       tags: [jobs]
@@ -615,6 +647,27 @@ components:
               type: string
               format: date-time
               description: Lần sửa gần nhất; lúc mới tạo bằng `created_at`.
+
+    AdminJob:
+      description: Một dòng trong danh sách tin của quản trị viên.
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          required: [removed_reason, removed_at]
+          properties:
+            removed_at:
+              type: [string, "null"]
+              format: date-time
+              description: Lúc admin gỡ tin; `null` nếu chưa bị gỡ.
+
+    AdminJobPage:
+      allOf:
+        - $ref: "#/components/schemas/JobPage"
+        - type: object
+          properties:
+            results:
+              type: array
+              items: { $ref: "#/components/schemas/AdminJob" }
 
     JobPage:
       type: object

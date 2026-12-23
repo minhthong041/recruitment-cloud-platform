@@ -1,6 +1,6 @@
 import { Alert, Anchor, Button, Card, PasswordInput, Stack, Text, TextInput } from "@mantine/core";
 import { isEmail, isNotEmpty, useForm } from "@mantine/form";
-import { IconAlertCircle, IconBriefcase, IconInfoCircle, IconUser } from "@tabler/icons-react";
+import { IconAlertCircle, IconBriefcase, IconInfoCircle, IconShield, IconUser } from "@tabler/icons-react";
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
@@ -22,6 +22,9 @@ function MockLogin() {
       </Button>
       <Button variant="light" leftSection={<IconBriefcase size={18} />} onClick={() => loginAs(ROLES.EMPLOYER)}>
         Vào thử: Nhà tuyển dụng
+      </Button>
+      <Button variant="light" leftSection={<IconShield size={18} />} onClick={() => loginAs(ROLES.ADMIN)}>
+        Vào thử: Quản trị viên
       </Button>
     </Stack>
   );
