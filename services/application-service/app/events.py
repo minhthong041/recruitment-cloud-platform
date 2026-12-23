@@ -10,6 +10,7 @@ Trên AWS quyền `sqs:SendMessage` lấy từ task role. Test thay client bằn
 """
 
 import asyncio
+import enum
 import json
 import logging
 import uuid
@@ -20,12 +21,13 @@ import boto3
 from botocore.config import Config
 
 from app.config import settings
-from app.models import Application
+from app.models import Application, Interview
 
 logger = logging.getLogger(__name__)
 
 APPLICATION_SUBMITTED = "ApplicationSubmitted"
 APPLICATION_STATUS_CHANGED = "ApplicationStatusChanged"
+INTERVIEW_CHANGED = "InterviewChanged"
 EVENT_VERSION = 1
 
 
@@ -90,6 +92,48 @@ def application_status_changed(
             "note": note,
             "recipient_id": str(application.candidate_id),
             "recipient_email": application.candidate_email or None,
+        },
+    )
+
+
+class InterviewAction(enum.StrEnum):
+    SCHEDULED = "Scheduled"
+    RESCHEDULED = "Rescheduled"
+    CANCELLED = "Cancelled"
+    CONFIRMED = "Confirmed"
+    DECLINED = "Declined"
+
+
+# Nhà tuyển dụng đặt/đổi/hủy → báo ứng viên; ứng viên trả lời → báo nhà tuyển dụng.
+EMPLOYER_ACTIONS = {InterviewAction.CONFIRMED, InterviewAction.DECLINED}
+
+
+def interview_changed(
+    application: Application,
+    interview: Interview,
+    action: InterviewAction,
+    occurred_at: datetime,
+    employer_email: str | None = None,
+) -> dict:
+    if action in EMPLOYER_ACTIONS:
+        recipient_id, recipient_email = application.employer_id, employer_email
+    else:
+        recipient_id = application.candidate_id
+        recipient_email = application.candidate_email or None
+    return _envelope(
+        INTERVIEW_CHANGED,
+        occurred_at,
+        {
+            **_common_data(application),
+            "candidate_name": application.candidate_name,
+            "action": action.value,
+            "scheduled_at": format_occurred_at(interview.scheduled_at),
+            "duration_minutes": interview.duration_minutes,
+            "mode": interview.mode.value,
+            "location": interview.location,
+            "candidate_note": interview.candidate_note,
+            "recipient_id": str(recipient_id),
+            "recipient_email": recipient_email,
         },
     )
 

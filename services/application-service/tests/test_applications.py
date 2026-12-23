@@ -520,6 +520,7 @@ def _validate_event(message):
     schema_file = {
         "ApplicationSubmitted": "application-submitted.schema.json",
         "ApplicationStatusChanged": "application-status-changed.schema.json",
+        "InterviewChanged": "interview-changed.schema.json",
     }[message["event_type"]]
     schema = json.loads((EVENTS_DIR / schema_file).read_text(encoding="utf-8"))
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(message)

@@ -7,6 +7,7 @@ viết bằng [JSON Schema 2020-12](https://json-schema.org/draft/2020-12/schema
 |---|---|---|---|
 | `ApplicationSubmitted` | [application-submitted.schema.json](application-submitted.schema.json) | Ứng viên nộp hồ sơ | `employer_id` |
 | `ApplicationStatusChanged` | [application-status-changed.schema.json](application-status-changed.schema.json) | Nhà tuyển dụng đổi trạng thái hồ sơ | `candidate_id` |
+| `InterviewChanged` | [interview-changed.schema.json](interview-changed.schema.json) | Đặt/đổi/hủy lịch phỏng vấn (`Scheduled`, `Rescheduled`, `Cancelled`); ứng viên trả lời (`Confirmed`, `Declined`) | `candidate_id` với 3 action đầu, `employer_id` với 2 action sau |
 
 Body của message SQS là đúng một object JSON theo schema (không bọc thêm lớp nào).
 Cách Lambda lưu thông báo và xử lý idempotent: [docs/db/notification-db.md](../db/notification-db.md).

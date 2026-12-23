@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.errors import install_error_handlers
-from app.routers import applications, health, internal, uploads
+from app.routers import applications, health, internal, interviews, uploads
 
 API_PREFIX = "/api/applications"
 
@@ -17,3 +17,4 @@ app.include_router(health.router, prefix=API_PREFIX)
 app.include_router(uploads.router, prefix=API_PREFIX)
 app.include_router(internal.router, prefix=API_PREFIX)
 app.include_router(applications.router, prefix=API_PREFIX)
+app.include_router(interviews.router, prefix=API_PREFIX)
