@@ -38,6 +38,15 @@ def validate_media_key(value, prefix, sub, field):
     return value
 
 
+class AccountFilterSerializer(serializers.Serializer):
+    q = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    role = serializers.ChoiceField(
+        choices=[Role.CANDIDATE, Role.EMPLOYER, Role.ADMIN], required=False
+    )
+    is_active = serializers.ChoiceField(choices=["true", "false"], required=False)
+    page = serializers.IntegerField(min_value=1, required=False)
+
+
 class LockAccountSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=500)
 
