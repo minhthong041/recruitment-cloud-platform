@@ -27,6 +27,8 @@ import { StatusBadge } from "../../components/StatusBadge.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
 import { formatDate, formatDateTime } from "../../utils/format.js";
 import { useOpenCv } from "../candidate/ApplicationDetailModal.jsx";
+import { useInterview } from "../../components/InterviewCard.jsx";
+import { EmployerInterviewCard, InterviewFormModal } from "./InterviewSection.jsx";
 
 export const NOTE_MAX_LENGTH = 1000;
 
@@ -46,7 +48,8 @@ export const STATUS_ACTIONS = [
     color: "violet",
     variant: "light",
     from: ["Pending", "Reviewed"],
-    confirm: "Chuyển hồ sơ sang phỏng vấn? Có thể ghi lịch phỏng vấn trong lời nhắn.",
+    // Mở form đặt lịch (POST /interview): API tự chuyển hồ sơ sang Interviewing.
+    schedule: true,
   },
   {
     status: "Rejected",
@@ -103,7 +106,7 @@ function StatusModal({ action, applicationId, onClose, onDone }) {
         <Text size="sm">{action.confirm}</Text>
         <Textarea
           label="Lời nhắn cho ứng viên"
-          description="Không bắt buộc, ví dụ lịch phỏng vấn hoặc lý do từ chối."
+          description="Không bắt buộc, ví dụ lý do từ chối hoặc bước tiếp theo."
           value={note}
           onChange={(e) => setNote(e.currentTarget.value)}
           maxLength={NOTE_MAX_LENGTH}
@@ -210,6 +213,8 @@ export default function ApplicationDetailPage() {
   );
   const { opening, openCv } = useOpenCv();
   const [action, setAction] = useState(null);
+  const [scheduling, setScheduling] = useState(false);
+  const interviewState = useInterview(id);
 
   const back = (
     <Button component={Link} to="/employer/applications" variant="subtle" leftSection={<IconArrowLeft size={16} />}>
@@ -240,6 +245,14 @@ export default function ApplicationDetailPage() {
     else reload();
   }
 
+  // Lịch đổi có thể kéo theo trạng thái hồ sơ (đặt lịch → Interviewing) nên tải lại cả hồ sơ.
+  function handleInterviewChanged(saved) {
+    setScheduling(false);
+    if (saved) interviewState.setData(saved);
+    else interviewState.reload();
+    reload();
+  }
+
   return (
     <>
       <PageHeader title={data.candidate_name} description={`Ứng tuyển: ${data.job_title}`} actions={back} />
@@ -262,7 +275,12 @@ export default function ApplicationDetailPage() {
               Tải CV
             </Button>
             {actions.map((a) => (
-              <Button key={a.status} color={a.color} variant={a.variant} onClick={() => setAction(a)}>
+              <Button
+                key={a.status}
+                color={a.color}
+                variant={a.variant}
+                onClick={() => (a.schedule ? setScheduling(true) : setAction(a))}
+              >
                 {a.label}
               </Button>
             ))}
@@ -313,6 +331,13 @@ export default function ApplicationDetailPage() {
           </Card>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }}>
+          <EmployerInterviewCard
+            applicationId={data.id}
+            status={data.status}
+            interviewState={interviewState}
+            onChanged={handleInterviewChanged}
+            onSchedule={() => setScheduling(true)}
+          />
           <Card withBorder padding="lg">
             <Text fw={600} mb="md">
               Lịch sử trạng thái
@@ -338,6 +363,13 @@ export default function ApplicationDetailPage() {
 
       {action && (
         <StatusModal action={action} applicationId={data.id} onClose={() => setAction(null)} onDone={handleDone} />
+      )}
+      {scheduling && (
+        <InterviewFormModal
+          applicationId={data.id}
+          onClose={() => setScheduling(false)}
+          onDone={handleInterviewChanged}
+        />
       )}
     </>
   );
