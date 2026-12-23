@@ -34,6 +34,7 @@ from .models import (
 from .serializers import (
     PHONE_TAKEN,
     WEBSITE_TAKEN,
+    AccountFilterSerializer,
     AddressSerializer,
     CandidateProfileSerializer,
     CompanyProfileSerializer,
@@ -378,13 +379,34 @@ class WardListView(APIView):
         return Response(WardSerializer(province.wards.all(), many=True).data)
 
 
+class AccountPagination(PageNumberPagination):
+    page_size = 20
+
+    def get_paginated_response(self, data):
+        response = super().get_paginated_response(data)
+        for key in ("next", "previous"):
+            if response.data[key]:
+                response.data[key] = response.data[key].removeprefix(
+                    self.request.build_absolute_uri("/").rstrip("/")
+                )
+        return response
+
+
 class AccountListView(APIView):
     permission_classes = [IsAuthenticated, IsAdmin]
 
     def get(self, request):
-        paginator = PageNumberPagination()
-        paginator.page_size = 20
+        filters = AccountFilterSerializer(data=request.query_params.dict())
+        filters.is_valid(raise_exception=True)
+        params = filters.validated_data
+        paginator = AccountPagination()
         users = User.objects.select_related("role").order_by("-created_at", "id")
+        if params.get("q"):
+            users = users.filter(email__icontains=params["q"])
+        if "role" in params:
+            users = users.filter(role__name=params["role"])
+        if "is_active" in params:
+            users = users.filter(is_active=params["is_active"] == "true")
         page = paginator.paginate_queryset(users, request)
         return paginator.get_paginated_response(
             [
