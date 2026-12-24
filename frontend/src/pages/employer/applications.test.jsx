@@ -412,6 +412,26 @@ describe("employer interview schedule", () => {
     });
     expect(await screen.findByText(/05\/01\/2099 14:00/)).toBeInTheDocument();
     expect(screen.queryByText("Xin dời sang chiều.")).not.toBeInTheDocument();
+    expect(screen.getByText("Đã đổi lịch, ứng viên sẽ được báo để xác nhận lại.")).toBeInTheDocument();
+  });
+
+  it("editing only the note does not claim the candidate must confirm again", async () => {
+    const fetch = mockApi({
+      [`GET /api/applications/${APP_ID}`]: { ...DETAIL, status: "Interviewing" },
+      [`GET /api/users/${CANDIDATE}/candidate-profile`]: PROFILE,
+      [`GET ${INTERVIEW_PATH}`]: { ...INTERVIEW, status: "Confirmed" },
+      [`PATCH ${INTERVIEW_PATH}`]: ({ body }) => ({ ...INTERVIEW, ...body, status: "Confirmed" }),
+    });
+    renderAt(`/employer/applications/${APP_ID}`);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Đổi lịch" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(/Dặn dò ứng viên/), "Mang CCCD");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Lưu lịch mới" }));
+
+    expect(await screen.findByText("Đã cập nhật ghi chú lịch phỏng vấn.")).toBeInTheDocument();
+    expect(callsTo(fetch, "PATCH", INTERVIEW_PATH)[0].body).toEqual({ note: "Mang CCCD" });
+    expect(screen.queryByText(/xác nhận lại/)).not.toBeInTheDocument();
   });
 
   it("cancels after confirmation and offers to schedule again", async () => {

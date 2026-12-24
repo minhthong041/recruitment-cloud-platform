@@ -75,6 +75,7 @@ export function InterviewFormModal({ applicationId, interview, onClose, onDone }
   async function submit(values) {
     const path = `/api/applications/${applicationId}/interview`;
     let saved;
+    let message = "Đã gửi lịch phỏng vấn cho ứng viên.";
     setSaving(true);
     try {
       if (editing) {
@@ -84,6 +85,10 @@ export function InterviewFormModal({ applicationId, interview, onClose, onDone }
           return;
         }
         saved = await apiPatch(path, changes);
+        // Chỉ sửa ghi chú: API giữ nguyên trạng thái và không báo ứng viên.
+        message = Object.keys(changes).some((key) => key !== "note")
+          ? "Đã đổi lịch, ứng viên sẽ được báo để xác nhận lại."
+          : "Đã cập nhật ghi chú lịch phỏng vấn.";
       } else {
         saved = await apiPost(path, toInterviewPayload(values));
       }
@@ -102,10 +107,7 @@ export function InterviewFormModal({ applicationId, interview, onClose, onDone }
     } finally {
       setSaving(false);
     }
-    notifications.show({
-      color: "green",
-      message: editing ? "Đã đổi lịch, ứng viên sẽ được báo để xác nhận lại." : "Đã gửi lịch phỏng vấn cho ứng viên.",
-    });
+    notifications.show({ color: "green", message });
     onDone(saved);
   }
 

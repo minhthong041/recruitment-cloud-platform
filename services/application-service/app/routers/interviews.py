@@ -224,6 +224,16 @@ async def create_interview(
     return result
 
 
+def _is_rescheduled(interview: Interview, changes: dict) -> bool:
+    """Chỉ đổi giờ, thời lượng, hình thức hoặc địa điểm mới là dời lịch; đổi `note` thì không."""
+
+    def current(field: str):
+        value = getattr(interview, field)
+        return _as_utc(value) if field == "scheduled_at" else value
+
+    return any(current(field) != value for field, value in changes.items() if field != "note")
+
+
 @router.patch("/{id}/interview", response_model=InterviewOut, tags=["employer"])
 async def update_interview(
     id: uuid.UUID,
@@ -249,12 +259,7 @@ async def update_interview(
 
     now = _now()
 
-    # Chỉ đổi giờ, thời lượng, hình thức hoặc địa điểm mới là dời lịch; đổi `note` thì giữ nguyên.
-    def _current(field):
-        value = getattr(interview, field)
-        return _as_utc(value) if field == "scheduled_at" else value
-
-    rescheduled = any(_current(f) != v for f, v in changes.items() if f != "note")
+    rescheduled = _is_rescheduled(interview, changes)
     for field, value in changes.items():
         setattr(interview, field, value)
     if rescheduled:
