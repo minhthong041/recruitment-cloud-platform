@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Pagination, Paper, Stack, Tabs, Text, TextInput, UnstyledButton } from "@mantine/core";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { apiGet } from "../../api/client.js";
 import { EmptyState } from "../../components/EmptyState.jsx";
@@ -47,6 +47,17 @@ export default function JobModerationPage() {
   // Chưa chọn tin: máy tính đọc sẵn tin đầu, điện thoại chỉ hiện danh sách (xem .split trong CSS).
   const selected = jobId ? jobs.find((job) => job.id === jobId) : jobs[0];
 
+  // Chỗ admin đang xem lúc này: request xong trễ thì so với đây để không kéo admin về thẻ, trang hoặc tin cũ.
+  const latest = useRef(null);
+  useEffect(() => {
+    latest.current = { view, jobId };
+    return () => {
+      latest.current = null;
+    };
+  }, [view, jobId]);
+  const leftView = () => latest.current?.view !== view;
+  const movedFrom = (id) => Boolean(latest.current?.jobId) && latest.current.jobId !== id;
+
   /** Đổi tham số trên URL; đổi bộ lọc thì về trang 1 và bỏ tin đang chọn. */
   function update(changes, options) {
     const next = new URLSearchParams(params);
@@ -69,6 +80,7 @@ export default function JobModerationPage() {
   function onDone(updated, message) {
     setNotice({ color: "teal", text: `${message} tin “${updated.title}”.` });
     reloadStats();
+    if (leftView()) return;
     if (tab === ALL) {
       setData((prev) => ({
         ...prev,
@@ -77,7 +89,6 @@ export default function JobModerationPage() {
       return;
     }
     // Tin không còn thuộc thẻ này: bỏ khỏi danh sách và mở tin kế tiếp.
-    moveFocus.current = true;
     const index = jobs.findIndex((job) => job.id === updated.id);
     const rest = jobs.filter((job) => job.id !== updated.id);
     if (!rest.length && page > 1) {
@@ -85,7 +96,10 @@ export default function JobModerationPage() {
       return;
     }
     setData((prev) => ({ ...prev, count: prev.count - 1, results: rest }));
-    update({ page: keepPage, job: rest[Math.min(index, rest.length - 1)]?.id }, { replace: true });
+    if (!movedFrom(updated.id)) {
+      moveFocus.current = true;
+      update({ page: keepPage, job: rest[Math.min(index, rest.length - 1)]?.id }, { replace: true });
+    }
     reload();
   }
 
@@ -98,12 +112,13 @@ export default function JobModerationPage() {
     } catch {
       return;
     }
-    setData(fresh);
     reloadStats();
+    if (leftView()) return;
+    setData(fresh);
     const row = fresh.results.find((item) => item.id === job.id);
     if (row?.status === job.status) return;
     setNotice({ color: "orange", text: `${message} Tin “${job.title}” đã đổi trạng thái; danh sách đã cập nhật.` });
-    if (!row) update({ page: keepPage }, { replace: true });
+    if (!row && !movedFrom(job.id)) update({ page: keepPage }, { replace: true });
   }
 
   return (
@@ -147,7 +162,8 @@ export default function JobModerationPage() {
                 <ul aria-label="Danh sách tin">
                   {jobs.map((job) => (
                     <li key={job.id}>
-                      <UnstyledButton className={classes.item} aria-current={job.id === selected?.id ? "true" : undefined}
+                      <UnstyledButton className={classes.item} data-selected={job.id === selected?.id || undefined}
+                        aria-current={job.id === jobId ? "true" : undefined}
                         onClick={() => select(job.id)}>
                         <span className={classes.itemTitle}>{job.title}</span>
                         <span className={classes.itemCompany}>{job.company_name}</span>

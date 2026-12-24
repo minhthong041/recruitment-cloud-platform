@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
@@ -228,4 +228,52 @@ it("drops a typed reason when switching to another job", async () => {
   await user.click(screen.getByRole("button", { name: /Tin b/ }));
   await user.click(await screen.findByText("Từ chối"));
   expect(screen.getByLabelText(/Lý do từ chối/)).toHaveValue("");
+});
+
+it("keeps the new tab when a stale reload finishes after switching tabs", async () => {
+  let finishReload;
+  const calls = [];
+  mockApi({
+    [`GET ${list}`]: ({ query }) => {
+      calls.push(query.get("status"));
+      if (query.get("status") === "Closed") return { count: 1, results: [{ ...job, id: "c", title: "Tin đã đóng", status: "Closed" }] };
+      if (calls.length === 1) return { count: 1, results: [{ ...job, status: "Pending" }] };
+      return new Promise((resolve) => { finishReload = () => resolve({ count: 0, results: [] }); });
+    },
+    "POST /api/jobs/001/approve": jsonResponse(400, { detail: "Tin không còn chờ duyệt." }),
+  });
+  const { router, user } = open("/admin/jobs");
+  await user.click(await screen.findByText("Duyệt và đăng"));
+  await waitFor(() => expect(finishReload).toBeDefined());
+  await user.click(screen.getByRole("tab", { name: /Đã đóng/ }));
+  expect(await screen.findByRole("article", { name: "Tin đã đóng" })).toBeInTheDocument();
+  await act(async () => finishReload());
+  expect(screen.getByRole("article", { name: "Tin đã đóng" })).toBeInTheDocument();
+  expect(router.state.location.search).toBe("?status=Closed");
+});
+
+it.each([
+  ["another job", "?job=b", async (user) => user.click(screen.getByRole("button", { name: /Tin b/ }))],
+  ["another tab", "?status=Closed", async (user) => user.click(screen.getByRole("tab", { name: /Đã đóng/ }))],
+])("does not pull the admin back after moving to %s while approving", async (_, search, move) => {
+  let finish;
+  mockApi({
+    [`GET ${list}`]: { count: 3, results: ["a", "c", "b"].map((id) => ({ ...job, id, title: `Tin ${id}`, status: "Pending" })) },
+    "POST /api/jobs/a/approve": () => new Promise((resolve) => { finish = () => resolve({ ...job, id: "a", title: "Tin a" }); }),
+  });
+  const { router, user } = open("/admin/jobs");
+  await user.click(await screen.findByText("Duyệt và đăng"));
+  await move(user);
+  await act(async () => finish());
+  expect(await screen.findByText("Đã duyệt và đăng tin “Tin a”.")).toBeInTheDocument();
+  expect(router.state.location.search).toBe(search);
+});
+
+it("marks a job as current only after it is opened", async () => {
+  mockApi({ [`GET ${list}`]: { count: 1, results: [{ ...job, status: "Pending" }] } });
+  const { user } = open("/admin/jobs");
+  const item = await screen.findByRole("button", { name: /Frontend/ });
+  expect(item).not.toHaveAttribute("aria-current");
+  await user.click(item);
+  expect(item).toHaveAttribute("aria-current", "true");
 });

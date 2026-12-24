@@ -60,7 +60,7 @@
   background: var(--mantine-color-gray-0);
 }
 
-.item[aria-current] {
+.item[data-selected] {
   background: var(--mantine-color-peacock-0);
   box-shadow: inset 4px 0 0 var(--mantine-color-peacock-7);
 }
@@ -161,7 +161,7 @@
     border-right: 0;
   }
 
-  .item[aria-current] {
+  .item[data-selected] {
     background: none;
     box-shadow: none;
   }
