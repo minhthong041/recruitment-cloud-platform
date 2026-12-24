@@ -468,6 +468,15 @@ describe("lịch phỏng vấn của ứng viên", () => {
     expect(within(dialog).queryByRole("button", { name: "Xác nhận tham gia" })).not.toBeInTheDocument();
   });
 
+  it("hides response buttons for a pending schedule that is already past", async () => {
+    const { dialog } = await openDetail({
+      [`GET ${INTERVIEW_PATH}`]: { ...INTERVIEW, scheduled_at: "2020-01-05T02:00:00Z" },
+    });
+    expect(await within(dialog).findByText(/Lịch đã qua giờ/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Xác nhận tham gia" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Không tham gia được" })).not.toBeInTheDocument();
+  });
+
   it("shows nothing about interviews before one is scheduled", async () => {
     const { dialog } = await openDetail({});
     expect(await within(dialog).findByRole("button", { name: "Xem CV đã nộp" })).toBeInTheDocument();

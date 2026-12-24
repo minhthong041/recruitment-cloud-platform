@@ -78,7 +78,10 @@ function CandidateInterview({ applicationId, closed }) {
     }
   }
 
-  const canRespond = interview.status === "Proposed" && !closed;
+  const pending = interview.status === "Proposed" && !closed;
+  // Lịch đã qua giờ thì API trả 409 khi trả lời → ẩn nút, chờ nhà tuyển dụng đổi lịch.
+  const expired = pending && new Date(interview.scheduled_at).getTime() <= Date.now();
+  const canRespond = pending && !expired;
   return (
     <Card withBorder padding="md">
       <Stack gap="sm">
@@ -126,6 +129,11 @@ function CandidateInterview({ applicationId, closed }) {
               </Button>
             </Group>
           </Stack>
+        )}
+        {expired && (
+          <Text size="xs" c="dimmed">
+            Lịch đã qua giờ. Nhà tuyển dụng sẽ liên hệ hoặc gửi lịch mới.
+          </Text>
         )}
         {interview.status === "Declined" && (
           <Text size="xs" c="dimmed">
