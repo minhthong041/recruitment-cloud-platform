@@ -16,6 +16,7 @@ Chi tiết từng trường lấy theo `docs/openapi`. Tên component trong khun
 | `/companies/:id` | Hồ sơ công ty | Công khai | A – Thủy |
 | `/login`, `/register` | Đăng nhập, đăng ký (chọn vai trò) | Khách | C – Thông |
 | `/notifications` | Thông báo | Đã đăng nhập | B – Lưu |
+| `/account/password` | Đổi mật khẩu (mật khẩu hiện tại + mật khẩu mới, Cognito ChangePassword); mở từ menu avatar | Đã đăng nhập | B – Lưu |
 | `/candidate/profile` | Hồ sơ ứng viên: thông tin, kỹ năng, kinh nghiệm, địa chỉ | `candidate` | B – Lưu (việc 25) |
 | `/candidate/applications` | Hồ sơ đã nộp | `candidate` | B – Lưu |
 | `/candidate/recommendations` | Chuyển sang `/jobs?view=recommended` (trang cũ, giữ cho link cũ) | `candidate` | B – Lưu |
@@ -49,7 +50,7 @@ Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡])
   `favicon.ico` và các PNG trong `frontend/public` (khai báo ở `index.html`).
 - Logo luôn về trang chủ `/`. Đã đăng nhập: avatar góc phải mở menu tài khoản: avatar + tên + vai trò, [Đổi ảnh đại diện],
   các trang theo vai trò (ứng viên: Hồ sơ của tôi · Việc đã nộp · Gợi ý việc làm; nhà tuyển dụng: Công ty · Tin tuyển dụng ·
-  Hồ sơ nhận được), Đăng xuất.
+  Hồ sơ nhận được), Đổi mật khẩu (`/account/password`, cả ba vai trò), Đăng xuất.
   Đổi ảnh: upload qua `POST /api/applications/uploads` rồi `PUT` lại hồ sơ với key mới (ứng viên `avatar_key`, nhà tuyển dụng
   `logo_key` của công ty); chưa có hồ sơ thì chuyển tới trang hồ sơ. Avatar góc phải hiện ảnh mới ngay. Form hồ sơ đang mở nhận
   key mới qua sự kiện `rcp:avatar-changed`, nên bấm "Lưu" sau đó không đặt lại ảnh cũ.

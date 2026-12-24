@@ -13,6 +13,7 @@ import {
   signIn,
   signOut,
   signUp,
+  updatePassword,
 } from "aws-amplify/auth";
 
 /** Cấu hình Amplify từ biến môi trường; thiếu biến thì trả false (trang báo chưa cấu hình). */
@@ -81,6 +82,14 @@ export async function confirmPasswordReset(email, code, newPassword) {
   await confirmResetPassword({ username: email, confirmationCode: code, newPassword });
 }
 
+/**
+ * Đổi mật khẩu khi đang đăng nhập (Cognito ChangePassword, dùng access token của phiên hiện tại).
+ * Phiên hiện tại vẫn giữ nguyên; các thiết bị khác dùng tới khi token của chúng hết hạn.
+ */
+export async function changePassword(oldPassword, newPassword) {
+  await updatePassword({ oldPassword, newPassword });
+}
+
 export async function logout() {
   await signOut();
 }
@@ -135,6 +144,12 @@ export const CONFIRM_RESET_MESSAGES = {
   InvalidParameterException: "Thông tin không hợp lệ, vui lòng kiểm tra mã và mật khẩu mới.",
   UserNotFoundException: "Mã xác nhận không đúng.",
   NotAuthorizedException: "Không đặt lại được mật khẩu cho tài khoản này, vui lòng liên hệ quản trị.",
+};
+
+// Đổi mật khẩu khi đang đăng nhập: NotAuthorizedException là mật khẩu hiện tại sai.
+export const CHANGE_PASSWORD_MESSAGES = {
+  NotAuthorizedException: "Mật khẩu hiện tại không đúng.",
+  InvalidParameterException: "Thông tin không hợp lệ, vui lòng kiểm tra lại mật khẩu.",
 };
 
 /** Lỗi Cognito/Amplify → câu tiếng Việt cho người dùng. `overrides` thay câu theo từng luồng. */

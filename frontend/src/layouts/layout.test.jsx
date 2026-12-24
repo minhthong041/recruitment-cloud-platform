@@ -243,6 +243,16 @@ describe("Header", () => {
     expect(await screen.findByRole("menuitem", { name: "Đăng xuất", hidden: true })).toBeInTheDocument();
   });
 
+  it.each(["candidate", "employer", "admin"])("%s avatar menu links to change password", async (role) => {
+    mockApi({});
+    renderAt("/about", role);
+    await userEvent.click(await screen.findByRole("button", { name: "Tài khoản" }));
+    expect(await screen.findByRole("menuitem", { name: "Đổi mật khẩu", hidden: true })).toHaveAttribute(
+      "href",
+      "/account/password",
+    );
+  });
+
   it("employer avatar opens a menu with job posts and received applications", async () => {
     mockApi({});
     const router = renderAt("/about", "employer");

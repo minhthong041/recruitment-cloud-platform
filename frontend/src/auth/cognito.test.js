@@ -11,6 +11,7 @@ vi.mock("aws-amplify/auth", () => ({
   signIn: vi.fn(),
   signOut: vi.fn(),
   signUp: vi.fn(),
+  updatePassword: vi.fn(),
 }));
 
 const { Amplify } = await import("aws-amplify");
@@ -175,6 +176,20 @@ describe("password reset", () => {
     await expect(cognito.confirmPasswordReset("a@example.com", "000000", "Abcdefg1")).rejects.toMatchObject({
       name: "CodeMismatchException",
     });
+  });
+});
+
+describe("changePassword", () => {
+  it("updates the password of the signed-in user", async () => {
+    amplifyAuth.updatePassword.mockResolvedValue(undefined);
+    await cognito.changePassword("Oldpass1", "Newpass1");
+    expect(amplifyAuth.updatePassword).toHaveBeenCalledWith({ oldPassword: "Oldpass1", newPassword: "Newpass1" });
+  });
+
+  it("maps a wrong current password to its own message", () => {
+    expect(cognito.cognitoErrorMessage(named("NotAuthorizedException"), cognito.CHANGE_PASSWORD_MESSAGES)).toBe(
+      "Mật khẩu hiện tại không đúng.",
+    );
   });
 });
 

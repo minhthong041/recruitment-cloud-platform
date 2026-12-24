@@ -155,6 +155,12 @@ export function AuthProvider({ children }) {
     [],
   );
 
+  const changePassword = useCallback(
+    (oldPassword, newPassword) =>
+      translated(() => cognito.changePassword(oldPassword, newPassword), cognito.CHANGE_PASSWORD_MESSAGES),
+    [],
+  );
+
   // Phiên hết hạn (API trả 401 hoặc không làm mới được token): AppLayout thấy cờ này thì chuyển về /login.
   const [sessionExpired, setSessionExpired] = useState(false);
   const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
@@ -210,6 +216,7 @@ export function AuthProvider({ children }) {
       resendCode,
       requestPasswordReset,
       confirmPasswordReset,
+      changePassword,
       sessionExpired,
       clearSessionExpired,
     };
@@ -226,6 +233,7 @@ export function AuthProvider({ children }) {
     resendCode,
     requestPasswordReset,
     confirmPasswordReset,
+    changePassword,
     sessionExpired,
     clearSessionExpired,
   ]);
