@@ -40,6 +40,7 @@ import { useMyAvatar } from "../hooks/useMyAvatar.js";
 import { useUnreadCount } from "../hooks/useUnreadCount.js";
 import classes from "./AppLayout.module.css";
 import { scrollKey } from "../utils/scroll.js";
+import { AdminLayout, isAdminPath } from "./AdminLayout.jsx";
 import { SiteFooter } from "./SiteFooter.jsx";
 
 // Đứng trước các mục theo vai trò.
@@ -286,11 +287,27 @@ function PageLoader() {
   );
 }
 
-/** Khung chung của mọi trang: header (logo, menu, chuông, avatar mở menu tài khoản), phần thân và footer. */
+/**
+ * Khung chung của mọi trang: header (logo, menu, chuông, avatar mở menu tài khoản), phần thân và footer.
+ * Quản trị viên ở /admin dùng khung riêng (AdminLayout).
+ */
 export function AppLayout() {
   const [opened, { toggle, close }] = useDisclosure(false);
   const avatar = useMyAvatar();
+  const { role } = useAuth();
+  const { pathname } = useLocation();
   useRedirectOnSessionExpired();
+
+  if (role === ROLES.ADMIN && isAdminPath(pathname)) {
+    return (
+      <AdminLayout account={<AccountArea avatar={avatar} />}>
+        <ScrollRestoration getKey={scrollKey} />
+        <Suspense fallback={<PageLoader />}>
+          <Outlet />
+        </Suspense>
+      </AdminLayout>
+    );
+  }
 
   return (
     <AppShell header={{ height: 60 }} bg="gray.0">

@@ -79,8 +79,7 @@ const RegisterPage = lazyPage(() => import("./pages/RegisterPage.jsx"));
 const StatusPage = lazyPage(() => import("./pages/StatusPage.jsx"));
 const AccountsPage = lazyPage(() => import("./pages/admin/AccountsPage.jsx"));
 const JobModerationPage = lazyPage(() => import("./pages/admin/JobModerationPage.jsx"));
-const AdminPage = lazyPage(() => import("./pages/admin/AdminPage.jsx"));
-const StatsPage = lazyPage(() => import("./pages/admin/StatsPage.jsx"));
+const OverviewPage = lazyPage(() => import("./pages/admin/OverviewPage.jsx"));
 
 // Bảng route và người phụ trách nội dung: docs/frontend/wireframes.md
 export const routes = [
@@ -108,10 +107,11 @@ export const routes = [
             path: "/admin",
             element: <RequireRole role={ROLES.ADMIN} />,
             children: [
-              { index: true, element: <AdminPage /> },
+              { index: true, element: <OverviewPage /> },
               { path: "jobs", element: <JobModerationPage /> },
               { path: "accounts", element: <AccountsPage /> },
-              { path: "stats", element: <StatsPage /> },
+              // Trang thống kê cũ: nay nằm trong Tổng quan.
+              { path: "stats", element: <Navigate to="/admin" replace /> },
             ],
           },
           {

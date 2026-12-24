@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, expect, it, vi } from "vitest";
@@ -57,11 +57,22 @@ describe("routing", () => {
   it("shows the admin menu and opens the admin area after login", async () => {
     renderAt("/login");
     await userEvent.click(await screen.findByRole("button", { name: "Vào thử: Quản trị viên" }));
-    expect(await screen.findByRole("heading", { name: "Khu vực quản trị" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Tổng quan" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tài khoản" }));
     expect(await screen.findByRole("menuitem", { name: "Quản trị", hidden: true })).toHaveAttribute("href", "/admin");
     expect(screen.queryByText("Đổi ảnh đại diện")).not.toBeInTheDocument();
     expect(screen.queryByTestId("avatar-input")).not.toBeInTheDocument();
+  });
+
+  it("uses the admin shell only inside /admin", async () => {
+    renderAt("/admin/accounts", "admin");
+    const nav = within(await screen.findByRole("navigation", { name: "Quản trị" }));
+    expect(nav.getByRole("link", { name: "Tài khoản" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "Tổng quan" })).not.toHaveAttribute("aria-current");
+    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Xem trang tuyển dụng" }));
+    expect(await screen.findByRole("contentinfo")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Quản trị" })).not.toBeInTheDocument();
   });
 
   it("denies conflicting roles like user-service", async () => {
@@ -75,7 +86,7 @@ describe("routing", () => {
     renderAt("/admin", role);
     expect(await screen.findByText("403")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Quản trị", hidden: true })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Khu vực quản trị" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Tổng quan" })).not.toBeInTheDocument();
   });
 
   it("requires login for guests visiting /admin", async () => {
