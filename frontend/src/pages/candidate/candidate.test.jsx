@@ -466,6 +466,8 @@ describe("lịch phỏng vấn của ứng viên", () => {
     );
     expect(await within(dialog).findByText("Mang CCCD")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Xác nhận tham gia" })).not.toBeInTheDocument();
+    expect(within(dialog).getByText("Hồ sơ đã có kết quả")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Chờ bạn xác nhận")).not.toBeInTheDocument();
   });
 
   it("hides response buttons for a pending schedule that is already past", async () => {

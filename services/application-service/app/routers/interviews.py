@@ -51,6 +51,16 @@ def _must_be_future(value: datetime | None) -> datetime | None:
     return value.astimezone(UTC) if value is not None else None
 
 
+def _strip_location(value: str | None) -> str | None:
+    # min_length=1 vẫn nhận chuỗi chỉ có dấu cách → bỏ khoảng trắng hai đầu rồi kiểm lại.
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        raise ValueError("Địa điểm không được để trống.")
+    return value
+
+
 class InterviewCreate(BaseModel):
     scheduled_at: AwareDatetime
     duration_minutes: int = Field(ge=15, le=480)
@@ -59,6 +69,7 @@ class InterviewCreate(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
     _future = field_validator("scheduled_at")(_must_be_future)
+    _location = field_validator("location")(_strip_location)
 
 
 class InterviewUpdate(BaseModel):
@@ -70,6 +81,7 @@ class InterviewUpdate(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
     _future = field_validator("scheduled_at")(_must_be_future)
+    _location = field_validator("location")(_strip_location)
 
 
 class InterviewResponse(BaseModel):

@@ -152,6 +152,7 @@ def test_can_schedule_again_after_cancel(env):
         ({"duration_minutes": 481}, "duration_minutes"),
         ({"mode": "Phone"}, "mode"),
         ({"location": ""}, "location"),
+        ({"location": "   "}, "location"),
     ],
 )
 def test_invalid_schedule_returns_400_by_field(env, overrides, field):
@@ -296,8 +297,13 @@ def test_reschedule_mode_requires_location(env):
 
 @pytest.mark.parametrize(
     "body",
-    [{}, {"duration_minutes": None}, {"scheduled_at": "2000-01-01T00:00:00Z"}],
-    ids=["empty", "null-required", "past"],
+    [
+        {},
+        {"duration_minutes": None},
+        {"scheduled_at": "2000-01-01T00:00:00Z"},
+        {"location": " \t "},
+    ],
+    ids=["empty", "null-required", "past", "blank-location"],
 )
 def test_reschedule_invalid_body_returns_400(env, body):
     application_id = _application(env)
@@ -306,6 +312,15 @@ def test_reschedule_invalid_body_returns_400(env, body):
     response = env.client.patch(_url(application_id), json=body, headers=_employer(env))
 
     assert response.status_code == 400
+
+
+def test_schedule_strips_location(env):
+    application_id = _application(env)
+
+    response = _schedule(env, application_id, location="  Tầng 5, 12 Lê Lợi  ")
+
+    assert response.status_code == 201
+    assert response.json()["location"] == "Tầng 5, 12 Lê Lợi"
 
 
 def test_reschedule_without_active_interview_returns_404(env):

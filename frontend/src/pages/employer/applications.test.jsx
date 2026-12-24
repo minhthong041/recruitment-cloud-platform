@@ -464,4 +464,16 @@ describe("employer interview schedule", () => {
     expect(screen.queryByRole("button", { name: "Đổi lịch" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Hủy lịch" })).not.toBeInTheDocument();
   });
+
+  it("does not show a pending schedule as awaiting the candidate once closed", async () => {
+    mockApi({
+      [`GET /api/applications/${APP_ID}`]: { ...DETAIL, status: "Rejected" },
+      [`GET /api/users/${CANDIDATE}/candidate-profile`]: PROFILE,
+      [`GET ${INTERVIEW_PATH}`]: INTERVIEW,
+    });
+    renderAt(`/employer/applications/${APP_ID}`);
+
+    expect(await screen.findByText("Hồ sơ đã có kết quả")).toBeInTheDocument();
+    expect(screen.queryByText("Chờ ứng viên xác nhận")).not.toBeInTheDocument();
+  });
 });
