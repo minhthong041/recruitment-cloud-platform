@@ -24,6 +24,9 @@ Chi tiết từng trường lấy theo `docs/openapi`. Tên component trong khun
 | `/employer/jobs/new`, `/employer/jobs/:id/edit` | Đăng / sửa tin | `employer` | A – Thủy |
 | `/employer/applications` | Hồ sơ nhận được | `employer` | B – Lưu |
 | `/employer/applications/:id` | Chi tiết hồ sơ: duyệt / từ chối, tải CV | `employer` | B – Lưu |
+| `/admin` | Tổng quan: tin chờ duyệt mới nhất và số liệu (`/admin/stats` cũ chuyển về đây) | `admin` | C – Thông |
+| `/admin/jobs` | Kiểm duyệt tin: `?status`, `?q`, `?page`, `?job` (tin đang đọc) | `admin` | C – Thông |
+| `/admin/accounts` | Tài khoản: tìm, lọc, khóa, mở khóa | `admin` | C – Thông |
 | `/status` | Trạng thái 4 service (không có trong menu) | Mọi người | C – Thông |
 | `*` | 404 | Mọi người | C – Thông |
 
@@ -55,6 +58,10 @@ Desktop (từ 75em, 1200px trở lên; hẹp hơn thì menu thu vào nút [≡])
 - Khách: Trang chủ · Về chúng tôi · Việc làm.
 - Menu ứng viên: Trang chủ · Về chúng tôi · Việc làm · Hồ sơ của tôi · Việc đã nộp.
 - Menu nhà tuyển dụng: Trang chủ · Về chúng tôi · Việc làm · Công ty · Tin tuyển dụng · Hồ sơ nhận được.
+- Khu vực quản trị (`/admin`, vai trò `admin`) dùng khung riêng `AdminLayout`: menu bên nền peacock đậm (Tổng quan, Kiểm duyệt tin
+  kèm số tin chờ duyệt, Tài khoản, Xem trang tuyển dụng), không có menu công khai và footer; dưới 62em menu thu vào ngăn kéo.
+  Trang Kiểm duyệt chia hai cột: danh sách bên trái, nội dung và nút xử lý bên phải; mặc định mở thẻ Chờ duyệt, xử lý xong thì mở
+  tin kế tiếp. Dưới 62em hiện danh sách trước, bấm một tin mới hiện nội dung.
 - Footer nền peacock: JobStream + 3 biểu tượng YouTube, Facebook, Instagram; Liên hệ (email nhóm trưởng, số điện thoại, địa chỉ
   97 Man Thiện); Về JobStream (Về chúng tôi, Tin tức, Cơ hội nghề nghiệp); Điều khoản (Chính sách → `/policy`, Bảo mật → `/privacy`);
   dòng bản quyền. Mục chưa có trang (Tin tức, Cơ hội nghề nghiệp) hiện dạng chữ, không làm link.

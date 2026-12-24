@@ -1,14 +1,16 @@
-import { Alert, Badge, Button, Group, Modal, Pagination, Stack, Table, NativeSelect, Text, Textarea, TextInput } from "@mantine/core";
+import { Alert, Badge, Button, Group, Modal, Pagination, Paper, Stack, Table, NativeSelect, Text, Textarea, TextInput } from "@mantine/core";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { apiGet, apiPatch } from "../../api/client.js";
+import { ROLE_LABELS } from "../../auth/mode.js";
 import { EmptyState } from "../../components/EmptyState.jsx";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
+import classes from "./AccountsPage.module.css";
 
-const roles = { candidate: "Ứng viên", employer: "Nhà tuyển dụng", admin: "Quản trị viên" };
+const PAGE_SIZE = 20;
 
 export default function AccountsPage() {
   const [params, setParams] = useSearchParams();
@@ -58,71 +60,79 @@ export default function AccountsPage() {
 
   return (
     <Stack>
-      <PageHeader title="Quản lý tài khoản" />
-      <Group align="end">
-        <form onSubmit={(event) => {
-          event.preventDefault();
-          update("q", event.currentTarget.elements.email.value.trim());
-        }}>
-          <Group align="end" gap="xs">
-            <TextInput key={q} label="Tìm theo email" name="email" defaultValue={q} maxLength={200}
-              placeholder="Nhập một phần email" />
-            <Button type="submit">Tìm</Button>
-          </Group>
-        </form>
-        <NativeSelect label="Vai trò" value={role} onChange={(e) => update("role", e.currentTarget.value)}
-          data={[{ value: "", label: "Tất cả vai trò" },
-            ...Object.entries(roles).map(([value, label]) => ({ value, label }))]} />
-        <NativeSelect label="Trạng thái" value={active} onChange={(e) => update("is_active", e.currentTarget.value)}
-          data={[
-            { value: "", label: "Tất cả trạng thái" },
-            { value: "true", label: "Đang hoạt động" },
-            { value: "false", label: "Đã khóa" },
-          ]} />
-        <Button variant="subtle" onClick={() => setParams({})}>Xóa bộ lọc</Button>
-      </Group>
-      {loading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={reload} /> :
-        !data?.results.length ? <EmptyState title={q || role || active ? "Không tìm thấy tài khoản phù hợp" : "Chưa có tài khoản"} /> : (
-          <>
-            <Table.ScrollContainer minWidth={620}>
-              <Table verticalSpacing="md" highlightOnHover>
-                <Table.Thead>
-                  <Table.Tr>
-                    {["Email", "Vai trò", "Trạng thái", "Thao tác"].map((label) =>
-                      <Table.Th key={label}>{label}</Table.Th>)}
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {data.results.map((user) => (
-                    <Table.Tr key={user.id}>
-                      <Table.Td>{user.email}</Table.Td>
-                      <Table.Td>{roles[user.role] ?? user.role}</Table.Td>
-                      <Table.Td maw={320}>
-                        <Badge color={user.is_active ? "teal" : "red"}>
-                          {user.is_active ? "Đang hoạt động" : "Đã khóa"}
-                        </Badge>
-                        {!user.is_active && <Text size="sm" style={{ overflowWrap: "anywhere" }}>{user.lock_reason}</Text>}
-                      </Table.Td>
-                      <Table.Td>
-                        {user.role !== "admin" && (
-                          <Button size="xs" variant="light" color={user.is_active ? "red" : "blue"}
-                            onClick={() => {
-                              setTarget(user);
-                              setReason("");
-                              setFailure("");
-                            }}>
-                            {user.is_active ? "Khóa" : "Mở khóa"}
-                          </Button>
-                        )}
-                      </Table.Td>
+      <PageHeader title="Tài khoản" description="Khóa tài khoản vi phạm và mở lại khi cần." />
+      <Paper withBorder>
+        <Group align="end" className={classes.filters}>
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            update("q", event.currentTarget.elements.email.value.trim());
+          }}>
+            <Group align="end" gap="xs">
+              <TextInput key={q} label="Tìm theo email" name="email" defaultValue={q} maxLength={200}
+                placeholder="Nhập một phần email" />
+              <Button type="submit" variant="default">Tìm</Button>
+            </Group>
+          </form>
+          <NativeSelect label="Vai trò" value={role} onChange={(e) => update("role", e.currentTarget.value)}
+            data={[{ value: "", label: "Tất cả vai trò" },
+              ...Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))]} />
+          <NativeSelect label="Trạng thái" value={active} onChange={(e) => update("is_active", e.currentTarget.value)}
+            data={[
+              { value: "", label: "Tất cả trạng thái" },
+              { value: "true", label: "Đang hoạt động" },
+              { value: "false", label: "Đã khóa" },
+            ]} />
+          {(q || role || active) && <Button variant="subtle" onClick={() => setParams({})}>Xóa bộ lọc</Button>}
+        </Group>
+        {loading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={reload} /> :
+          !data?.results.length ? <EmptyState title={q || role || active ? "Không tìm thấy tài khoản phù hợp" : "Chưa có tài khoản"} /> : (
+            <>
+              <Table.ScrollContainer minWidth={620}>
+                <Table verticalSpacing="sm" horizontalSpacing="lg" highlightOnHover>
+                  <Table.Thead>
+                    <Table.Tr>
+                      {["Email", "Vai trò", "Trạng thái", "Thao tác"].map((label) =>
+                        <Table.Th key={label}>{label}</Table.Th>)}
                     </Table.Tr>
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
-            {data.count > 20 && <Pagination total={Math.ceil(data.count / 20)} value={page} onChange={(value) => update("page", value)} />}
-          </>
-        )}
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {data.results.map((user) => (
+                      <Table.Tr key={user.id}>
+                        <Table.Td fw={600} style={{ overflowWrap: "anywhere" }}>{user.email}</Table.Td>
+                        <Table.Td>{ROLE_LABELS[user.role] ?? user.role}</Table.Td>
+                        <Table.Td maw={320}>
+                          <Badge variant="light" color={user.is_active ? "teal" : "red"}>
+                            {user.is_active ? "Đang hoạt động" : "Đã khóa"}
+                          </Badge>
+                          {!user.is_active && <Text size="sm" mt={4} style={{ overflowWrap: "anywhere" }}>{user.lock_reason}</Text>}
+                        </Table.Td>
+                        <Table.Td>
+                          {user.role !== "admin" && (
+                            <Button size="xs" variant="light" color={user.is_active ? "red" : "peacock"}
+                              aria-label={`${user.is_active ? "Khóa" : "Mở khóa"} ${user.email}`}
+                              onClick={() => {
+                                setTarget(user);
+                                setReason("");
+                                setFailure("");
+                              }}>
+                              {user.is_active ? "Khóa" : "Mở khóa"}
+                            </Button>
+                          )}
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+              <Group justify="space-between" className={classes.footer}>
+                <Text size="sm" c="gray.7">{data.count.toLocaleString("vi-VN")} tài khoản</Text>
+                {data.count > PAGE_SIZE && (
+                  <Pagination total={Math.ceil(data.count / PAGE_SIZE)} value={page} onChange={(value) => update("page", value)} />
+                )}
+              </Group>
+            </>
+          )}
+      </Paper>
       <Modal opened={!!target} onClose={() => !saving && setTarget(null)}
         title={target?.is_active ? "Khóa tài khoản" : "Mở khóa tài khoản"}>
         {target && (
@@ -139,7 +149,7 @@ export default function AccountsPage() {
               {failure && <Alert role="alert" color="red">{failure}</Alert>}
               <Group justify="end">
                 <Button variant="default" disabled={saving} onClick={() => setTarget(null)}>Hủy</Button>
-                <Button type="submit" loading={saving} color={target.is_active ? "red" : "blue"}
+                <Button type="submit" loading={saving} color={target.is_active ? "red" : "peacock"}
                   disabled={target.is_active && !reason.trim()}>Xác nhận</Button>
               </Group>
             </Stack>

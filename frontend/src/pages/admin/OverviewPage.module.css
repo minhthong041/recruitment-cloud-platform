@@ -1,0 +1,136 @@
+.queue {
+  overflow: hidden;
+}
+
+.jobs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 9rem;
+  gap: 2px var(--mantine-spacing-lg);
+  padding: 14px var(--mantine-spacing-lg);
+  border-top: 1px solid var(--mantine-color-gray-2);
+  color: inherit;
+  font-size: var(--mantine-font-size-sm);
+  text-decoration: none;
+}
+
+.job:hover {
+  background: var(--mantine-color-peacock-0);
+}
+
+.job:focus-visible {
+  outline: 2px solid var(--mantine-color-peacock-7);
+  outline-offset: -2px;
+}
+
+.jobTitle {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.jobCompany {
+  overflow-wrap: anywhere;
+}
+
+.jobTime {
+  color: var(--mantine-color-gray-7);
+  text-align: right;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.section {
+  padding: var(--mantine-spacing-lg);
+}
+
+.section + .section {
+  border-left: 1px solid var(--mantine-color-gray-2);
+}
+
+.total {
+  margin-top: 4px;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin: 10px 0 14px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--mantine-color-gray-2);
+}
+
+.bar span {
+  flex-basis: 0;
+  min-width: 4px;
+}
+
+.counts {
+  margin: 0;
+}
+
+.notes {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mantine-color-gray-2);
+}
+
+.count {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 0;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.count dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.count dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+@media (max-width: 62em) {
+  .stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .section + .section {
+    border-top: 1px solid var(--mantine-color-gray-2);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 48em) {
+  .job {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .jobTime {
+    text-align: left;
+  }
+}

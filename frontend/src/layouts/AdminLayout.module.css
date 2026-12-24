@@ -1,0 +1,65 @@
+.rail {
+  background: var(--mantine-color-peacock-9);
+  color: var(--mantine-color-white);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  margin-bottom: var(--mantine-spacing-xl);
+}
+
+/* Logo có nét đậm, cần nền sáng để đọc được trên menu tối. */
+.mark {
+  padding: 3px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-white);
+}
+
+.link {
+  min-height: 44px;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-color-peacock-1);
+}
+
+.link:hover {
+  background: var(--mantine-color-peacock-8);
+}
+
+.link[data-active],
+.link[data-active]:hover {
+  background: var(--mantine-color-white);
+  color: var(--mantine-color-peacock-9);
+  font-weight: 600;
+}
+
+.siteLink {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: auto;
+  padding: 12px;
+  color: var(--mantine-color-peacock-1);
+}
+
+.drawerHeader {
+  background: var(--mantine-color-peacock-9);
+}
+
+.drawerClose {
+  color: var(--mantine-color-white);
+}
+
+.drawerClose:hover {
+  background: var(--mantine-color-peacock-8);
+}
+
+.brand:focus-visible,
+.link:focus-visible,
+.siteLink:focus-visible,
+.drawerClose:focus-visible {
+  outline: 2px solid var(--mantine-color-white);
+  outline-offset: 2px;
+}
