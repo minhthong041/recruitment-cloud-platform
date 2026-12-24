@@ -9,6 +9,7 @@ export default function AdminPage() {
         title="Khu vực quản trị"
         description="Quản lý tài khoản, kiểm duyệt tin tuyển dụng và theo dõi thống kê trên JobStream."
       />
+      <Button component={Link} to="/admin/stats">Thống kê</Button>
       <Button component={Link} to="/admin/accounts">Quản lý tài khoản</Button>
     </Stack>
   );
