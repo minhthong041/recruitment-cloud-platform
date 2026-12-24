@@ -32,7 +32,7 @@ const PILLARS = [
   {
     icon: IconEye,
     title: "Cam kết",
-    text: "Giao diện gọn, dùng tốt trên cả điện thoại. Thông tin tin tuyển dụng rõ ràng: mức lương, địa điểm, kỹ năng cần có. Dữ liệu tài khoản được bảo vệ, chỉ bạn và nhà tuyển dụng bạn nộp hồ sơ mới xem được.",
+    text: "Giao diện gọn, dùng tốt trên cả điện thoại. Thông tin tin tuyển dụng rõ ràng: mức lương, địa điểm, kỹ năng cần có. Hồ sơ và CV của bạn được bảo vệ, chỉ bạn và nhà tuyển dụng bạn nộp hồ sơ mới xem được.",
   },
 ];
 
