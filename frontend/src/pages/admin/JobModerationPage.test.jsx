@@ -91,7 +91,8 @@ it("denies employer access before loading the list", async () => {
 });
 
 it.each(["approve", "reject"])("reviews a pending job via %s after reading its content", async (action) => {
-  const pending = { ...job, status: "Pending", description: "Viết API", requirements: "Biết Python" };
+  const pending = { ...job, status: "Pending", description: "Viết API", requirements: "Biết Python",
+    work_model: "hybrid", employment_type: "FullTime", salary_min: "20000000.00", salary_max: null, currency: "VND" };
   const path = `/api/jobs/${job.id}/${action}`;
   const fetch = mockApi({
     [`GET ${list}`]: { count: 1, results: [pending] },
@@ -101,6 +102,8 @@ it.each(["approve", "reject"])("reviews a pending job via %s after reading its c
   await user.click(await screen.findByText("Xem và duyệt"));
   expect(await screen.findByText("Viết API")).toBeInTheDocument();
   expect(screen.getByText("Biết Python")).toBeInTheDocument();
+  expect(screen.getByText("Kết hợp · Toàn thời gian")).toBeInTheDocument();
+  expect(screen.getByText("Lương: Từ 20.000.000 VND")).toBeInTheDocument();
   if (action === "reject") {
     await user.click(screen.getByText("Từ chối"));
     expect(await screen.findByText("Vui lòng nhập lý do từ chối.")).toBeInTheDocument();

@@ -69,6 +69,27 @@ class ReviewTests(ApiTestCase):
             self.client.post(url + "/remove", {"reason": "X"}, format="json").status_code, 404
         )
 
+    def test_owner_withdraws_pending_job_then_edits_and_resubmits(self):
+        owner = self.as_user()
+        # Tin quá hạn vẫn rút được, để sửa hạn nộp rồi gửi lại.
+        job = make_job(owner, status="Pending", deadline=today() - timedelta(days=1))
+        url = f"/api/jobs/{job.pk}"
+        for body in ({"title": "Sửa"}, {"status": "Draft", "title": "Sửa"}, {"status": "Closed"}):
+            self.assertEqual(self.client.patch(url, body, format="json").status_code, 400)
+        self.as_user()
+        self.assertEqual(
+            self.client.patch(url, {"status": "Draft"}, format="json").status_code, 404
+        )
+        self.as_user(sub=owner)
+        res = self.client.patch(url, {"status": "Draft"}, format="json")
+        self.assertEqual((res.status_code, res.json()["status"]), (200, "Draft"))
+        self.as_user("admin")
+        self.assertEqual(self.client.post(url + "/approve").status_code, 400)
+        self.as_user(sub=owner)
+        body = {"status": "Pending", "title": "Sửa", "deadline": str(today())}
+        res = self.client.patch(url, body, format="json")
+        self.assertEqual((res.json()["status"], res.json()["title"]), ("Pending", "Sửa"))
+
     def test_expired_submission_must_be_rejected(self):
         job = make_job(status="Pending", deadline=today() - timedelta(days=1))
         self.as_user("admin")

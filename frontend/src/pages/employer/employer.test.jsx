@@ -166,6 +166,23 @@ describe("Tin của tôi", () => {
     );
   });
 
+  it("withdraws a pending job back to draft", async () => {
+    let job = { ...JOB, status: "Pending" };
+    const fetch = mockApi({
+      "GET /api/jobs/mine": () => page([job]),
+      [`PATCH /api/jobs/${JOB.id}`]: ({ body }) => (job = { ...job, ...body }),
+    });
+    renderAt("/employer/jobs");
+    const user = userEvent.setup();
+
+    const withdraw = await screen.findByRole("button", { name: "Rút về nháp" });
+    expect(screen.queryByRole("link", { name: "Sửa" })).toBeNull();
+    await user.click(withdraw);
+
+    expect(await screen.findByRole("link", { name: "Sửa" })).toBeInTheDocument();
+    expect(callsTo(fetch, "PATCH", `/api/jobs/${JOB.id}`)[0].body).toEqual({ status: "Draft" });
+  });
+
   it("locks the action menu while publishing so a double click sends one PATCH", async () => {
     let finish;
     const fetch = mockApi({

@@ -10,6 +10,8 @@ import { RichText } from "../../components/RichText.jsx";
 import { StatusBadge } from "../../components/StatusBadge.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
 import { formatDate } from "../../utils/format.js";
+import { EMPLOYMENT_TYPE_LABELS, WORK_MODEL_LABELS } from "../../utils/jobs.js";
+import { formatSalary } from "../../utils/salary.js";
 
 const PAGE_SIZE = 20;
 const filters = [
@@ -48,9 +50,15 @@ function ReviewJob({ job, onClose, onReviewed }) {
     <Modal opened size="lg" title="Xét duyệt tin" onClose={() => !busy && onClose()}>
       <Stack style={{ overflowWrap: "anywhere" }}>
         <Text fw={700}>{job.title} · {job.company_name}</Text>
-        <Text size="sm">{[job.province?.name, job.work_model, job.employment_type].filter(Boolean).join(" · ")}</Text>
+        <Text size="sm">
+          {[
+            job.province?.name,
+            WORK_MODEL_LABELS[job.work_model] ?? job.work_model,
+            EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type,
+          ].filter(Boolean).join(" · ")}
+        </Text>
         <Text size="sm">Hạn nộp: {job.deadline ? formatDate(job.deadline) : "Không giới hạn"}</Text>
-        <Text size="sm">Lương: {job.salary_min ?? "—"} – {job.salary_max ?? "—"} {job.currency}</Text>
+        <Text size="sm">Lương: {formatSalary(job)}</Text>
         <Text size="sm">Kỹ năng: {job.skills?.map((skill) => skill.name).join(", ") || "Chưa nêu"}</Text>
         <Text fw={600}>Mô tả công việc</Text>
         <RichText>{job.description}</RichText>

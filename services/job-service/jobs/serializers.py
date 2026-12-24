@@ -11,7 +11,7 @@ MAX_ID = 2**31 - 1  # skills.id là int4 (AutoField); lớn hơn thì PostgreSQL
 # Chuyển trạng thái hợp lệ của tin (đứng yên cùng trạng thái không phải là chuyển).
 ALLOWED_TRANSITIONS = {
     JobStatus.DRAFT: {JobStatus.PENDING},
-    JobStatus.PENDING: set(),
+    JobStatus.PENDING: {JobStatus.DRAFT},  # chủ tin rút lại để sửa; duyệt là việc của admin
     JobStatus.OPEN: {JobStatus.CLOSED},
     JobStatus.CLOSED: set(),
     JobStatus.REMOVED: set(),
@@ -246,7 +246,12 @@ class JobWriteSerializer(serializers.Serializer):
     def validate(self, attrs):
         instance = self.instance
         if instance is not None and instance.status == JobStatus.PENDING:
-            raise serializers.ValidationError("Tin đang chờ duyệt, không thể chỉnh sửa.")
+            # Chỉ được rút về nháp; sửa nội dung lúc này sẽ khác với bản admin đang xem.
+            if attrs != {"status": JobStatus.DRAFT}:
+                raise serializers.ValidationError(
+                    "Tin đang chờ duyệt, hãy rút về nháp trước khi sửa."
+                )
+            return attrs
         if attrs.get("status") == JobStatus.CLOSED and len(attrs) > 1:
             raise serializers.ValidationError("Không thể vừa sửa nội dung vừa đóng tin.")
         if instance is not None and instance.status == JobStatus.REMOVED:

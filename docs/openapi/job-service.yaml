@@ -377,7 +377,8 @@ paths:
       description: |
         Chỉ chủ tin (`employer_id = sub`). Gửi trường nào sửa trường đó; body rỗng không đổi gì.
         Chủ tin được gửi duyệt (Draft → Pending, kể cả khi client cũ gửi Open) hoặc đóng tin Open.
-        Sửa nội dung Open tự chuyển về Pending. Không thể vừa đóng vừa sửa. Pending chỉ admin được xét duyệt.
+        Sửa nội dung Open tự chuyển về Pending. Không thể vừa đóng vừa sửa.
+        Tin Pending: chủ tin chỉ được rút về nháp (chỉ gửi `status = Draft`); thay đổi khác trả 400. Duyệt hoặc từ chối là việc của admin.
         Tin `Closed` hoặc `Removed` không sửa được nữa (400, mọi request, kể cả chỉ gửi `status`). Nhà tuyển dụng không tự
         đặt `status = Removed` được (400) và không mở lại được tin đã bị gỡ.
         Không phải chủ tin: tin `Draft`, `Pending` hoặc không tồn tại trả 404 (không lộ bản nháp của người khác), tin đã công khai

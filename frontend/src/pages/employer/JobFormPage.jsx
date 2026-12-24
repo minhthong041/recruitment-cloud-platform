@@ -149,7 +149,7 @@ function JobForm({ catalog, job, needCompany }) {
               Cần tạo hồ sơ công ty trước khi đăng tin. <Anchor component={Link} to="/employer/company">Tạo hồ sơ công ty</Anchor>
             </Alert>
           )}
-          {pending && <Alert>Tin đang chờ duyệt. Bạn có thể sửa sau khi có kết quả.</Alert>}
+          {pending && <Alert>Tin đang chờ duyệt. Muốn sửa, hãy rút tin về nháp ở trang Tin tuyển dụng.</Alert>}
           {isDraft && job?.rejection_reason && <Alert color="red">Lý do từ chối: {job.rejection_reason}</Alert>}
           {job?.status === "Open" && <Alert>Khi lưu, tin sẽ tạm ẩn cho đến khi được duyệt lại.</Alert>}
           {closed && !pending && (
