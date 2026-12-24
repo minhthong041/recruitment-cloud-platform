@@ -61,7 +61,7 @@
 
 .bannerLead {
   margin-top: var(--mantine-spacing-md);
-  white-space: nowrap;
+  text-wrap: balance;
   font-size: var(--mantine-font-size-lg);
   line-height: 1.6;
   color: var(--mantine-color-peacock-0);
@@ -157,7 +157,7 @@
   padding-left: clamp(0px, 12vw, 160px);
 }
 
-/* Hàng con số: ba cột, số lớn, chú thích ngắn, ngăn bằng vạch dọc. */
+/* Ba bước dùng: ba cột, số thứ tự lớn, chú thích ngắn, ngăn bằng vạch dọc. */
 .stats {
   list-style: none;
   margin: 0;
@@ -237,7 +237,7 @@
 /* Đội ngũ. */
 .team {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--mantine-spacing-lg);
   margin-top: var(--mantine-spacing-xl);
 }

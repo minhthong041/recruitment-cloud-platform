@@ -4,35 +4,35 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import classes from "./AboutPage.module.css";
 
-// Nội dung tóm gọn theo docs/project_overview.md.
+// Giới thiệu trang web cho người dùng: JobStream làm được gì cho ứng viên và nhà tuyển dụng.
 const STATEMENTS = [
   "Tìm đúng việc, tuyển đúng người.",
-  "Kiến trúc vi dịch vụ, mỗi phần độc lập.",
-  "Vận hành hoàn toàn trên đám mây AWS.",
+  "Nộp hồ sơ trong vài phút.",
+  "Biết kết quả ngay khi có.",
 ];
 
-// Số đếm từ repo (12/2026): dòng mã Python/JS/Terraform (làm tròn xuống), test pytest + Django + vitest, khối resource Terraform.
-const STATS = [
-  { value: 20000, plus: true, label: "Dòng mã nguồn" },
-  { value: 728, label: "Bài kiểm thử tự động" },
-  { value: 113, label: "Tài nguyên AWS trong Terraform" },
+// Ba bước của ứng viên trên JobStream.
+const STEPS = [
+  { value: "01", label: "Tìm việc theo từ khóa, tỉnh thành, kỹ năng" },
+  { value: "02", label: "Nộp hồ sơ kèm CV và thư giới thiệu" },
+  { value: "03", label: "Nhận thông báo kết quả và lịch phỏng vấn" },
 ];
 
 const PILLARS = [
   {
-    icon: IconEye,
-    title: "Tầm nhìn",
-    text: "Trở thành nơi tìm việc gọn gàng cho mọi ngành nghề, từ kế toán, bán hàng tới lập trình. Hệ thống được thiết kế để chạy ổn định khi lượng người dùng tăng, mỗi dịch vụ mở rộng riêng mà không kéo theo phần còn lại.",
-  },
-  {
     icon: IconTarget,
-    title: "Sứ mệnh",
-    text: "Giúp ứng viên tìm đúng việc và nộp hồ sơ chỉ trong vài phút, nhận thông báo ngay khi có kết quả. Giúp nhà tuyển dụng đăng tin nhanh, nhận đúng hồ sơ cần đọc và duyệt ngay trên một màn hình.",
+    title: "Ứng viên",
+    text: "Tìm việc ở mọi ngành nghề, từ kế toán, bán hàng tới lập trình. Lưu hồ sơ một lần rồi nộp cho nhiều tin, theo dõi trạng thái từng hồ sơ, xác nhận lịch phỏng vấn và nhận gợi ý việc làm hợp với mình.",
   },
   {
     icon: IconRocket,
-    title: "Cách làm",
-    text: "Thiết kế API trước rồi mới viết mã. Mỗi dịch vụ giữ cơ sở dữ liệu riêng, trao đổi qua API hoặc hàng đợi sự kiện. Hạ tầng khai báo bằng Terraform, mọi thay đổi đều qua kiểm thử tự động trước khi lên AWS.",
+    title: "Nhà tuyển dụng",
+    text: "Tạo trang công ty, đăng tin tuyển dụng trong vài phút. Xem hồ sơ ứng viên, duyệt hoặc từ chối và đặt lịch phỏng vấn ngay trên một màn hình. Ứng viên được báo qua thông báo và email.",
+  },
+  {
+    icon: IconEye,
+    title: "Cam kết",
+    text: "Giao diện gọn, dùng tốt trên cả điện thoại. Thông tin tin tuyển dụng rõ ràng: mức lương, địa điểm, kỹ năng cần có. Dữ liệu tài khoản được bảo vệ, chỉ bạn và nhà tuyển dụng bạn nộp hồ sơ mới xem được.",
   },
 ];
 
@@ -40,6 +40,7 @@ const TEAM = [
   { initials: "TT", name: "Thanh Thủy", lines: ["Tài khoản, tin tuyển dụng", "Màn hình nhà tuyển dụng"] },
   { initials: "NL", name: "Nhật Lưu", lines: ["Nộp hồ sơ, gợi ý, thông báo", "Màn hình ứng viên"] },
   { initials: "MT", name: "Minh Thông", lines: ["Nhóm trưởng, hạ tầng AWS", "CI/CD, giao diện, đăng nhập"] },
+  { initials: "HQ", name: "Hoàng Quân", lines: ["Khu vực quản trị", "Khóa tài khoản, kiểm duyệt tin, thống kê"] },
 ];
 
 const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
@@ -82,49 +83,25 @@ function Reveal({ as: Tag = "div", delay = 0, className = "", children, ...rest 
   );
 }
 
-/** Số đếm từ 0 lên `target` khi `active`; không có chuyển động thì trả ngay số cuối. */
-function useCountUpValue(target, active, duration) {
-  const [value, setValue] = useState(() => (canAnimate() ? 0 : target));
-  useEffect(() => {
-    if (!active || !canAnimate()) return undefined;
-    let frame;
-    const start = performance.now();
-    const tick = (now) => {
-      const progress = Math.min(1, (now - start) / duration);
-      setValue(Math.round(target * (1 - (1 - progress) ** 3)));
-      if (progress < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, active, duration]);
-  return value;
-}
-
-const formatNumber = (n, plus) => `${n.toLocaleString("vi-VN")}${plus ? "+" : ""}`;
-
-function Stats() {
+function Steps() {
   const ref = useRef(null);
   const inView = useInView(ref);
   return (
-    <section aria-label="Con số" ref={ref}>
-      <ul className={classes.stats}>
-        {STATS.map((stat, i) => (
+    <section aria-label="Cách hoạt động" ref={ref}>
+      <ol className={classes.stats}>
+        {STEPS.map((step, i) => (
           <li
-            key={stat.label}
+            key={step.value}
             className={`${classes.reveal} ${inView ? classes.shown : ""} ${classes.stat}`}
             style={{ "--reveal-delay": `${i * 150}ms` }}
           >
-            <StatValue target={stat.value} plus={stat.plus} active={inView} />
-            <Text className={classes.statLabel}>{stat.label}</Text>
+            <span className={classes.statValue}>{step.value}</span>
+            <Text className={classes.statLabel}>{step.label}</Text>
           </li>
         ))}
-      </ul>
+      </ol>
     </section>
   );
-}
-
-function StatValue({ target, plus, active }) {
-  return <span className={classes.statValue}>{formatNumber(useCountUpValue(target, active, 1400), plus)}</span>;
 }
 
 /** Sơ đồ đường đi của request trong banner: vẽ ra một lần khi mở trang. */
@@ -173,7 +150,7 @@ function ArchitectureArt() {
   );
 }
 
-/** Trang "Về chúng tôi": banner, ba câu định vị, con số, tầm nhìn – sứ mệnh, đội ngũ. Mỗi phần hiện dần khi cuộn tới. */
+/** Trang "Về chúng tôi": banner, ba câu định vị, ba bước dùng, dành cho ứng viên – nhà tuyển dụng, đội ngũ. Mỗi phần hiện dần khi cuộn tới. */
 export default function AboutPage() {
   return (
     <div className={classes.page}>
@@ -189,7 +166,7 @@ export default function AboutPage() {
           <Title order={1} className={classes.bannerTitle}>
             Về JobStream
           </Title>
-          <Text className={classes.bannerLead}>Nền tảng tuyển dụng trên AWS, đồ án của ba sinh viên.</Text>
+          <Text className={classes.bannerLead}>Nơi ứng viên tìm việc, nhà tuyển dụng tìm người.</Text>
           <Group gap="sm" mt="xl">
             <Button component={Link} to="/jobs" variant="white" size="md">
               Xem việc làm
@@ -210,9 +187,9 @@ export default function AboutPage() {
         ))}
       </section>
 
-      <Stats />
+      <Steps />
 
-      <section aria-label="Tầm nhìn và sứ mệnh" className={classes.pillars}>
+      <section aria-label="Dành cho ai" className={classes.pillars}>
         {PILLARS.map(({ icon: Icon, title, text }) => (
           <Reveal key={title} className={classes.pillar}>
             <div className={classes.pillarHead}>

@@ -204,12 +204,19 @@ describe("RouteErrorPage", () => {
 });
 
 describe("Header", () => {
-  it("employer menu: Trang chủ, Về chúng tôi, Việc làm before role pages", async () => {
+  it("employer menu: Trang chủ, Việc làm, role pages, then Về chúng tôi last", async () => {
     mockApi({});
     renderAt("/about", "employer");
     await screen.findByRole("heading", { name: "Về JobStream" });
 
-    expect(navLabels()).toEqual(["Trang chủ", "Về chúng tôi", "Việc làm", "Công ty", "Tin tuyển dụng", "Hồ sơ nhận được"]);
+    expect(navLabels()).toEqual([
+      "Trang chủ",
+      "Việc làm",
+      "Công ty",
+      "Tin tuyển dụng",
+      "Hồ sơ nhận được",
+      "Về chúng tôi",
+    ]);
   });
 
   it("candidate menu no longer has the recommendations page", async () => {
@@ -217,7 +224,7 @@ describe("Header", () => {
     renderAt("/about", "candidate");
     await screen.findByRole("heading", { name: "Về JobStream" });
 
-    expect(navLabels()).toEqual(["Trang chủ", "Về chúng tôi", "Việc làm", "Hồ sơ của tôi", "Việc đã nộp"]);
+    expect(navLabels()).toEqual(["Trang chủ", "Việc làm", "Hồ sơ của tôi", "Việc đã nộp", "Về chúng tôi"]);
   });
 
   it("logo links home", async () => {

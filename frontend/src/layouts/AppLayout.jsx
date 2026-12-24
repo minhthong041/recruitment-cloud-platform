@@ -44,9 +44,11 @@ import { SiteFooter } from "./SiteFooter.jsx";
 // Đứng trước các mục theo vai trò.
 const PUBLIC_LINKS = [
   { to: "/", label: "Trang chủ", end: true },
-  { to: "/about", label: "Về chúng tôi", end: true },
   { to: "/jobs", label: "Việc làm" },
 ];
+
+// Luôn đứng cuối thanh menu, sau cả các mục theo vai trò.
+const ABOUT_LINK = { to: "/about", label: "Về chúng tôi", end: true };
 
 const ROLE_LINKS = {
   [ROLES.CANDIDATE]: [
@@ -74,7 +76,8 @@ const ADMIN_LINK = { to: "/admin", label: "Quản trị", icon: IconShield };
 function useMenuLinks(avatar = false) {
   const { role } = useAuth();
   const links = (avatar ? MENU_LINKS : ROLE_LINKS)[role] ?? [];
-  return [...(avatar ? [] : PUBLIC_LINKS), ...links, ...(role === ROLES.ADMIN ? [ADMIN_LINK] : [])];
+  if (avatar) return [...links, ...(role === ROLES.ADMIN ? [ADMIN_LINK] : [])];
+  return [...PUBLIC_LINKS, ...links, ...(role === ROLES.ADMIN ? [ADMIN_LINK] : []), ABOUT_LINK];
 }
 
 /** Mục menu đang mở: khớp đúng đường dẫn (end) hoặc là tiền tố, ví dụ /employer/jobs/new thuộc "Tin tuyển dụng". */
