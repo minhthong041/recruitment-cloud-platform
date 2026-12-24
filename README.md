@@ -1,6 +1,6 @@
 # JobStream
 
-JobStream là nền tảng kết nối người tìm việc và nhà tuyển dụng, xây dựng theo kiến trúc **Polyglot Microservices** và triển khai trên **AWS**. Đây là đồ án môn Điện toán đám mây của nhóm 3 thành viên.
+JobStream là nền tảng kết nối người tìm việc và nhà tuyển dụng, xây dựng theo kiến trúc **Polyglot Microservices** và triển khai trên **AWS**. Đây là đồ án môn Điện toán đám mây của nhóm 3 thành viên, được phát triển tiếp trong môn Quản lý dự án phần mềm với 4 thành viên.
 
 - Tổng quan kiến trúc: [docs/project_overview.md](docs/project_overview.md)
 - Kế hoạch 8 tuần: [docs/KeHoach_DoAn_CloudComputing.docx](docs/KeHoach_DoAn_CloudComputing.docx)
@@ -328,8 +328,9 @@ Task cần vài phút để khởi động. Cả năm dòng phải ra `200`; n�
 
 ## Thành viên
 
-| Vai trò            | Thành viên                            | Phụ trách                                                    |
-| ------------------ | ------------------------------------- | ------------------------------------------------------------ |
-| A – Core Business  | Đỗ Thị Thanh Thủy (Github: milanevn)  | User, Job Service; màn hình nhà tuyển dụng                   |
-| B – Async & Event  | Hồ A Nhật Lưu (Github: YzLow5)        | Application, Recommendation, Notification; màn hình ứng viên |
-| C – Cloud & DevOps | Cao Minh Thông (Github: minhthong041) | Hạ tầng AWS, CI/CD, giám sát; khung frontend & đăng nhập     |
+| Vai trò            | Thành viên                                  | Phụ trách                                                    |
+| ------------------ | ------------------------------------------- | ------------------------------------------------------------ |
+| A – Core Business  | Đỗ Thị Thanh Thủy (Github: milanevn)        | User, Job Service; màn hình nhà tuyển dụng                   |
+| B – Async & Event  | Hồ A Nhật Lưu (Github: YzLow5)              | Application, Recommendation, Notification; màn hình ứng viên |
+| C – Cloud & DevOps | Cao Minh Thông (Github: minhthong041)       | Hạ tầng AWS, CI/CD, giám sát; khung frontend & đăng nhập     |
+| D – Admin          | Huỳnh Hoàng Quân (Github: HUYNH-HOANG-QUAN) | Khu vực quản trị: khóa tài khoản, kiểm duyệt tin, thống kê   |
