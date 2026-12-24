@@ -14,7 +14,7 @@ const jobs = "GET /api/jobs/stats";
 const applications = "GET /api/applications/stats";
 const stats = {
   [users]: { total: 30, by_role: { candidate: 23, employer: 6, admin: 1 }, active: 28, locked: 2, new_last_7_days: 4 },
-  [jobs]: { total: 15, by_status: { Open: 8, Closed: 4, Draft: 3, Removed: 0 } },
+  [jobs]: { total: 15, by_status: { Open: 8, Closed: 4, Draft: 2, Pending: 1, Removed: 0 } },
   [applications]: { total: 45, by_status: { Pending: 12, Reviewed: 10, Interviewing: 9, Approved: 8, Rejected: 6 } },
 };
 
@@ -37,7 +37,7 @@ it("opens statistics from the admin area and shows the API counts including zero
   await user.click(await screen.findByRole("link", { name: "Thống kê" }));
   for (const [name, values] of [
     ["Tài khoản", [30, 23, 6, 1, 28, 2, 4]],
-    ["Tin tuyển dụng", [15, 8, 4, 3, 0]],
+    ["Tin tuyển dụng", [15, 8, 1, 4, 2, 0]],
     ["Hồ sơ ứng tuyển", [45, 12, 10, 9, 8, 6]],
   ]) {
     const panel = within(await screen.findByRole("region", { name }));
@@ -75,11 +75,12 @@ it("refreshes an empty job panel without reloading the other sections", async ()
   let empty = true;
   const fetch = mockApi({
     ...stats,
-    [jobs]: () => empty ? { total: 0, by_status: { Open: 0, Closed: 0, Draft: 0, Removed: 0 } } : stats[jobs],
+    [jobs]: () => empty ? { total: 0, by_status: { Open: 0, Closed: 0, Draft: 0, Pending: 0, Removed: 0 } } : stats[jobs],
   });
   const user = open();
   const panel = within(await screen.findByRole("region", { name: "Tin tuyển dụng" }));
-  expect(await panel.findAllByText("0")).toHaveLength(5);
+  expect(await panel.findAllByText("0")).toHaveLength(6);
+  expect(panel.getByText("Chờ duyệt")).toBeInTheDocument();
   empty = false;
   await user.click(panel.getByRole("button", { name: "Làm mới tin tuyển dụng" }));
   expect(await panel.findByText("15")).toBeInTheDocument();

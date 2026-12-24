@@ -6,18 +6,76 @@ import { EmptyState } from "../../components/EmptyState.jsx";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
+import { RichText } from "../../components/RichText.jsx";
 import { StatusBadge } from "../../components/StatusBadge.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
 import { formatDate } from "../../utils/format.js";
+import { EMPLOYMENT_TYPE_LABELS, WORK_MODEL_LABELS } from "../../utils/jobs.js";
+import { formatSalary } from "../../utils/salary.js";
 
 const PAGE_SIZE = 20;
 const filters = [
   { value: "", label: "Tất cả trạng thái" },
+  { value: "Pending", label: "Chờ duyệt" },
   { value: "Open", label: "Đang tuyển" },
   { value: "Closed", label: "Đã đóng" },
   { value: "Draft", label: "Nháp" },
   { value: "Removed", label: "Đã gỡ" },
 ];
+
+function ReviewJob({ job, onClose, onReviewed }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  async function decide(action) {
+    if (busy) return;
+    if (action === "reject" && !reason.trim()) {
+      setError("Vui lòng nhập lý do từ chối.");
+      return;
+    }
+    setBusy(action);
+    setError("");
+    try {
+      const body = action === "reject" ? { reason: reason.trim() } : {};
+      const updated = await apiPost(`/api/jobs/${job.id}/${action}`, body);
+      onReviewed(updated, action === "approve" ? "Đã duyệt" : "Đã trả về nháp");
+    } catch (err) {
+      setError(err.message || "Không thể xét duyệt tin.");
+      setBusy("");
+    }
+  }
+
+  return (
+    <Modal opened size="lg" title="Xét duyệt tin" onClose={() => !busy && onClose()}>
+      <Stack style={{ overflowWrap: "anywhere" }}>
+        <Text fw={700}>{job.title} · {job.company_name}</Text>
+        <Text size="sm">
+          {[
+            job.province?.name,
+            WORK_MODEL_LABELS[job.work_model] ?? job.work_model,
+            EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type,
+          ].filter(Boolean).join(" · ")}
+        </Text>
+        <Text size="sm">Hạn nộp: {job.deadline ? formatDate(job.deadline) : "Không giới hạn"}</Text>
+        <Text size="sm">Lương: {formatSalary(job)}</Text>
+        <Text size="sm">Kỹ năng: {job.skills?.map((skill) => skill.name).join(", ") || "Chưa nêu"}</Text>
+        <Text fw={600}>Mô tả công việc</Text>
+        <RichText>{job.description}</RichText>
+        <Text fw={600}>Yêu cầu</Text>
+        <RichText>{job.requirements}</RichText>
+        <Textarea label="Lý do từ chối" description="Bắt buộc khi trả tin về nháp. Nhà tuyển dụng sẽ thấy lý do này."
+          maxLength={1000} value={reason} disabled={!!busy} onChange={(event) => setReason(event.currentTarget.value)} />
+        {error && <Alert color="red" role="alert">{error}</Alert>}
+        <Group justify="end">
+          <Button variant="default" disabled={!!busy} onClick={onClose}>Hủy</Button>
+          <Button color="red" variant="light" loading={busy === "reject"} disabled={!!busy} onClick={() => decide("reject")}>Từ chối</Button>
+          <Button loading={busy === "approve"} disabled={!!busy} onClick={() => decide("approve")}>Duyệt và đăng</Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
 
 function RemoveJob({ job, onClose, onRemoved }) {
   const [reason, setReason] = useState("");
@@ -87,11 +145,11 @@ export default function JobModerationPage() {
     setParams(next);
   }
 
-  function onRemoved(updated) {
+  function onChanged(updated, message = "Đã gỡ") {
     setTarget(null);
-    setNotice(`Đã gỡ tin “${updated.title}”.`);
+    setNotice(`${message} tin “${updated.title}”.`);
     if (status) {
-      // Tin vừa gỡ không còn thuộc bộ lọc Đang tuyển hoặc Đã đóng.
+      // Sau khi đổi trạng thái, tin không còn thuộc bộ lọc hiện tại.
       if (page > 1 && data.results.length === 1) update("page", page - 1);
       else reload();
     } else {
@@ -140,12 +198,15 @@ export default function JobModerationPage() {
                       <Table.Td>{job.company_name}</Table.Td>
                       <Table.Td>{formatDate(job.created_at)}</Table.Td>
                       <Table.Td maw={300}>
-                        <StatusBadge status={job.status} />
+                        <StatusBadge job status={job.status} />
                         {job.status === "Removed" && (
                           <Text size="sm" style={{ overflowWrap: "anywhere" }}>{job.removed_reason}</Text>
                         )}
                       </Table.Td>
                       <Table.Td>
+                        {job.status === "Pending" && (
+                          <Button size="xs" onClick={() => setTarget(job)}>Xem và duyệt</Button>
+                        )}
                         {["Open", "Closed"].includes(job.status) && (
                           <Button color="red" variant="light" size="xs" onClick={() => setTarget(job)}>Gỡ tin</Button>
                         )}
@@ -160,7 +221,11 @@ export default function JobModerationPage() {
             )}
           </>
         )}
-      {target && <RemoveJob job={target} onClose={() => setTarget(null)} onRemoved={onRemoved} />}
+      {target && (target.status === "Pending" ? (
+        <ReviewJob job={target} onClose={() => setTarget(null)} onReviewed={onChanged} />
+      ) : (
+        <RemoveJob job={target} onClose={() => setTarget(null)} onRemoved={onChanged} />
+      ))}
     </Stack>
   );
 }

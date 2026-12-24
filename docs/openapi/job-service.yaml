@@ -140,7 +140,7 @@ paths:
         Chỉ group `employer`. `employer_id` lấy từ claim `sub`.
         `company_name`, `company_logo_key` được Job Service sao chép từ User Service
         (`GET /api/users/{id}/company-profile`); nhà tuyển dụng chưa có hồ sơ công ty thì trả 400.
-        `status` khi tạo chỉ được là `Draft` (mặc định) hoặc `Open`.
+        `status` khi tạo là `Draft` (mặc định) hoặc `Pending`. Giá trị cũ `Open` cũng chuyển thành `Pending`.
         `currency`, `work_model`, `province_code`, `skill_ids` phải có trong danh mục (sai trả 400 ở đúng trường đó);
         `skill_ids` không được lặp. `deadline` là ngày theo giờ Việt Nam, không được ở quá khứ (hôm nay vẫn hợp lệ).
         Dữ liệu được kiểm tra trước khi gọi User Service. `updated_at` lúc mới tạo bằng `created_at`.
@@ -193,7 +193,7 @@ paths:
       operationId: getMyJob
       description: |
         Chỉ group `employer` và chỉ tin có `employer_id = sub`; tin của người khác trả 404.
-        Dùng cho màn hình sửa tin, vì `GET /api/jobs/{id}` (công khai) không trả tin `Draft`.
+        Dùng cho màn hình sửa tin, vì `GET /api/jobs/{id}` (công khai) không trả tin `Draft` hoặc `Pending`.
       parameters:
         - $ref: "#/components/parameters/JobId"
       responses:
@@ -212,8 +212,8 @@ paths:
       summary: Quản trị viên xem mọi tin
       operationId: listAdminJobs
       description: |
-        Chỉ group `admin` (vai trò khác 403, chưa đăng nhập 401). Trả tin của mọi công ty, đủ bốn trạng thái
-        `Draft`, `Open`, `Closed`, `Removed`, kể cả tin `Open` đã quá hạn. Dùng cho trang kiểm duyệt tin (việc 76).
+        Chỉ group `admin` (vai trò khác 403, chưa đăng nhập 401). Trả tin của mọi công ty, đủ năm trạng thái
+        `Draft`, `Pending`, `Open`, `Closed`, `Removed`, kể cả tin `Open` đã quá hạn. Dùng cho trang kiểm duyệt tin (việc 76).
         Sắp xếp như `GET /api/jobs/mine` (`created_at` giảm dần, trùng thì `id` giảm dần).
         `status` sai giá trị hoặc `q` dài quá 200 ký tự trả 400.
       parameters:
@@ -258,14 +258,62 @@ paths:
                   total: { type: integer, minimum: 0 }
                   by_status:
                     type: object
-                    description: Đủ bốn khóa, trạng thái không có tin trả 0
+                    description: Đủ năm khóa, trạng thái không có tin trả 0
                     properties:
                       Draft: { type: integer }
+                      Pending: { type: integer }
                       Open: { type: integer }
                       Closed: { type: integer }
                       Removed: { type: integer }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /api/jobs/{id}/approve:
+    post:
+      tags: [jobs]
+      summary: Duyệt và đăng tin
+      operationId: approveJob
+      description: Chỉ admin. Chuyển Pending thành Open nếu tin chưa hết hạn.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Tin sau khi xét duyệt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Không tìm thấy tin }
+
+  /api/jobs/{id}/reject:
+    post:
+      tags: [jobs]
+      summary: Từ chối tin
+      operationId: rejectJob
+      description: Chỉ admin. Trả Pending về Draft và lưu lý do vào rejection_reason.
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000, pattern: '\S' }
+      responses:
+        "200":
+          description: Tin sau khi xét duyệt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Không tìm thấy tin }
 
   /api/jobs/{id}/remove:
     post:
@@ -276,7 +324,7 @@ paths:
         Chỉ group `admin` (vai trò khác 403). Tin `Open` hoặc `Closed` chuyển sang `Removed` kèm `reason`, ghi `removed_at`.
         Tin `Removed` biến khỏi `GET /api/jobs`, `GET /api/jobs/{id}` (404) và gợi ý việc làm; hồ sơ đã nộp giữ nguyên.
         Không mở lại được: nhà tuyển dụng sửa hoặc đổi trạng thái tin này trả 400.
-        Tin `Draft` hoặc không tồn tại trả 404; tin đã `Removed` trả 400.
+        Tin `Draft`, `Pending` hoặc không tồn tại trả 404; tin đã `Removed` trả 400.
       parameters:
         - $ref: "#/components/parameters/JobId"
       requestBody:
@@ -307,7 +355,7 @@ paths:
       description: |
         Application Service và Recommendation Service gọi nội bộ để lấy `title`, `employer_id`, `status`, `deadline`
         (chỉ nhận hồ sơ khi `status = Open` và chưa quá hạn).
-        Tin `Draft` **không bao giờ** được trả ở đây (404 cho mọi người, kể cả chủ tin), vì route công khai
+        Tin `Draft` hoặc `Pending` **không bao giờ** được trả ở đây (404 cho mọi người, kể cả chủ tin), vì route công khai
         không có claims để biết ai là chủ tin; chủ tin xem qua `GET /api/jobs/mine/{id}`.
         Tin `Open` quá hạn và tin `Closed` vẫn xem được để link cũ không bị hỏng.
         Tin `Removed` (admin gỡ vì vi phạm) cũng trả 404; chủ tin xem lý do qua `GET /api/jobs/mine/{id}`.
@@ -328,13 +376,14 @@ paths:
       operationId: updateJob
       description: |
         Chỉ chủ tin (`employer_id = sub`). Gửi trường nào sửa trường đó; body rỗng không đổi gì.
-        Đổi trạng thái hợp lệ: `Draft → Open`, `Draft → Closed`, `Open → Closed`; chuyển khác trả 400 ở trường `status`.
+        Chủ tin được gửi duyệt (Draft → Pending, kể cả khi client cũ gửi Open) hoặc đóng tin Open.
+        Sửa nội dung Open tự chuyển về Pending. Không thể vừa đóng vừa sửa.
+        Tin Pending: chủ tin chỉ được rút về nháp (chỉ gửi `status = Draft`); thay đổi khác trả 400. Duyệt hoặc từ chối là việc của admin.
         Tin `Closed` hoặc `Removed` không sửa được nữa (400, mọi request, kể cả chỉ gửi `status`). Nhà tuyển dụng không tự
         đặt `status = Removed` được (400) và không mở lại được tin đã bị gỡ.
-        Không phải chủ tin: tin `Draft` hoặc không tồn tại trả 404 (không lộ bản nháp của người khác), tin đã công khai
+        Không phải chủ tin: tin `Draft`, `Pending` hoặc không tồn tại trả 404 (không lộ bản nháp của người khác), tin đã công khai
         (`Open`, `Closed`) trả 403.
-        `deadline` giữ nguyên giá trị đang lưu thì không bị coi là "ở quá khứ" (sửa mô tả tin đã quá hạn vẫn được); đặt
-        giá trị quá khứ khác trả 400. Mở (`Draft → Open`) tin có `deadline` đã qua trả 400 ở trường `deadline`.
+        Khi gửi duyệt hoặc sửa tin đang tuyển, hạn nộp đã qua trả 400 ở trường `deadline`.
         Kiểm tra lương dùng giá trị sau khi gộp với dữ liệu đang lưu (ví dụ chỉ gửi `salary_max` nhỏ hơn `salary_min` đang có
         trả 400). Trạng thái tin bị đổi bởi request khác trong lúc đang xử lý thì trả 400, tải lại rồi thử lại.
         Khi sửa nội dung tin, `company_name`, `company_logo_key` được lấy lại từ User Service; User Service không trả lời
@@ -551,7 +600,7 @@ components:
 
     JobStatus:
       type: string
-      enum: [Draft, Open, Closed, Removed]
+      enum: [Draft, Pending, Open, Closed, Removed]
 
     EmploymentType:
       type: string
@@ -624,6 +673,7 @@ components:
         work_model: { type: string, example: hybrid }
         employment_type: { $ref: "#/components/schemas/EmploymentType" }
         status: { $ref: "#/components/schemas/JobStatus" }
+        rejection_reason: { type: [string, "null"], description: Lý do từ chối được xóa khi gửi lại }
         removed_reason: { type: [string, "null"], description: Lý do admin gỡ tin; chỉ có khi `status = Removed` }
         province: { $ref: "#/components/schemas/Province" }
         deadline: { type: [string, "null"], format: date }
@@ -653,8 +703,10 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [removed_reason, removed_at]
+          required: [removed_reason, removed_at, description, requirements]
           properties:
+            description: { type: string }
+            requirements: { type: [string, "null"] }
             removed_at:
               type: [string, "null"]
               format: date-time
@@ -718,7 +770,7 @@ components:
           properties:
             status:
               type: string
-              enum: [Draft, Open]
+              enum: [Draft, Pending, Open]
               default: Draft
 
     JobUpdate:

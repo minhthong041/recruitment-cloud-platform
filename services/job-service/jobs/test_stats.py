@@ -15,7 +15,10 @@ class JobStatsTests(ApiTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json(),
-            {"total": 4, "by_status": {"Draft": 0, "Open": 2, "Closed": 1, "Removed": 1}},
+            {
+                "total": 4,
+                "by_status": {"Draft": 0, "Pending": 0, "Open": 2, "Closed": 1, "Removed": 1},
+            },
         )
 
     def test_empty_database_returns_zeros(self):

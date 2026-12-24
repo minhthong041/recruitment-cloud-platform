@@ -89,3 +89,31 @@ it("denies employer access before loading the list", async () => {
   expect(await screen.findByText("403")).toBeInTheDocument();
   expect(callsTo(fetch, "GET", list)).toHaveLength(0);
 });
+
+it.each(["approve", "reject"])("reviews a pending job via %s after reading its content", async (action) => {
+  const pending = { ...job, status: "Pending", description: "Viết API", requirements: "Biết Python",
+    work_model: "hybrid", employment_type: "FullTime", salary_min: "20000000.00", salary_max: null, currency: "VND" };
+  const path = `/api/jobs/${job.id}/${action}`;
+  const fetch = mockApi({
+    [`GET ${list}`]: { count: 1, results: [pending] },
+    [`POST ${path}`]: { ...pending, status: action === "approve" ? "Open" : "Draft" },
+  });
+  const { user } = open();
+  await user.click(await screen.findByText("Xem và duyệt"));
+  expect(await screen.findByText("Viết API")).toBeInTheDocument();
+  expect(screen.getByText("Biết Python")).toBeInTheDocument();
+  expect(screen.getByText("Kết hợp · Toàn thời gian")).toBeInTheDocument();
+  expect(screen.getByText("Lương: Từ 20.000.000 VND")).toBeInTheDocument();
+  if (action === "reject") {
+    await user.click(screen.getByText("Từ chối"));
+    expect(await screen.findByText("Vui lòng nhập lý do từ chối.")).toBeInTheDocument();
+    expect(callsTo(fetch, "POST", path)).toHaveLength(0);
+    await user.type(screen.getByLabelText("Lý do từ chối"), " Thiếu địa chỉ ");
+    await user.click(screen.getByText("Từ chối"));
+  } else {
+    await user.click(screen.getByText("Duyệt và đăng"));
+  }
+  const table = within(screen.getByRole("table"));
+  expect(await table.findByText(action === "approve" ? "Đang tuyển" : "Nháp")).toBeInTheDocument();
+  expect(callsTo(fetch, "POST", path)[0].body).toEqual(action === "approve" ? {} : { reason: "Thiếu địa chỉ" });
+});
