@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Card, Group, PasswordInput, Stack, Text, TextInp
 import { isEmail, useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { IconAlertCircle, IconInfoCircle } from "@tabler/icons-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { useAuth } from "../auth/AuthProvider.jsx";
 import { PASSWORD_RE, PASSWORD_RULE, PASSWORD_WEAK } from "../auth/password.js";
@@ -175,11 +175,22 @@ function ResetForm({ email, onBack }) {
 }
 
 export default function ForgotPasswordPage() {
-  const { isMock, cognitoReady, isAuthenticated, role } = useAuth();
+  const { isMock, cognitoReady, isAuthenticated, role, logout } = useAuth();
   const location = useLocation();
   const [draftEmail, setDraftEmail] = useState(() => location.state?.email ?? "");
   const [sentEmail, setSentEmail] = useState(null);
+  // Từ trang Đổi mật khẩu ("quên mật khẩu hiện tại"): đăng xuất ở đây rồi hiện form, không đẩy về trang khác.
+  const signingOut = isAuthenticated && Boolean(location.state?.signOut);
 
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!signingOut) return;
+    logout();
+    // Bỏ cờ khỏi lịch sử: đăng nhập lại rồi bấm Back về đây thì không bị đăng xuất lần nữa.
+    navigate(location.pathname, { replace: true, state: { ...location.state, signOut: undefined } });
+  }, [signingOut, logout, navigate, location.pathname, location.state]);
+
+  if (signingOut) return null;
   if (isAuthenticated) {
     return <Navigate to={targetAfterLogin(location.state?.from, role)} replace />;
   }

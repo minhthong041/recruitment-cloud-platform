@@ -241,6 +241,10 @@ describe("Header", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Tài khoản" }));
     expect(await screen.findByRole("menuitem", { name: "Đăng xuất", hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Đổi mật khẩu", hidden: true })).toHaveAttribute(
+      "href",
+      "/account/password",
+    );
   });
 
   it("employer avatar opens a menu with job posts and received applications", async () => {

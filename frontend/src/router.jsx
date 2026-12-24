@@ -57,6 +57,7 @@ export function preloadPages() {
 }
 
 const AboutPage = lazyPage(() => import("./pages/AboutPage.jsx"));
+const ChangePasswordPage = lazyPage(() => import("./pages/ChangePasswordPage.jsx"));
 const CandidateApplicationsPage = lazyPage(() => import("./pages/candidate/ApplicationsPage.jsx"));
 const CandidateProfilePage = lazyPage(() => import("./pages/candidate/ProfilePage.jsx"));
 const CompanyPage = lazyPage(() => import("./pages/CompanyPage.jsx"));
@@ -115,7 +116,10 @@ export const routes = [
           },
           {
             element: <RequireRole />,
-            children: [{ path: "/notifications", element: <NotificationsPage /> }],
+            children: [
+              { path: "/notifications", element: <NotificationsPage /> },
+              { path: "/account/password", element: <ChangePasswordPage /> },
+            ],
           },
           {
             path: "/candidate",

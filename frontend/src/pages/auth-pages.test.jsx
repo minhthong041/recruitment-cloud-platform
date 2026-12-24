@@ -1,5 +1,5 @@
 import { MantineProvider } from "@mantine/core";
-import { Notifications } from "@mantine/notifications";
+import { Notifications, notifications } from "@mantine/notifications";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -25,6 +25,7 @@ vi.mock("../auth/cognito.js", async (importOriginal) => {
     resendCode: vi.fn(),
     requestPasswordReset: vi.fn(),
     confirmPasswordReset: vi.fn(),
+    changePassword: vi.fn(),
   };
 });
 
@@ -51,6 +52,7 @@ beforeEach(() => {
   mockApi({ "GET /api/users/me": { id: "e-sub", role: "employer" }, "GET /api/jobs/mine": { count: 0, next: null, previous: null, results: [] } });
 });
 afterEach(() => {
+  notifications.clean();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -333,5 +335,66 @@ describe("Quên mật khẩu (Cognito)", () => {
     vi.stubEnv("VITE_AUTH_MODE", "mock");
     renderAt("/forgot-password");
     expect(await screen.findByText(/không có chức năng đặt lại mật khẩu/)).toBeInTheDocument();
+  });
+});
+
+async function fillChangePassword(user, { current = "Oldpass1", password = "Newpass1", again = password } = {}) {
+  await user.type(await screen.findByLabelText(/^Mật khẩu hiện tại/), current);
+  await user.type(screen.getByLabelText(/^Mật khẩu mới/), password);
+  await user.type(screen.getByLabelText(/^Nhập lại mật khẩu mới/), again);
+  await user.click(screen.getByRole("button", { name: "Đổi mật khẩu" }));
+}
+
+describe("Đổi mật khẩu (Cognito)", () => {
+  beforeEach(() => vi.mocked(cognito.currentClaims).mockResolvedValue(EMPLOYER));
+
+  it("guests are sent to login", async () => {
+    vi.mocked(cognito.currentClaims).mockResolvedValue(null);
+    const router = renderAt("/account/password");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  });
+
+  it("changes the password, clears the form and stays signed in", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.changePassword).mockResolvedValue(undefined);
+    const router = renderAt("/account/password");
+    await fillChangePassword(user);
+    expect(await screen.findByText(/Đã đổi mật khẩu/)).toBeInTheDocument();
+    expect(cognito.changePassword).toHaveBeenCalledWith("Oldpass1", "Newpass1");
+    expect(screen.getByLabelText(/^Mật khẩu hiện tại/)).toHaveValue("");
+    expect(router.state.location.pathname).toBe("/account/password");
+    expect(cognito.logout).not.toHaveBeenCalled();
+  });
+
+  it("weak, unchanged or mismatched passwords are rejected before calling Cognito", async () => {
+    const user = userEvent.setup();
+    renderAt("/account/password");
+    await fillChangePassword(user, { password: "short" });
+    expect(await screen.findByText(/Mật khẩu chưa đủ mạnh/)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/^Mật khẩu mới/));
+    await user.type(screen.getByLabelText(/^Mật khẩu mới/), "Oldpass1");
+    await user.click(screen.getByRole("button", { name: "Đổi mật khẩu" }));
+    expect(await screen.findByText("Mật khẩu mới phải khác mật khẩu hiện tại.")).toBeInTheDocument();
+    expect(screen.getByText("Mật khẩu nhập lại không khớp.")).toBeInTheDocument();
+    expect(cognito.changePassword).not.toHaveBeenCalled();
+  });
+
+  it("wrong current password shows its own message", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.changePassword).mockRejectedValue(named("NotAuthorizedException"));
+    renderAt("/account/password");
+    await fillChangePassword(user);
+    expect(await screen.findByText("Mật khẩu hiện tại không đúng.")).toBeInTheDocument();
+  });
+
+  it("forgot current password signs out and opens forgot-password with the email", async () => {
+    const user = userEvent.setup();
+    const router = renderAt("/account/password");
+    await user.click(await screen.findByRole("link", { name: "Đăng xuất và đặt lại qua email" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/forgot-password"));
+    expect(cognito.logout).toHaveBeenCalled();
+    expect(await screen.findByRole("textbox", { name: "Email" })).toHaveValue("hr@example.com");
+    // Cờ signOut đã bị bỏ khỏi lịch sử: bấm Back về đây sau khi đăng nhập lại không đăng xuất nữa.
+    expect(router.state.location.state?.signOut).toBeUndefined();
   });
 });

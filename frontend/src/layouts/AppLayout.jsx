@@ -25,6 +25,7 @@ import {
   IconCamera,
   IconFileText,
   IconInbox,
+  IconLock,
   IconLogout,
   IconSend,
   IconSparkles,
@@ -230,6 +231,9 @@ function AccountArea({ avatar }) {
             </Menu.Item>
           ))}
           <Menu.Divider />
+          <Menu.Item component={Link} to="/account/password" leftSection={<IconLock size={16} />}>
+            Đổi mật khẩu
+          </Menu.Item>
           <Menu.Item leftSection={<IconLogout size={16} />} onClick={logout}>
             Đăng xuất
           </Menu.Item>

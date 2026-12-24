@@ -16,6 +16,7 @@ Chi tiết từng trường lấy theo `docs/openapi`. Tên component trong khun
 | `/companies/:id` | Hồ sơ công ty | Công khai | A – Thủy |
 | `/login`, `/register` | Đăng nhập, đăng ký (chọn vai trò) | Khách | C – Thông |
 | `/notifications` | Thông báo | Đã đăng nhập | B – Lưu |
+| `/account/password` | Đổi mật khẩu (mật khẩu hiện tại + mật khẩu mới, Cognito ChangePassword); mở từ menu avatar | Đã đăng nhập | B – Lưu |
 | `/candidate/profile` | Hồ sơ ứng viên: thông tin, kỹ năng, kinh nghiệm, địa chỉ | `candidate` | B – Lưu (việc 25) |
 | `/candidate/applications` | Hồ sơ đã nộp | `candidate` | B – Lưu |
 | `/candidate/recommendations` | Chuyển sang `/jobs?view=recommended` (trang cũ, giữ cho link cũ) | `candidate` | B – Lưu |
