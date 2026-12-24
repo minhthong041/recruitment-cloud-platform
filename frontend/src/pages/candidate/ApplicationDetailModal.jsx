@@ -88,7 +88,7 @@ function CandidateInterview({ applicationId, closed }) {
         <Text fw={600} size="sm">
           Lịch phỏng vấn
         </Text>
-        <InterviewDetails interview={interview} candidate />
+        <InterviewDetails interview={interview} candidate closed={closed} />
         {canRespond && !declining && (
           <Group gap="xs">
             <Button color="green" onClick={() => respond(true)} loading={sending === "accept"}>

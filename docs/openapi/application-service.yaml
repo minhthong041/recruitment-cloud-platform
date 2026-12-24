@@ -770,7 +770,7 @@ components:
         scheduled_at: { type: string, format: date-time, description: Phải có múi giờ và ở tương lai }
         duration_minutes: { type: integer, minimum: 15, maximum: 480 }
         mode: { $ref: "#/components/schemas/InterviewMode" }
-        location: { type: string, minLength: 1, maxLength: 500 }
+        location: { type: string, minLength: 1, maxLength: 500, description: "Bỏ khoảng trắng hai đầu khi lưu; chỉ gồm khoảng trắng → 400" }
         note: { type: [string, "null"], maxLength: 1000 }
 
     InterviewUpdate:
@@ -781,7 +781,7 @@ components:
         scheduled_at: { type: string, format: date-time, description: Phải có múi giờ và ở tương lai }
         duration_minutes: { type: integer, minimum: 15, maximum: 480 }
         mode: { $ref: "#/components/schemas/InterviewMode", description: Đổi `mode` thì phải gửi kèm `location` }
-        location: { type: string, minLength: 1, maxLength: 500 }
+        location: { type: string, minLength: 1, maxLength: 500, description: "Bỏ khoảng trắng hai đầu khi lưu; chỉ gồm khoảng trắng → 400" }
         note: { type: [string, "null"], maxLength: 1000 }
 
     InterviewResponse:

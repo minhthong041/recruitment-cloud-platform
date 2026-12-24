@@ -218,7 +218,7 @@ export function EmployerInterviewCard({ applicationId, status, interviewState, o
         Chưa có lịch phỏng vấn.
       </Text>
     );
-  else body = <InterviewDetails interview={interview} />;
+  else body = <InterviewDetails interview={interview} closed={closed} />;
 
   return (
     <Card withBorder padding="lg" mb="md">

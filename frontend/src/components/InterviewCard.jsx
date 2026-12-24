@@ -18,6 +18,9 @@ const CANDIDATE_LABELS = {
   Declined: "Bạn đã từ chối lịch",
 };
 
+// Hồ sơ đã duyệt/từ chối thì lịch còn "Proposed" không cần ai xác nhận nữa.
+const CLOSED_PENDING = { label: "Hồ sơ đã có kết quả", color: "gray" };
+
 export const INTERVIEW_MODES = { Online: "Trực tuyến", Onsite: "Tại văn phòng" };
 
 /** Lịch còn hiệu lực (chưa hủy): đổi hoặc hủy được. */
@@ -38,7 +41,14 @@ export function useInterview(applicationId) {
   );
 }
 
-export function InterviewStatusBadge({ status, candidate = false }) {
+export function InterviewStatusBadge({ status, candidate = false, closed = false }) {
+  if (closed && status === "Proposed") {
+    return (
+      <Badge color={CLOSED_PENDING.color} variant="light">
+        {CLOSED_PENDING.label}
+      </Badge>
+    );
+  }
   const { label: employerLabel, color } = INTERVIEW_STATUSES[status] ?? { label: status, color: "gray" };
   const label = (candidate && CANDIDATE_LABELS[status]) || employerLabel;
   return (
@@ -48,8 +58,11 @@ export function InterviewStatusBadge({ status, candidate = false }) {
   );
 }
 
-/** Nội dung một lịch phỏng vấn; giờ luôn hiển thị theo giờ Việt Nam. */
-export function InterviewDetails({ interview, candidate = false }) {
+/**
+ * Nội dung một lịch phỏng vấn; giờ luôn hiển thị theo giờ Việt Nam.
+ * `closed` = hồ sơ đã Approved/Rejected: không còn hiện "chờ xác nhận".
+ */
+export function InterviewDetails({ interview, candidate = false, closed = false }) {
   const cancelled = interview.status === "Cancelled";
   const link = interview.mode === "Online" ? safeHttpUrl(interview.location) : null;
   return (
@@ -61,7 +74,7 @@ export function InterviewDetails({ interview, candidate = false }) {
             {formatVnDateTime(interview.scheduled_at)} (giờ VN)
           </Text>
         </Group>
-        <InterviewStatusBadge status={interview.status} candidate={candidate} />
+        <InterviewStatusBadge status={interview.status} candidate={candidate} closed={closed} />
       </Group>
       <Group gap={6} wrap="nowrap">
         <IconClock size={16} />
