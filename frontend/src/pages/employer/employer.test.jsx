@@ -324,3 +324,20 @@ describe("Tin của tôi: phân trang", () => {
     expect(screen.queryByText("Không tải được dữ liệu")).not.toBeInTheDocument();
   });
 });
+
+it("shows the employer why a job was removed without offering edit or publish actions", async () => {
+  const removed = { ...JOB, status: "Removed", removed_reason: "Nội dung sai lệch" };
+  mockApi({ "GET /api/jobs/mine": page([removed]) });
+  renderAt("/employer/jobs");
+  const row = (await screen.findByText("Lý do gỡ: Nội dung sai lệch")).closest("li");
+  expect(within(row).getByText("Đã gỡ")).toBeInTheDocument();
+  expect(within(row).queryByRole("link", { name: "Sửa" })).not.toBeInTheDocument();
+  expect(within(row).queryByLabelText(/Thao tác với tin/)).not.toBeInTheDocument();
+});
+
+it("keeps the old edit link read-only after removal", async () => {
+  mockApi({ ...CATALOG, [`GET /api/jobs/mine/${JOB.id}`]: { ...JOB, status: "Removed", removed_reason: "Spam" } });
+  renderAt(`/employer/jobs/${JOB.id}/edit`);
+  expect(await screen.findByText(/Tin đã gỡ. Lý do gỡ: Spam/)).toBeInTheDocument();
+  expect(screen.getByDisplayValue(JOB.title)).toBeDisabled();
+});

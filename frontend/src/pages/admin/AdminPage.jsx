@@ -11,6 +11,7 @@ export default function AdminPage() {
       />
       <Button component={Link} to="/admin/stats">Thống kê</Button>
       <Button component={Link} to="/admin/accounts">Quản lý tài khoản</Button>
+      <Button component={Link} to="/admin/jobs">Kiểm duyệt tin</Button>
     </Stack>
   );
 }

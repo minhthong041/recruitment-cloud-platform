@@ -9,6 +9,7 @@ const STATUSES = {
   Rejected: { label: "Từ chối", color: "red" },
   Draft: { label: "Nháp", color: "gray" },
   Open: { label: "Đang tuyển", color: "indigo" },
+  Removed: { label: "Đã gỡ", color: "red" },
   Closed: { label: "Đã đóng", color: "dark" },
 };
 

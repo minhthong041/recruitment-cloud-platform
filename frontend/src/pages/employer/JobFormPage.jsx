@@ -92,7 +92,8 @@ function JobForm({ catalog, job, needCompany }) {
   const navigate = useNavigate();
   const isEdit = Boolean(job);
   const isDraft = !isEdit || job.status === "Draft";
-  const closed = isEdit && job.status === "Closed";
+  const removed = job?.status === "Removed";
+  const closed = removed || job?.status === "Closed";
   const blocked = needCompany && !isEdit;
   const [saving, setSaving] = useState(false);
 
@@ -113,6 +114,7 @@ function JobForm({ catalog, job, needCompany }) {
 
   /** `status`: "Draft" lưu nháp, "Open" đăng tin, bỏ trống thì giữ trạng thái hiện tại (tin đang tuyển). */
   async function save(values, status) {
+    if (closed) return;
     setSaving(true);
     try {
       if (isEdit) {
@@ -148,7 +150,7 @@ function JobForm({ catalog, job, needCompany }) {
           )}
           {closed && (
             <Alert icon={<IconInfoCircle />} color="gray" variant="light">
-              Tin đã đóng nên không sửa được nữa.
+              {removed ? `Tin đã gỡ. Lý do gỡ: ${job.removed_reason}` : "Tin đã đóng nên không sửa được nữa."}
             </Alert>
           )}
           <fieldset disabled={closed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
