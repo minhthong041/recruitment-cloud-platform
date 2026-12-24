@@ -177,12 +177,12 @@ describe("Tin của tôi", () => {
 
     const actions = await screen.findByRole("button", { name: /Thao tác với tin Backend Developer/ });
     await user.click(actions);
-    await user.click(await screen.findByRole("menuitem", { name: "Đăng tin", hidden: true }));
+    await user.click(await screen.findByRole("menuitem", { name: "Gửi duyệt", hidden: true }));
 
     await waitFor(() => expect(actions).toBeDisabled());
     expect(callsTo(fetch, "PATCH", `/api/jobs/${JOB.id}`)).toHaveLength(1);
 
-    finish(jsonResponse(200, { ...JOB, status: "Open" }));
+    finish(jsonResponse(200, { ...JOB, status: "Pending" }));
     await waitFor(() => expect(actions).toBeEnabled());
   });
 
@@ -204,7 +204,7 @@ describe("Đăng / sửa tin", () => {
     expect(await screen.findByText("Chưa có hồ sơ công ty")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Tạo hồ sơ công ty" })).toHaveAttribute("href", "/employer/company");
     expect(screen.getByRole("button", { name: "Lưu nháp" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Đăng tin" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Gửi duyệt" })).toBeDisabled();
     expect(callsTo(fetch, "POST", "/api/jobs")).toHaveLength(0);
   });
 
@@ -262,7 +262,7 @@ describe("Đăng / sửa tin", () => {
     expect(await screen.findByRole("heading", { name: "Tin tuyển dụng" })).toBeInTheDocument();
   });
 
-  it("publishes a draft from the edit page with status Open", async () => {
+  it("submits a draft from the edit page for review", async () => {
     const fetch = mockApi({
       ...CATALOG,
       [`GET /api/jobs/mine/${JOB.id}`]: JOB,
@@ -273,11 +273,11 @@ describe("Đăng / sửa tin", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByDisplayValue("Backend Developer")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Đăng tin" }));
+    await user.click(screen.getByRole("button", { name: "Gửi duyệt" }));
 
     await waitFor(() => expect(callsTo(fetch, "PATCH", `/api/jobs/${JOB.id}`)).toHaveLength(1));
     expect(callsTo(fetch, "PATCH", `/api/jobs/${JOB.id}`)[0].body).toMatchObject({
-      status: "Open",
+      status: "Pending",
       salary_min: "15000000",
       salary_max: "25000000",
       currency: "VND",
@@ -291,7 +291,7 @@ describe("Đăng / sửa tin", () => {
 
     expect(await screen.findByText(/Tin đã đóng nên không sửa được nữa/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Tiêu đề/)).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Đăng tin" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Gửi duyệt" })).not.toBeInTheDocument();
   });
 });
 
@@ -340,4 +340,15 @@ it("keeps the old edit link read-only after removal", async () => {
   renderAt(`/employer/jobs/${JOB.id}/edit`);
   expect(await screen.findByText(/Tin đã gỡ. Lý do gỡ: Spam/)).toBeInTheDocument();
   expect(screen.getByDisplayValue(JOB.title)).toBeDisabled();
+});
+
+it("shows the rejection reason and prevents direct publication of pending jobs", async () => {
+  const pending = { ...JOB, id: "pending", title: "Đang xét", status: "Pending" };
+  mockApi({ "GET /api/jobs/mine": page([pending, { ...JOB, rejection_reason: "Thiếu địa chỉ" }]) });
+  renderAt("/employer/jobs");
+  const row = within((await screen.findByText("Đang xét")).closest("li"));
+  expect(row.getByText("Chờ duyệt")).toBeInTheDocument();
+  expect(row.queryByRole("link")).not.toBeInTheDocument();
+  expect(row.queryByLabelText(/Thao tác với tin/)).not.toBeInTheDocument();
+  expect(screen.getByText("Lý do từ chối: Thiếu địa chỉ")).toBeInTheDocument();
 });

@@ -18,6 +18,7 @@ import classes from "./JobsPage.module.css";
 const PAGE_SIZE = 20;
 const FILTERS = [
   { value: "", label: "Tất cả" },
+  { value: "Pending", label: "Chờ duyệt" },
   { value: "Draft", label: "Nháp" },
   { value: "Open", label: "Đang tuyển" },
   { value: "Removed", label: "Đã gỡ" },
@@ -30,7 +31,7 @@ function JobRow({ job, busy, onClose, onPublish }) {
   return (
     <Card component="li" withBorder padding="md" className={classes.job}>
       <Stack gap={6} style={{ minWidth: 0 }}>
-        {job.status === "Draft" || job.status === "Removed" ? (
+        {["Draft", "Pending", "Removed"].includes(job.status) ? (
           <Text fw={700} lh={1.35} lineClamp={2} style={{ overflowWrap: "anywhere" }}>
             {job.title}
           </Text>
@@ -40,11 +41,14 @@ function JobRow({ job, busy, onClose, onPublish }) {
           </Anchor>
         )}
         <Group gap="sm">
-          <StatusBadge status={job.status} />
+          <StatusBadge job status={job.status} />
           <Text size="sm" c="dimmed">
             {job.deadline ? `Hạn nộp ${formatDate(job.deadline)}` : `Đăng ${formatDate(job.created_at)}`}
           </Text>
         </Group>
+        {job.status === "Draft" && job.rejection_reason && (
+          <Text size="sm" c="red" style={{ overflowWrap: "anywhere" }}>Lý do từ chối: {job.rejection_reason}</Text>
+        )}
         {job.status === "Removed" && (
           <Text size="sm" c="red" style={{ overflowWrap: "anywhere" }}>Lý do gỡ: {job.removed_reason}</Text>
         )}
@@ -52,12 +56,12 @@ function JobRow({ job, busy, onClose, onPublish }) {
       {stats && <div className={classes.stats}>{stats}</div>}
       {note && <div className={classes.note}>{note}</div>}
       <Group gap="xs" justify="flex-end" wrap="nowrap">
-        {job.status !== "Closed" && job.status !== "Removed" && (
+        {["Draft", "Open"].includes(job.status) && (
           <Button component={Link} to={`/employer/jobs/${job.id}/edit`} size="xs" variant="light">
             Sửa
           </Button>
         )}
-        {job.status !== "Closed" && job.status !== "Removed" && (
+        {["Draft", "Open"].includes(job.status) && (
           <Menu position="bottom-end" withinPortal>
             <Menu.Target>
               <ActionIcon variant="subtle" color="gray" disabled={busy} aria-label={`Thao tác với tin ${job.title}`}>
@@ -67,12 +71,14 @@ function JobRow({ job, busy, onClose, onPublish }) {
             <Menu.Dropdown>
               {job.status === "Draft" && (
                 <Menu.Item disabled={busy} onClick={() => onPublish(job)}>
-                  Đăng tin
+                  Gửi duyệt
                 </Menu.Item>
               )}
-              <Menu.Item color="red" disabled={busy} onClick={() => onClose(job)}>
-                Đóng tin
-              </Menu.Item>
+              {job.status === "Open" && (
+                <Menu.Item color="red" disabled={busy} onClick={() => onClose(job)}>
+                  Đóng tin
+                </Menu.Item>
+              )}
             </Menu.Dropdown>
           </Menu>
         )}
@@ -137,7 +143,7 @@ export default function JobsPage() {
       <>
         <Stack component="ul" gap="sm" m={0} p={0} style={{ listStyle: "none" }}>
           {data.results.map((job) => (
-            <JobRow key={job.id} job={job} busy={busy} onClose={setClosing} onPublish={(j) => changeStatus(j, "Open", "Đã đăng tin.")} />
+            <JobRow key={job.id} job={job} busy={busy} onClose={setClosing} onPublish={(j) => changeStatus(j, "Pending", "Đã gửi tin chờ duyệt.")} />
           ))}
         </Stack>
         {totalPages > 1 && <Pagination mt="md" value={page} onChange={setPage} total={totalPages} />}
