@@ -20,6 +20,7 @@ const FILTERS = [
   { value: "", label: "Tất cả" },
   { value: "Draft", label: "Nháp" },
   { value: "Open", label: "Đang tuyển" },
+  { value: "Removed", label: "Đã gỡ" },
   { value: "Closed", label: "Đã đóng" },
 ];
 
@@ -29,7 +30,7 @@ function JobRow({ job, busy, onClose, onPublish }) {
   return (
     <Card component="li" withBorder padding="md" className={classes.job}>
       <Stack gap={6} style={{ minWidth: 0 }}>
-        {job.status === "Draft" ? (
+        {job.status === "Draft" || job.status === "Removed" ? (
           <Text fw={700} lh={1.35} lineClamp={2} style={{ overflowWrap: "anywhere" }}>
             {job.title}
           </Text>
@@ -44,16 +45,19 @@ function JobRow({ job, busy, onClose, onPublish }) {
             {job.deadline ? `Hạn nộp ${formatDate(job.deadline)}` : `Đăng ${formatDate(job.created_at)}`}
           </Text>
         </Group>
+        {job.status === "Removed" && (
+          <Text size="sm" c="red" style={{ overflowWrap: "anywhere" }}>Lý do gỡ: {job.removed_reason}</Text>
+        )}
       </Stack>
       {stats && <div className={classes.stats}>{stats}</div>}
       {note && <div className={classes.note}>{note}</div>}
       <Group gap="xs" justify="flex-end" wrap="nowrap">
-        {job.status !== "Closed" && (
+        {job.status !== "Closed" && job.status !== "Removed" && (
           <Button component={Link} to={`/employer/jobs/${job.id}/edit`} size="xs" variant="light">
             Sửa
           </Button>
         )}
-        {job.status !== "Closed" && (
+        {job.status !== "Closed" && job.status !== "Removed" && (
           <Menu position="bottom-end" withinPortal>
             <Menu.Target>
               <ActionIcon variant="subtle" color="gray" disabled={busy} aria-label={`Thao tác với tin ${job.title}`}>
@@ -153,7 +157,7 @@ export default function JobsPage() {
         }
       />
       <Card withBorder padding="lg">
-        <SegmentedControl
+        <SegmentedControl style={{ maxWidth: "100%", overflowX: "auto" }}
           mb="md"
           data={FILTERS}
           value={status}

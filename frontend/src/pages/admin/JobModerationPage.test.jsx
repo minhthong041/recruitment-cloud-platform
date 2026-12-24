@@ -1,0 +1,91 @@
+import { MantineProvider } from "@mantine/core";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, expect, it, vi } from "vitest";
+import { AuthProvider, MOCK_SUBS } from "../../auth/AuthProvider.jsx";
+import { routes } from "../../router.jsx";
+import { callsTo, jsonResponse, mockApi } from "../../test/fetchMock.js";
+import "../../test/preloadPages.js";
+import { theme } from "../../theme.js";
+
+const job = { id: "001", title: "Frontend", company_name: "ABC", status: "Open", created_at: "2026-12-01T00:00:00Z" };
+const remove = "/api/jobs/001/remove";
+const list = "/api/jobs/admin";
+
+function open(path = "/admin/jobs", role = "admin") {
+  sessionStorage.setItem("rcp.mockUser", JSON.stringify({ sub: MOCK_SUBS[role], "cognito:groups": [role] }));
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(
+    <MantineProvider theme={theme}>
+      <AuthProvider><RouterProvider router={router} /></AuthProvider>
+    </MantineProvider>,
+  );
+  return { router, user: userEvent.setup() };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("requires a reason, preserves it on failure and shows the removed status on success", async () => {
+  let failed = false;
+  const fetch = mockApi({
+    [`GET ${list}`]: { count: 3, results: [job, { ...job, id: "2", status: "Draft" }, { ...job, id: "3", status: "Removed" }] },
+    [`POST ${remove}`]: ({ body }) => {
+      if (failed) return { ...job, status: "Removed", removed_reason: body.reason };
+      failed = true;
+      return jsonResponse(400, { detail: "Gỡ tin thất bại" });
+    },
+  });
+  const { user } = open("/admin");
+  await user.click(await screen.findByRole("link", { name: "Kiểm duyệt tin" }));
+  await user.click(await screen.findByText("Gỡ tin"));
+  const reason = await screen.findByLabelText(/Lý do gỡ/);
+  await user.type(reason, "   ");
+  await user.click(screen.getByText("Xác nhận gỡ"));
+  expect(await screen.findByText("Vui lòng nhập lý do gỡ tin.")).toBeInTheDocument();
+  expect(callsTo(fetch, "POST", remove)).toHaveLength(0);
+  await user.type(reason, "Spam ");
+  await user.click(screen.getByText("Xác nhận gỡ"));
+  expect(await screen.findByText("Gỡ tin thất bại")).toBeInTheDocument();
+  expect(reason.value.trim()).toBe("Spam");
+  await user.click(screen.getByText("Xác nhận gỡ"));
+  const row = (await screen.findByText("Spam")).closest("tr");
+  expect(within(row).getByText("Đã gỡ")).toBeInTheDocument();
+  expect(screen.queryByText("Gỡ tin")).not.toBeInTheDocument();
+  expect(callsTo(fetch, "POST", remove).at(-1).body).toEqual({ reason: "Spam" });
+});
+
+it("keeps the query and moves back when removing the last closed job on page two", async () => {
+  const fetch = mockApi({
+    [`GET ${list}`]: ({ query }) => query.get("page") === "2"
+      ? { count: 21, results: [{ ...job, status: "Closed" }] }
+      : { count: 20, results: [{ ...job, id: "4", title: "Backend", status: "Closed" }] },
+    [`POST ${remove}`]: { ...job, status: "Removed", removed_reason: "Spam" },
+  });
+  const { router, user } = open("/admin/jobs?status=Closed&q=ABC&page=2");
+  await user.click(await screen.findByText("Gỡ tin"));
+  await user.type(await screen.findByLabelText(/Lý do gỡ/), "Spam");
+  await user.click(screen.getByText("Xác nhận gỡ"));
+  expect(await screen.findByText("Backend")).toBeInTheDocument();
+  expect(router.state.location.search).toBe("?status=Closed&q=ABC&page=1");
+  expect(callsTo(fetch, "GET", list).at(-1).url).toContain("status=Closed");
+});
+
+it("retries a failed request and resets the page on search or filter change", async () => {
+  let attempts = 0;
+  mockApi({ [`GET ${list}`]: () => ++attempts === 1 ? jsonResponse(500, {}) : { count: 0, results: [] } });
+  const { router, user } = open("/admin/jobs?page=2");
+  await user.click(await screen.findByText("Thử lại"));
+  expect(await screen.findByText("Không tìm thấy tin tuyển dụng")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Tiêu đề hoặc công ty"), " ABC {Enter}");
+  await waitFor(() => expect(router.state.location.search).toBe("?q=ABC"));
+  await user.selectOptions(screen.getByLabelText("Trạng thái"), "Removed");
+  expect(router.state.location.search).toBe("?q=ABC&status=Removed");
+});
+
+it("denies employer access before loading the list", async () => {
+  const fetch = mockApi({});
+  open("/admin/jobs", "employer");
+  expect(await screen.findByText("403")).toBeInTheDocument();
+  expect(callsTo(fetch, "GET", list)).toHaveLength(0);
+});
