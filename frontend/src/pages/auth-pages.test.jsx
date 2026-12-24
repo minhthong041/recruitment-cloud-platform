@@ -387,6 +387,14 @@ describe("Đổi mật khẩu (Cognito)", () => {
     expect(await screen.findByText("Mật khẩu hiện tại không đúng.")).toBeInTheDocument();
   });
 
+  it("too many attempts shows the wait message", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cognito.changePassword).mockRejectedValue(named("LimitExceededException"));
+    renderAt("/account/password");
+    await fillChangePassword(user);
+    expect(await screen.findByText("Thử quá nhiều lần, vui lòng đợi vài phút rồi thử lại.")).toBeInTheDocument();
+  });
+
   it("forgot current password signs out and opens forgot-password with the email", async () => {
     const user = userEvent.setup();
     const router = renderAt("/account/password");

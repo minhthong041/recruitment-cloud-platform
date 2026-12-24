@@ -241,7 +241,13 @@ describe("Header", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Tài khoản" }));
     expect(await screen.findByRole("menuitem", { name: "Đăng xuất", hidden: true })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Đổi mật khẩu", hidden: true })).toHaveAttribute(
+  });
+
+  it.each(["candidate", "employer", "admin"])("%s avatar menu links to change password", async (role) => {
+    mockApi({});
+    renderAt("/about", role);
+    await userEvent.click(await screen.findByRole("button", { name: "Tài khoản" }));
+    expect(await screen.findByRole("menuitem", { name: "Đổi mật khẩu", hidden: true })).toHaveAttribute(
       "href",
       "/account/password",
     );
