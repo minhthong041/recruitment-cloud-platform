@@ -46,7 +46,7 @@ const money = (value) => (value === "" || value == null ? null : String(value));
 
 /**
  * Body POST/PATCH theo docs/openapi/job-service.yaml (JobWritable). Trường tùy chọn bỏ trống gửi null,
- * lương gửi chuỗi số. `status` chỉ kèm khi có (đăng tin: "Open").
+ * lương gửi chuỗi số. `status` chỉ kèm khi có (gửi duyệt: "Pending").
  */
 export function toJobPayload(values, status) {
   const payload = {
@@ -93,7 +93,8 @@ function JobForm({ catalog, job, needCompany }) {
   const isEdit = Boolean(job);
   const isDraft = !isEdit || job.status === "Draft";
   const removed = job?.status === "Removed";
-  const closed = removed || job?.status === "Closed";
+  const pending = job?.status === "Pending";
+  const closed = pending || removed || job?.status === "Closed";
   const blocked = needCompany && !isEdit;
   const [saving, setSaving] = useState(false);
 
@@ -112,18 +113,18 @@ function JobForm({ catalog, job, needCompany }) {
     },
   });
 
-  /** `status`: "Draft" lưu nháp, "Open" đăng tin, bỏ trống thì giữ trạng thái hiện tại (tin đang tuyển). */
+  /** `status`: "Draft" lưu nháp, "Pending" gửi duyệt. Sửa tin đang tuyển tự gửi duyệt lại. */
   async function save(values, status) {
     if (closed) return;
     setSaving(true);
     try {
       if (isEdit) {
-        // Chỉ gửi status khi đăng tin nháp; lưu nháp hay sửa tin đang tuyển giữ nguyên trạng thái.
-        await apiPatch(`/api/jobs/${job.id}`, toJobPayload(values, status === "Open" ? "Open" : undefined));
+        // API tự chuyển tin đang tuyển về chờ duyệt khi sửa.
+        await apiPatch(`/api/jobs/${job.id}`, toJobPayload(values, status === "Pending" ? "Pending" : undefined));
       } else {
         await apiPost("/api/jobs", toJobPayload(values, status));
       }
-      notifications.show({ color: "green", message: status === "Open" && isDraft ? "Đã đăng tin." : "Đã lưu tin." });
+      notifications.show({ color: "green", message: isDraft && status !== "Pending" ? "Đã lưu nháp." : "Đã gửi tin chờ duyệt." });
       navigate("/employer/jobs");
     } catch (error) {
       if (error.fieldErrors) form.setErrors(error.fieldErrors);
@@ -148,7 +149,10 @@ function JobForm({ catalog, job, needCompany }) {
               Cần tạo hồ sơ công ty trước khi đăng tin. <Anchor component={Link} to="/employer/company">Tạo hồ sơ công ty</Anchor>
             </Alert>
           )}
-          {closed && (
+          {pending && <Alert>Tin đang chờ duyệt. Muốn sửa, hãy rút tin về nháp ở trang Tin tuyển dụng.</Alert>}
+          {isDraft && job?.rejection_reason && <Alert color="red">Lý do từ chối: {job.rejection_reason}</Alert>}
+          {job?.status === "Open" && <Alert>Khi lưu, tin sẽ tạm ẩn cho đến khi được duyệt lại.</Alert>}
+          {closed && !pending && (
             <Alert icon={<IconInfoCircle />} color="gray" variant="light">
               {removed ? `Tin đã gỡ. Lý do gỡ: ${job.removed_reason}` : "Tin đã đóng nên không sửa được nữa."}
             </Alert>
@@ -190,13 +194,13 @@ function JobForm({ catalog, job, needCompany }) {
               </Button>
             )}
             {!closed && isDraft && (
-              <Button onClick={submitAs("Open")} loading={saving} disabled={blocked}>
-                Đăng tin
+              <Button onClick={submitAs("Pending")} loading={saving} disabled={blocked}>
+                Gửi duyệt
               </Button>
             )}
             {!closed && !isDraft && (
               <Button type="submit" loading={saving}>
-                Lưu
+                Lưu và gửi duyệt lại
               </Button>
             )}
           </Group>
@@ -217,7 +221,7 @@ export default function JobFormPage() {
 
   return (
     <>
-      <PageHeader title={id ? "Sửa tin tuyển dụng" : "Đăng tin mới"} description="Tin nháp chỉ bạn thấy; đăng tin để ứng viên tìm và nộp hồ sơ." />
+      <PageHeader title={id ? "Sửa tin tuyển dụng" : "Đăng tin mới"} description="Tin chỉ hiển thị công khai sau khi quản trị viên duyệt." />
       {content}
     </>
   );

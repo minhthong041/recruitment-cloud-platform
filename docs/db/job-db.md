@@ -16,6 +16,7 @@ work_model_id: int FK indexed
 status: enum
 created_at: timestamptz
 updated_at: timestamptz nullable
+rejection_reason: text nullable -- lý do trả tin về Nháp, xóa khi gửi duyệt lại
 removed_reason: text nullable -- lý do admin gỡ tin
 removed_at: timestamptz nullable
 province_code: varchar(10) FK indexed
@@ -57,7 +58,7 @@ provinces.code → jobs.province_code (one-to-many)
 job_db: jobs, currencies, work_models, skills, job_skills, provinces
 
 ## Enums
-jobs.status: Draft, Open, Closed, Removed
+jobs.status: Draft, Pending, Open, Closed, Removed
 jobs.employment_type: FullTime, PartTime, Internship
 
 ## Indexes

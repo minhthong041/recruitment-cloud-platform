@@ -89,3 +89,85 @@ it("denies employer access before loading the list", async () => {
   expect(await screen.findByText("403")).toBeInTheDocument();
   expect(callsTo(fetch, "GET", list)).toHaveLength(0);
 });
+
+it.each(["approve", "reject"])("reviews a pending job via %s after reading its content", async (action) => {
+  const pending = { ...job, status: "Pending", description: "Viết API", requirements: "Biết Python",
+    work_model: "hybrid", employment_type: "FullTime", salary_min: "20000000.00", salary_max: null, currency: "VND" };
+  const path = `/api/jobs/${job.id}/${action}`;
+  const fetch = mockApi({
+    [`GET ${list}`]: { count: 1, results: [pending] },
+    [`POST ${path}`]: { ...pending, status: action === "approve" ? "Open" : "Draft" },
+  });
+  const { user } = open();
+  await user.click(await screen.findByText("Xem và duyệt"));
+  expect(await screen.findByText("Viết API")).toBeInTheDocument();
+  expect(screen.getByText("Biết Python")).toBeInTheDocument();
+  expect(screen.getByText("Kết hợp · Toàn thời gian")).toBeInTheDocument();
+  expect(screen.getByText("Lương: Từ 20.000.000 VND")).toBeInTheDocument();
+  if (action === "reject") {
+    await user.click(screen.getByText("Từ chối"));
+    expect(await screen.findByText("Vui lòng nhập lý do từ chối.")).toBeInTheDocument();
+    expect(callsTo(fetch, "POST", path)).toHaveLength(0);
+    await user.type(screen.getByLabelText("Lý do từ chối"), " Thiếu địa chỉ ");
+    await user.click(screen.getByText("Từ chối"));
+  } else {
+    await user.click(screen.getByText("Duyệt và đăng"));
+  }
+  const table = within(screen.getByRole("table"));
+  expect(await table.findByText(action === "approve" ? "Đang tuyển" : "Nháp")).toBeInTheDocument();
+  expect(callsTo(fetch, "POST", path)[0].body).toEqual(action === "approve" ? {} : { reason: "Thiếu địa chỉ" });
+});
+
+it("reloads the list when another admin already removed the job", async () => {
+  let removed = false;
+  const fetch = mockApi({
+    [`GET ${list}`]: () => ({ count: 1, results: [removed ? { ...job, status: "Removed", removed_reason: "Trùng tin" } : job] }),
+    [`POST ${remove}`]: () => {
+      removed = true;
+      return jsonResponse(400, { detail: ["Tin đã bị gỡ trước đó."] });
+    },
+  });
+  const { user } = open();
+  await user.click(await screen.findByText("Gỡ tin"));
+  await user.type(await screen.findByLabelText(/Lý do gỡ/), "Spam");
+  await user.click(screen.getByText("Xác nhận gỡ"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Tin đã bị gỡ trước đó.");
+  await waitFor(() => expect(screen.queryByText("Xác nhận gỡ")).not.toBeInTheDocument());
+  const row = screen.getByText("Trùng tin").closest("tr");
+  expect(within(row).getByText("Đã gỡ")).toBeInTheDocument();
+  expect(callsTo(fetch, "GET", list)).toHaveLength(2);
+});
+
+it("closes the review dialog when the pending job was approved by another admin", async () => {
+  let approved = false;
+  const pending = { ...job, status: "Pending" };
+  mockApi({
+    [`GET ${list}`]: () => ({ count: 1, results: [approved ? job : pending] }),
+    "POST /api/jobs/001/reject": () => {
+      approved = true;
+      return jsonResponse(404, { detail: "Không tìm thấy." });
+    },
+  });
+  const { user } = open();
+  await user.click(await screen.findByText("Xem và duyệt"));
+  await user.type(await screen.findByLabelText(/Lý do từ chối/), "Thiếu mô tả");
+  await user.click(screen.getByText("Từ chối"));
+  await waitFor(() => expect(screen.queryByText("Duyệt và đăng")).not.toBeInTheDocument());
+  expect(screen.getByRole("alert")).toHaveTextContent("đã được admin khác xử lý");
+  expect(screen.queryByText("Xem và duyệt")).not.toBeInTheDocument();
+  expect(screen.getByText("Gỡ tin")).toBeInTheDocument();
+});
+
+it("keeps the review dialog open when the job is still pending", async () => {
+  const pending = { ...job, status: "Pending" };
+  const fetch = mockApi({
+    [`GET ${list}`]: { count: 1, results: [pending] },
+    "POST /api/jobs/001/approve": jsonResponse(400, { detail: ["Tin đã hết hạn. Hãy từ chối để nhà tuyển dụng sửa hạn nộp."] }),
+  });
+  const { user } = open();
+  await user.click(await screen.findByText("Xem và duyệt"));
+  await user.click(await screen.findByText("Duyệt và đăng"));
+  expect(await screen.findByText(/Tin đã hết hạn/)).toBeInTheDocument();
+  await waitFor(() => expect(callsTo(fetch, "GET", list)).toHaveLength(2));
+  expect(screen.getByText("Duyệt và đăng")).toBeInTheDocument();
+});

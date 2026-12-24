@@ -16,7 +16,7 @@ const panels = [
   },
   {
     title: "Tin tuyển dụng", path: "/api/jobs/stats", icon: IconBriefcase, color: "indigo",
-    group: "by_status", keys: ["Open", "Closed", "Draft", "Removed"],
+    group: "by_status", keys: ["Open", "Pending", "Closed", "Draft", "Removed"],
   },
   {
     title: "Hồ sơ ứng tuyển", path: "/api/applications/stats", icon: IconFiles, color: "violet",
@@ -62,7 +62,7 @@ function StatsPanel({ panel }) {
               return (
                 <Stack key={key} gap={6}>
                   <Group justify="space-between">
-                    {group === "by_role" ? <Text size="sm">{ROLE_LABELS[key]}</Text> : <StatusBadge status={key} />}
+                    {group === "by_role" ? <Text size="sm">{ROLE_LABELS[key]}</Text> : <StatusBadge job={panel.path === "/api/jobs/stats"} status={key} />}
                     <Text size="sm" fw={600}>{count.toLocaleString("vi-VN")}</Text>
                   </Group>
                   <Progress aria-hidden="true" size="sm" color={color} value={data.total ? count / data.total * 100 : 0} />

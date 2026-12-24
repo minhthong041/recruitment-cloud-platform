@@ -6,20 +6,87 @@ import { EmptyState } from "../../components/EmptyState.jsx";
 import { ErrorState } from "../../components/ErrorState.jsx";
 import { LoadingState } from "../../components/LoadingState.jsx";
 import { PageHeader } from "../../components/PageHeader.jsx";
+import { RichText } from "../../components/RichText.jsx";
 import { StatusBadge } from "../../components/StatusBadge.jsx";
 import { useApiData } from "../../hooks/useApiData.js";
 import { formatDate } from "../../utils/format.js";
+import { EMPLOYMENT_TYPE_LABELS, WORK_MODEL_LABELS } from "../../utils/jobs.js";
+import { formatSalary } from "../../utils/salary.js";
 
 const PAGE_SIZE = 20;
+const LIST = "/api/jobs/admin";
+
+// Tin đã bị admin khác xử lý: job-service trả 404 (không còn ở trạng thái thao tác được)
+// hoặc 400 kèm `detail` ("Tin không còn chờ duyệt.", "Tin đã bị gỡ trước đó.").
+// Lỗi theo trường (ví dụ `reason`) là lỗi nhập liệu, không phải dữ liệu cũ.
+function isStale(err) {
+  return err?.status === 404 || (err?.status === 400 && err.body?.detail != null);
+}
 const filters = [
   { value: "", label: "Tất cả trạng thái" },
+  { value: "Pending", label: "Chờ duyệt" },
   { value: "Open", label: "Đang tuyển" },
   { value: "Closed", label: "Đã đóng" },
   { value: "Draft", label: "Nháp" },
   { value: "Removed", label: "Đã gỡ" },
 ];
 
-function RemoveJob({ job, onClose, onRemoved }) {
+function ReviewJob({ job, onClose, onReviewed, onStale }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  async function decide(action) {
+    if (busy) return;
+    if (action === "reject" && !reason.trim()) {
+      setError("Vui lòng nhập lý do từ chối.");
+      return;
+    }
+    setBusy(action);
+    setError("");
+    try {
+      const body = action === "reject" ? { reason: reason.trim() } : {};
+      const updated = await apiPost(`/api/jobs/${job.id}/${action}`, body);
+      onReviewed(updated, action === "approve" ? "Đã duyệt" : "Đã trả về nháp");
+    } catch (err) {
+      setError(err.message || "Không thể xét duyệt tin.");
+      setBusy("");
+      if (isStale(err)) onStale(job, err.message);
+    }
+  }
+
+  return (
+    <Modal opened size="lg" title="Xét duyệt tin" onClose={() => !busy && onClose()}>
+      <Stack style={{ overflowWrap: "anywhere" }}>
+        <Text fw={700}>{job.title} · {job.company_name}</Text>
+        <Text size="sm">
+          {[
+            job.province?.name,
+            WORK_MODEL_LABELS[job.work_model] ?? job.work_model,
+            EMPLOYMENT_TYPE_LABELS[job.employment_type] ?? job.employment_type,
+          ].filter(Boolean).join(" · ")}
+        </Text>
+        <Text size="sm">Hạn nộp: {job.deadline ? formatDate(job.deadline) : "Không giới hạn"}</Text>
+        <Text size="sm">Lương: {formatSalary(job)}</Text>
+        <Text size="sm">Kỹ năng: {job.skills?.map((skill) => skill.name).join(", ") || "Chưa nêu"}</Text>
+        <Text fw={600}>Mô tả công việc</Text>
+        <RichText>{job.description}</RichText>
+        <Text fw={600}>Yêu cầu</Text>
+        <RichText>{job.requirements}</RichText>
+        <Textarea label="Lý do từ chối" description="Bắt buộc khi trả tin về nháp. Nhà tuyển dụng sẽ thấy lý do này."
+          maxLength={1000} value={reason} disabled={!!busy} onChange={(event) => setReason(event.currentTarget.value)} />
+        {error && <Alert color="red" role="alert">{error}</Alert>}
+        <Group justify="end">
+          <Button variant="default" disabled={!!busy} onClick={onClose}>Hủy</Button>
+          <Button color="red" variant="light" loading={busy === "reject"} disabled={!!busy} onClick={() => decide("reject")}>Từ chối</Button>
+          <Button loading={busy === "approve"} disabled={!!busy} onClick={() => decide("approve")}>Duyệt và đăng</Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+function RemoveJob({ job, onClose, onRemoved, onStale }) {
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
@@ -40,6 +107,7 @@ function RemoveJob({ job, onClose, onRemoved }) {
     } catch (err) {
       setFailure(err.message || "Không thể gỡ tin. Vui lòng thử lại.");
       setSaving(false);
+      if (isStale(err)) onStale(job, err.message);
     }
   }
 
@@ -70,12 +138,13 @@ function RemoveJob({ job, onClose, onRemoved }) {
 export default function JobModerationPage() {
   const [params, setParams] = useSearchParams();
   const [target, setTarget] = useState(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(null);
   const q = params.get("q") ?? "";
   const status = params.get("status") ?? "";
   const page = Math.max(1, parseInt(params.get("page"), 10) || 1);
+  const query = { q, status, page, page_size: PAGE_SIZE };
   const { data, error, loading, reload, setData } = useApiData(
-    (signal) => apiGet("/api/jobs/admin", { query: { q, status, page, page_size: PAGE_SIZE }, signal }),
+    (signal) => apiGet(LIST, { query, signal }),
     [q, status, page],
   );
 
@@ -87,11 +156,11 @@ export default function JobModerationPage() {
     setParams(next);
   }
 
-  function onRemoved(updated) {
+  function onChanged(updated, message = "Đã gỡ") {
     setTarget(null);
-    setNotice(`Đã gỡ tin “${updated.title}”.`);
+    setNotice({ color: "teal", text: `${message} tin “${updated.title}”.` });
     if (status) {
-      // Tin vừa gỡ không còn thuộc bộ lọc Đang tuyển hoặc Đã đóng.
+      // Sau khi đổi trạng thái, tin không còn thuộc bộ lọc hiện tại.
       if (page > 1 && data.results.length === 1) update("page", page - 1);
       else reload();
     } else {
@@ -100,6 +169,22 @@ export default function JobModerationPage() {
         results: prev.results.map((job) => job.id === updated.id ? { ...job, ...updated } : job),
       }));
     }
+  }
+
+  async function onStale(job, message) {
+    // Tải lại danh sách ngay để bảng hiện trạng thái mới. Nếu tin vẫn giữ trạng thái cũ
+    // (ví dụ duyệt tin đã quá hạn nộp) thì giữ hộp thoại để admin xử lý tiếp.
+    let fresh;
+    try {
+      fresh = await apiGet(LIST, { query });
+    } catch {
+      return;
+    }
+    setData(fresh);
+    const row = fresh.results.find((item) => item.id === job.id);
+    if (row?.status === job.status) return;
+    setTarget(null);
+    setNotice({ color: "orange", text: `${message} Tin “${job.title}” đã được admin khác xử lý; danh sách đã cập nhật.` });
   }
 
   return (
@@ -118,7 +203,10 @@ export default function JobModerationPage() {
         <NativeSelect label="Trạng thái" data={filters} value={status}
           onChange={(event) => update("status", event.currentTarget.value)} />
       </Group>
-      {notice && <Alert color="teal" withCloseButton onClose={() => setNotice("")}>{notice}</Alert>}
+      {notice && (
+        <Alert color={notice.color} role={notice.color === "teal" ? undefined : "alert"} withCloseButton
+          onClose={() => setNotice(null)}>{notice.text}</Alert>
+      )}
       {loading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={reload} /> :
         !data.results.length ? <EmptyState title="Không tìm thấy tin tuyển dụng" /> : (
           <>
@@ -140,12 +228,15 @@ export default function JobModerationPage() {
                       <Table.Td>{job.company_name}</Table.Td>
                       <Table.Td>{formatDate(job.created_at)}</Table.Td>
                       <Table.Td maw={300}>
-                        <StatusBadge status={job.status} />
+                        <StatusBadge job status={job.status} />
                         {job.status === "Removed" && (
                           <Text size="sm" style={{ overflowWrap: "anywhere" }}>{job.removed_reason}</Text>
                         )}
                       </Table.Td>
                       <Table.Td>
+                        {job.status === "Pending" && (
+                          <Button size="xs" onClick={() => setTarget(job)}>Xem và duyệt</Button>
+                        )}
                         {["Open", "Closed"].includes(job.status) && (
                           <Button color="red" variant="light" size="xs" onClick={() => setTarget(job)}>Gỡ tin</Button>
                         )}
@@ -160,7 +251,11 @@ export default function JobModerationPage() {
             )}
           </>
         )}
-      {target && <RemoveJob job={target} onClose={() => setTarget(null)} onRemoved={onRemoved} />}
+      {target && (target.status === "Pending" ? (
+        <ReviewJob job={target} onClose={() => setTarget(null)} onReviewed={onChanged} onStale={onStale} />
+      ) : (
+        <RemoveJob job={target} onClose={() => setTarget(null)} onRemoved={onChanged} onStale={onStale} />
+      ))}
     </Stack>
   );
 }
