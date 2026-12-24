@@ -1,0 +1,9 @@
+.filters {
+  padding: var(--mantine-spacing-md) var(--mantine-spacing-lg);
+  border-bottom: 1px solid var(--mantine-color-gray-3);
+}
+
+.footer {
+  padding: var(--mantine-spacing-md) var(--mantine-spacing-lg);
+  border-top: 1px solid var(--mantine-color-gray-3);
+}
