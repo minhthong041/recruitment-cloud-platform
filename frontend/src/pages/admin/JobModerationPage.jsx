@@ -14,6 +14,14 @@ import { EMPLOYMENT_TYPE_LABELS, WORK_MODEL_LABELS } from "../../utils/jobs.js";
 import { formatSalary } from "../../utils/salary.js";
 
 const PAGE_SIZE = 20;
+const LIST = "/api/jobs/admin";
+
+// Tin đã bị admin khác xử lý: job-service trả 404 (không còn ở trạng thái thao tác được)
+// hoặc 400 kèm `detail` ("Tin không còn chờ duyệt.", "Tin đã bị gỡ trước đó.").
+// Lỗi theo trường (ví dụ `reason`) là lỗi nhập liệu, không phải dữ liệu cũ.
+function isStale(err) {
+  return err?.status === 404 || (err?.status === 400 && err.body?.detail != null);
+}
 const filters = [
   { value: "", label: "Tất cả trạng thái" },
   { value: "Pending", label: "Chờ duyệt" },
@@ -23,7 +31,7 @@ const filters = [
   { value: "Removed", label: "Đã gỡ" },
 ];
 
-function ReviewJob({ job, onClose, onReviewed }) {
+function ReviewJob({ job, onClose, onReviewed, onStale }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -43,6 +51,7 @@ function ReviewJob({ job, onClose, onReviewed }) {
     } catch (err) {
       setError(err.message || "Không thể xét duyệt tin.");
       setBusy("");
+      if (isStale(err)) onStale(job, err.message);
     }
   }
 
@@ -77,7 +86,7 @@ function ReviewJob({ job, onClose, onReviewed }) {
   );
 }
 
-function RemoveJob({ job, onClose, onRemoved }) {
+function RemoveJob({ job, onClose, onRemoved, onStale }) {
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
@@ -98,6 +107,7 @@ function RemoveJob({ job, onClose, onRemoved }) {
     } catch (err) {
       setFailure(err.message || "Không thể gỡ tin. Vui lòng thử lại.");
       setSaving(false);
+      if (isStale(err)) onStale(job, err.message);
     }
   }
 
@@ -128,12 +138,13 @@ function RemoveJob({ job, onClose, onRemoved }) {
 export default function JobModerationPage() {
   const [params, setParams] = useSearchParams();
   const [target, setTarget] = useState(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(null);
   const q = params.get("q") ?? "";
   const status = params.get("status") ?? "";
   const page = Math.max(1, parseInt(params.get("page"), 10) || 1);
+  const query = { q, status, page, page_size: PAGE_SIZE };
   const { data, error, loading, reload, setData } = useApiData(
-    (signal) => apiGet("/api/jobs/admin", { query: { q, status, page, page_size: PAGE_SIZE }, signal }),
+    (signal) => apiGet(LIST, { query, signal }),
     [q, status, page],
   );
 
@@ -147,7 +158,7 @@ export default function JobModerationPage() {
 
   function onChanged(updated, message = "Đã gỡ") {
     setTarget(null);
-    setNotice(`${message} tin “${updated.title}”.`);
+    setNotice({ color: "teal", text: `${message} tin “${updated.title}”.` });
     if (status) {
       // Sau khi đổi trạng thái, tin không còn thuộc bộ lọc hiện tại.
       if (page > 1 && data.results.length === 1) update("page", page - 1);
@@ -158,6 +169,22 @@ export default function JobModerationPage() {
         results: prev.results.map((job) => job.id === updated.id ? { ...job, ...updated } : job),
       }));
     }
+  }
+
+  async function onStale(job, message) {
+    // Tải lại danh sách ngay để bảng hiện trạng thái mới. Nếu tin vẫn giữ trạng thái cũ
+    // (ví dụ duyệt tin đã quá hạn nộp) thì giữ hộp thoại để admin xử lý tiếp.
+    let fresh;
+    try {
+      fresh = await apiGet(LIST, { query });
+    } catch {
+      return;
+    }
+    setData(fresh);
+    const row = fresh.results.find((item) => item.id === job.id);
+    if (row?.status === job.status) return;
+    setTarget(null);
+    setNotice({ color: "orange", text: `${message} Tin “${job.title}” đã được admin khác xử lý; danh sách đã cập nhật.` });
   }
 
   return (
@@ -176,7 +203,10 @@ export default function JobModerationPage() {
         <NativeSelect label="Trạng thái" data={filters} value={status}
           onChange={(event) => update("status", event.currentTarget.value)} />
       </Group>
-      {notice && <Alert color="teal" withCloseButton onClose={() => setNotice("")}>{notice}</Alert>}
+      {notice && (
+        <Alert color={notice.color} role={notice.color === "teal" ? undefined : "alert"} withCloseButton
+          onClose={() => setNotice(null)}>{notice.text}</Alert>
+      )}
       {loading ? <LoadingState /> : error ? <ErrorState error={error} onRetry={reload} /> :
         !data.results.length ? <EmptyState title="Không tìm thấy tin tuyển dụng" /> : (
           <>
@@ -222,9 +252,9 @@ export default function JobModerationPage() {
           </>
         )}
       {target && (target.status === "Pending" ? (
-        <ReviewJob job={target} onClose={() => setTarget(null)} onReviewed={onChanged} />
+        <ReviewJob job={target} onClose={() => setTarget(null)} onReviewed={onChanged} onStale={onStale} />
       ) : (
-        <RemoveJob job={target} onClose={() => setTarget(null)} onRemoved={onChanged} />
+        <RemoveJob job={target} onClose={() => setTarget(null)} onRemoved={onChanged} onStale={onStale} />
       ))}
     </Stack>
   );
