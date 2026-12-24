@@ -79,6 +79,7 @@ const StatusPage = lazyPage(() => import("./pages/StatusPage.jsx"));
 const AccountsPage = lazyPage(() => import("./pages/admin/AccountsPage.jsx"));
 const JobModerationPage = lazyPage(() => import("./pages/admin/JobModerationPage.jsx"));
 const AdminPage = lazyPage(() => import("./pages/admin/AdminPage.jsx"));
+const StatsPage = lazyPage(() => import("./pages/admin/StatsPage.jsx"));
 
 // Bảng route và người phụ trách nội dung: docs/frontend/wireframes.md
 export const routes = [
@@ -109,6 +110,7 @@ export const routes = [
               { index: true, element: <AdminPage /> },
               { path: "jobs", element: <JobModerationPage /> },
               { path: "accounts", element: <AccountsPage /> },
+              { path: "stats", element: <StatsPage /> },
             ],
           },
           {
