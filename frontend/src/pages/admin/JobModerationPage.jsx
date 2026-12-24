@@ -16,8 +16,8 @@ import { formatSalary } from "../../utils/salary.js";
 const PAGE_SIZE = 20;
 const LIST = "/api/jobs/admin";
 
-// Tin đã bị admin khác xử lý: job-service trả 404 (không còn ở trạng thái thao tác được)
-// hoặc 400 kèm `detail` ("Tin không còn chờ duyệt.", "Tin đã bị gỡ trước đó.").
+// Tin đã đổi so với bản đang hiện (admin khác xử lý hoặc chủ tin sửa): job-service trả 404 (không còn ở trạng thái thao tác được)
+// hoặc 400 kèm `detail` ("Tin không còn chờ duyệt.", "Tin vừa được nhà tuyển dụng sửa."...).
 // Lỗi theo trường (ví dụ `reason`) là lỗi nhập liệu, không phải dữ liệu cũ.
 function isStale(err) {
   return err?.status === 404 || (err?.status === 400 && err.body?.detail != null);
@@ -45,7 +45,8 @@ function ReviewJob({ job, onClose, onReviewed, onStale }) {
     setBusy(action);
     setError("");
     try {
-      const body = action === "reject" ? { reason: reason.trim() } : {};
+      // updated_at của bản đang xem: tin bị sửa trong lúc đọc thì API từ chối.
+      const body = { updated_at: job.updated_at, ...(action === "reject" && { reason: reason.trim() }) };
       const updated = await apiPost(`/api/jobs/${job.id}/${action}`, body);
       onReviewed(updated, action === "approve" ? "Đã duyệt" : "Đã trả về nháp");
     } catch (err) {
@@ -173,7 +174,7 @@ export default function JobModerationPage() {
 
   async function onStale(job, message) {
     // Tải lại danh sách ngay để bảng hiện trạng thái mới. Nếu tin vẫn giữ trạng thái cũ
-    // (ví dụ duyệt tin đã quá hạn nộp) thì giữ hộp thoại để admin xử lý tiếp.
+    // (tin quá hạn nộp, hoặc chủ tin vừa sửa rồi gửi lại) thì giữ hộp thoại với nội dung mới.
     let fresh;
     try {
       fresh = await apiGet(LIST, { query });
@@ -182,9 +183,12 @@ export default function JobModerationPage() {
     }
     setData(fresh);
     const row = fresh.results.find((item) => item.id === job.id);
-    if (row?.status === job.status) return;
+    if (row?.status === job.status) {
+      setTarget((current) => (current?.id === row.id ? row : current));
+      return;
+    }
     setTarget(null);
-    setNotice({ color: "orange", text: `${message} Tin “${job.title}” đã được admin khác xử lý; danh sách đã cập nhật.` });
+    setNotice({ color: "orange", text: `${message} Tin “${job.title}” đã đổi trạng thái; danh sách đã cập nhật.` });
   }
 
   return (
