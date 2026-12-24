@@ -24,7 +24,9 @@ from .serializers import (
     InternalJobFilterSerializer,
     InternalOpenJobSerializer,
     JobFilterSerializer,
+    JobRejectSerializer,
     JobRemoveSerializer,
+    JobReviewSerializer,
     JobSerializer,
     JobSummarySerializer,
     JobWriteSerializer,
@@ -305,6 +307,14 @@ class JobReviewView(APIView):
         job = get_object_or_404(Job.objects.select_for_update(), pk=id)
         if job.status != JobStatus.PENDING:
             raise exceptions.ValidationError({"detail": "Tin không còn chờ duyệt."})
+        serializer_class = JobReviewSerializer if self.approve else JobRejectSerializer
+        serializer = serializer_class(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        # Chủ tin có thể rút về, sửa rồi gửi lại trong lúc admin đang đọc bản cũ.
+        if serializer.validated_data["updated_at"] != job.updated_at:
+            raise exceptions.ValidationError(
+                {"detail": "Tin vừa được nhà tuyển dụng sửa. Hãy đọc lại nội dung mới."}
+            )
         if self.approve:
             if job.deadline and job.deadline < today():
                 raise exceptions.ValidationError(
@@ -313,8 +323,6 @@ class JobReviewView(APIView):
             job.status = JobStatus.OPEN
             job.rejection_reason = None
         else:
-            serializer = JobRemoveSerializer(data=request.data)
-            serializer.is_valid(raise_exception=True)
             job.status = JobStatus.DRAFT
             job.rejection_reason = serializer.validated_data["reason"]
         job.save()

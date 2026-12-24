@@ -273,9 +273,20 @@ paths:
       tags: [jobs]
       summary: Duyệt và đăng tin
       operationId: approveJob
-      description: Chỉ admin. Chuyển Pending thành Open nếu tin chưa hết hạn.
+      description: |
+        Chỉ admin. Chuyển Pending thành Open nếu tin chưa hết hạn.
+        `updated_at` khác bản đang lưu (nhà tuyển dụng vừa rút về, sửa rồi gửi lại) thì trả 400 ở `detail`; tải lại và đọc bản mới.
       parameters:
         - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [updated_at]
+              properties:
+                updated_at: { type: [string, "null"], format: date-time, description: "`updated_at` của bản admin đang xem, lấy từ `GET /api/jobs/admin`" }
       responses:
         "200":
           description: Tin sau khi xét duyệt
@@ -292,7 +303,7 @@ paths:
       tags: [jobs]
       summary: Từ chối tin
       operationId: rejectJob
-      description: Chỉ admin. Trả Pending về Draft và lưu lý do vào rejection_reason.
+      description: Chỉ admin. Trả Pending về Draft và lưu lý do vào rejection_reason. `updated_at` kiểm tra như khi duyệt.
       parameters:
         - $ref: "#/components/parameters/JobId"
       requestBody:
@@ -301,9 +312,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [reason]
+              required: [reason, updated_at]
               properties:
                 reason: { type: string, minLength: 1, maxLength: 1000, pattern: '\S' }
+                updated_at: { type: [string, "null"], format: date-time, description: "`updated_at` của bản admin đang xem, lấy từ `GET /api/jobs/admin`" }
       responses:
         "200":
           description: Tin sau khi xét duyệt
@@ -703,8 +715,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/JobSummary"
         - type: object
-          required: [removed_reason, removed_at, description, requirements]
+          required: [removed_reason, removed_at, description, requirements, updated_at]
           properties:
+            updated_at: { type: [string, "null"], format: date-time, description: Gửi lại khi duyệt hoặc từ chối }
             description: { type: string }
             requirements: { type: [string, "null"] }
             removed_at:

@@ -91,7 +91,7 @@ it("denies employer access before loading the list", async () => {
 });
 
 it.each(["approve", "reject"])("reviews a pending job via %s after reading its content", async (action) => {
-  const pending = { ...job, status: "Pending", description: "Viết API", requirements: "Biết Python",
+  const pending = { ...job, status: "Pending", description: "Viết API", requirements: "Biết Python", updated_at: "2026-12-01T08:00:00.123456+07:00",
     work_model: "hybrid", employment_type: "FullTime", salary_min: "20000000.00", salary_max: null, currency: "VND" };
   const path = `/api/jobs/${job.id}/${action}`;
   const fetch = mockApi({
@@ -115,7 +115,9 @@ it.each(["approve", "reject"])("reviews a pending job via %s after reading its c
   }
   const table = within(screen.getByRole("table"));
   expect(await table.findByText(action === "approve" ? "Đang tuyển" : "Nháp")).toBeInTheDocument();
-  expect(callsTo(fetch, "POST", path)[0].body).toEqual(action === "approve" ? {} : { reason: "Thiếu địa chỉ" });
+  expect(callsTo(fetch, "POST", path)[0].body).toEqual({
+    updated_at: pending.updated_at, ...(action === "reject" && { reason: "Thiếu địa chỉ" }),
+  });
 });
 
 it("reloads the list when another admin already removed the job", async () => {
@@ -153,7 +155,7 @@ it("closes the review dialog when the pending job was approved by another admin"
   await user.type(await screen.findByLabelText(/Lý do từ chối/), "Thiếu mô tả");
   await user.click(screen.getByText("Từ chối"));
   await waitFor(() => expect(screen.queryByText("Duyệt và đăng")).not.toBeInTheDocument());
-  expect(screen.getByRole("alert")).toHaveTextContent("đã được admin khác xử lý");
+  expect(screen.getByRole("alert")).toHaveTextContent("đã đổi trạng thái");
   expect(screen.queryByText("Xem và duyệt")).not.toBeInTheDocument();
   expect(screen.getByText("Gỡ tin")).toBeInTheDocument();
 });
@@ -170,4 +172,26 @@ it("keeps the review dialog open when the job is still pending", async () => {
   expect(await screen.findByText(/Tin đã hết hạn/)).toBeInTheDocument();
   await waitFor(() => expect(callsTo(fetch, "GET", list)).toHaveLength(2));
   expect(screen.getByText("Duyệt và đăng")).toBeInTheDocument();
+});
+
+it("shows the new content and approves that version when the owner edited the job meanwhile", async () => {
+  let current = { ...job, status: "Pending", description: "Bản cũ", updated_at: "t1" };
+  const path = "/api/jobs/001/approve";
+  const fetch = mockApi({
+    [`GET ${list}`]: () => ({ count: 1, results: [current] }),
+    [`POST ${path}`]: ({ body }) =>
+      body.updated_at === current.updated_at
+        ? { ...current, status: "Open" }
+        : jsonResponse(400, { detail: ["Tin vừa được nhà tuyển dụng sửa. Hãy đọc lại nội dung mới."] }),
+  });
+  const { user } = open();
+  await user.click(await screen.findByText("Xem và duyệt"));
+  expect(await screen.findByText("Bản cũ")).toBeInTheDocument();
+  current = { ...current, description: "Bản mới", updated_at: "t2" };
+  await user.click(screen.getByText("Duyệt và đăng"));
+  expect(await screen.findByText("Bản mới")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Hãy đọc lại nội dung mới");
+  await user.click(screen.getByText("Duyệt và đăng"));
+  expect(await within(screen.getByRole("table")).findByText("Đang tuyển")).toBeInTheDocument();
+  expect(callsTo(fetch, "POST", path).map((call) => call.body.updated_at)).toEqual(["t1", "t2"]);
 });
