@@ -141,20 +141,21 @@ describe("Về chúng tôi", () => {
 
     const statements = await screen.findByRole("region", { name: "Định vị" });
     expect(within(statements).getByText("Tìm đúng việc, tuyển đúng người.")).toBeInTheDocument();
-    const pillars = screen.getByRole("region", { name: "Tầm nhìn và sứ mệnh" });
+    const pillars = screen.getByRole("region", { name: "Dành cho ai" });
     expect(within(pillars).getAllByRole("heading", { level: 2 })).toHaveLength(3);
     const team = screen.getByRole("region", { name: "Đội ngũ" });
-    expect(within(team).getByText("Minh Thông")).toBeInTheDocument();
+    for (const name of ["Thanh Thủy", "Nhật Lưu", "Minh Thông", "Hoàng Quân"]) {
+      expect(within(team).getByText(name)).toBeInTheDocument();
+    }
     expect(screen.getByRole("region", { name: "Bắt đầu" })).toBeInTheDocument();
   });
 
-  it("shows the key numbers without animation when the browser cannot observe scrolling", async () => {
+  it("shows the three steps for candidates without animation when the browser cannot observe scrolling", async () => {
     mockApi({});
     renderAt("/about");
-    const stats = await screen.findByRole("region", { name: "Con số" });
-    expect(within(stats).getByText("20.000+")).toBeInTheDocument();
-    expect(within(stats).getByText("113")).toBeInTheDocument();
-    expect(within(stats).getAllByRole("listitem")).toHaveLength(3);
+    const steps = await screen.findByRole("region", { name: "Cách hoạt động" });
+    expect(within(steps).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(steps).getByText("Nộp hồ sơ kèm CV và thư giới thiệu")).toBeInTheDocument();
     // Đường dẫn trong banner và nút "Trang chủ" trên menu.
     for (const link of screen.getAllByRole("link", { name: "Trang chủ" })) expect(link).toHaveAttribute("href", "/");
   });
