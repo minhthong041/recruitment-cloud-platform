@@ -14,7 +14,8 @@ resource "aws_apigatewayv2_vpc_link" "main" {
   security_group_ids = [var.vpc_link_security_group_id]
 }
 
-# Kiểm tra ID token Cognito (aud = app client id). Access token không có aud nên bị từ chối (401).
+# Kiểm tra token Cognito (aud = app client id); frontend gửi ID token. Access token không có aud thì API Gateway
+# kiểm client_id nên vẫn qua được, nhưng thiếu claim "groups" nên API yêu cầu vai trò trả 403.
 resource "aws_apigatewayv2_authorizer" "cognito" {
   api_id           = aws_apigatewayv2_api.main.id
   name             = "cognito"
