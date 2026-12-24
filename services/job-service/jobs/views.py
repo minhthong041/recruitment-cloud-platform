@@ -238,7 +238,7 @@ class JobDetailView(APIView):
 
     def get(self, request, id):
         # Draft không bao giờ lộ ở route công khai (không có claims để biết ai là chủ tin).
-        hidden = [JobStatus.DRAFT, JobStatus.REMOVED]
+        hidden = [JobStatus.DRAFT, JobStatus.PENDING, JobStatus.REMOVED]
         job = get_object_or_404(job_queryset().exclude(status__in=hidden), pk=id)
         return Response(JobSerializer(job).data)
 
@@ -246,7 +246,7 @@ class JobDetailView(APIView):
         job = get_object_or_404(job_queryset(), pk=id)
         if job.employer_id != request.user.sub:
             # Draft của người khác coi như không tồn tại; tin đã công khai thì báo không đủ quyền.
-            if job.status == JobStatus.DRAFT:
+            if job.status in (JobStatus.DRAFT, JobStatus.PENDING):
                 raise exceptions.NotFound()
             raise exceptions.PermissionDenied("Chỉ chủ tin mới được sửa tin này.")
 
@@ -266,6 +266,10 @@ class JobDetailView(APIView):
                     locked.company_name = company.company_name
                     locked.company_logo_key = company.logo_key
                 apply_fields(locked, data)
+                if content_changed and job.status == JobStatus.OPEN:
+                    locked.status = JobStatus.PENDING
+                if locked.status == JobStatus.PENDING:
+                    locked.rejection_reason = None
                 locked.save()
                 if "skill_ids" in data:
                     set_skills(locked, data["skill_ids"])
@@ -276,7 +280,7 @@ class JobDetailView(APIView):
 
 
 class AdminJobListView(APIView):
-    """Mọi tin của mọi công ty, đủ bốn trạng thái, cho trang kiểm duyệt tin."""
+    """Mọi tin của mọi công ty, đủ năm trạng thái, cho trang kiểm duyệt tin."""
 
     permission_classes = [IsAuthenticated, IsAdmin]
 
@@ -292,6 +296,31 @@ class AdminJobListView(APIView):
         return paginated(request, jobs.order_by("-created_at", "-id"), AdminJobSerializer)
 
 
+class JobReviewView(APIView):
+    permission_classes = [IsAuthenticated, IsAdmin]
+    approve = False
+
+    @transaction.atomic
+    def post(self, request, id):
+        job = get_object_or_404(Job.objects.select_for_update(), pk=id)
+        if job.status != JobStatus.PENDING:
+            raise exceptions.ValidationError({"detail": "Tin không còn chờ duyệt."})
+        if self.approve:
+            if job.deadline and job.deadline < today():
+                raise exceptions.ValidationError(
+                    {"detail": "Tin đã hết hạn. Hãy từ chối để nhà tuyển dụng sửa hạn nộp."}
+                )
+            job.status = JobStatus.OPEN
+            job.rejection_reason = None
+        else:
+            serializer = JobRemoveSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            job.status = JobStatus.DRAFT
+            job.rejection_reason = serializer.validated_data["reason"]
+        job.save()
+        return Response(JobSerializer(job_queryset().get(pk=job.pk)).data)
+
+
 class JobRemoveView(APIView):
     """Admin gỡ tin vi phạm kèm lý do. Tin Removed biến khỏi tìm kiếm, gợi ý và chi tiết công khai;
     hồ sơ đã nộp giữ nguyên (application-service không bị đụng tới)."""
@@ -302,9 +331,12 @@ class JobRemoveView(APIView):
         serializer = JobRemoveSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         with transaction.atomic():
-            # Draft chưa công khai nên không có gì để gỡ: coi như không tồn tại.
+            # Draft và Pending chưa công khai nên không có gì để gỡ: coi như không tồn tại.
             job = get_object_or_404(
-                Job.objects.select_for_update().exclude(status=JobStatus.DRAFT), pk=id
+                Job.objects.select_for_update().exclude(
+                    status__in=[JobStatus.DRAFT, JobStatus.PENDING]
+                ),
+                pk=id,
             )
             if job.status == JobStatus.REMOVED:
                 raise exceptions.ValidationError({"detail": "Tin đã bị gỡ trước đó."})

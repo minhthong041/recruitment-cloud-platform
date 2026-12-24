@@ -10,7 +10,8 @@ MAX_ID = 2**31 - 1  # skills.id là int4 (AutoField); lớn hơn thì PostgreSQL
 
 # Chuyển trạng thái hợp lệ của tin (đứng yên cùng trạng thái không phải là chuyển).
 ALLOWED_TRANSITIONS = {
-    JobStatus.DRAFT: {JobStatus.OPEN, JobStatus.CLOSED},
+    JobStatus.DRAFT: {JobStatus.PENDING},
+    JobStatus.PENDING: set(),
     JobStatus.OPEN: {JobStatus.CLOSED},
     JobStatus.CLOSED: set(),
     JobStatus.REMOVED: set(),
@@ -69,6 +70,7 @@ class JobSummarySerializer(serializers.ModelSerializer):
             "work_model",
             "employment_type",
             "status",
+            "rejection_reason",
             "removed_reason",
             "province",
             "deadline",
@@ -88,7 +90,7 @@ class AdminJobSerializer(JobSummarySerializer):
     """`JobSummary` kèm thời điểm gỡ, cho trang kiểm duyệt tin của quản trị viên."""
 
     class Meta(JobSummarySerializer.Meta):
-        fields = [*JobSummarySerializer.Meta.fields, "removed_at"]
+        fields = [*JobSummarySerializer.Meta.fields, "removed_at", "description", "requirements"]
 
 
 # ---------- Tham số lọc của GET /api/jobs ----------
@@ -220,11 +222,16 @@ class JobWriteSerializer(serializers.Serializer):
         return value
 
     def validate_status(self, value):
+        # Client cũ gửi Open để đăng tin. Chỉ admin mới được đưa tin lên Open.
+        if value == JobStatus.OPEN and (
+            self.instance is None or self.instance.status == JobStatus.DRAFT
+        ):
+            value = JobStatus.PENDING
         if value == JobStatus.REMOVED:
             raise serializers.ValidationError("Chỉ quản trị viên mới gỡ được tin.")
         if self.instance is None:
             if value == JobStatus.CLOSED:
-                raise serializers.ValidationError("Khi tạo, status chỉ được là Draft hoặc Open.")
+                raise serializers.ValidationError("Khi tạo, status chỉ được là Draft hoặc Pending.")
         elif (
             value != self.instance.status
             and value not in ALLOWED_TRANSITIONS[JobStatus(self.instance.status)]
@@ -238,6 +245,10 @@ class JobWriteSerializer(serializers.Serializer):
 
     def validate(self, attrs):
         instance = self.instance
+        if instance is not None and instance.status == JobStatus.PENDING:
+            raise serializers.ValidationError("Tin đang chờ duyệt, không thể chỉnh sửa.")
+        if attrs.get("status") == JobStatus.CLOSED and len(attrs) > 1:
+            raise serializers.ValidationError("Không thể vừa sửa nội dung vừa đóng tin.")
         if instance is not None and instance.status == JobStatus.REMOVED:
             raise serializers.ValidationError("Tin đã bị quản trị viên gỡ, không sửa được nữa.")
         if instance is not None and instance.status == JobStatus.CLOSED:
@@ -257,8 +268,10 @@ class JobWriteSerializer(serializers.Serializer):
 
         # Mở một tin Draft đã quá hạn thì không có ý nghĩa: tin sẽ không hiện ở danh sách.
         deadline = effective("deadline")
-        opening = attrs.get("status") == JobStatus.OPEN and (
-            instance is None or instance.status != JobStatus.OPEN
+        opening = attrs.get("status") == JobStatus.PENDING or (
+            instance is not None
+            and instance.status == JobStatus.OPEN
+            and any(k != "status" for k in attrs)
         )
         if opening and deadline is not None and deadline < today():
             raise serializers.ValidationError(

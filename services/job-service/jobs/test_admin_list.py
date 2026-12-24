@@ -45,7 +45,7 @@ class AdminJobListTests(ApiTestCase):
         for value, job in jobs.items():
             with self.subTest(status=value):
                 self.assertEqual(self.ids(status=value), [str(job.pk)])
-        self.assertEqual(len(self.ids(status="")), 4)
+        self.assertEqual(len(self.ids(status="")), len(JobStatus.values))
 
     def test_q_matches_title_or_company_ignoring_case(self):
         by_title = make_job(title="Zebra Tester", company_name="Công ty ABC")

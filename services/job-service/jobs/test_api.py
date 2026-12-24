@@ -175,10 +175,10 @@ class CreateJobTests(ApiTestCase):
         self.assertEqual(body["description"], "Phát triển API")
         self.fetch_company.assert_called_once_with(sub)
 
-    def test_create_open_and_minimal(self):
+    def test_legacy_open_submits_for_review(self):
         self.as_user()
         body = self.post(status="Open").json()
-        self.assertEqual(body["status"], "Open")
+        self.assertEqual(body["status"], "Pending")
         self.assertIsNone(body["salary_min"])
         self.assertIsNone(body["currency"])
         self.assertIsNone(body["deadline"])
@@ -650,11 +650,16 @@ class UpdateJobTests(ApiTestCase):
 
     def test_status_transitions(self):
         owner = self.as_user()
-        allowed = [("Draft", "Open"), ("Draft", "Closed"), ("Open", "Closed")]
+        allowed = [("Draft", "Open"), ("Draft", "Pending"), ("Open", "Closed")]
         for old, new in allowed:
             job = make_job(owner, status=old)
             self.assertEqual(self.patch(job, status=new).status_code, 200, (old, new))
-        for old, new in [("Open", "Draft"), ("Closed", "Open"), ("Closed", "Draft")]:
+        for old, new in [
+            ("Draft", "Closed"),
+            ("Open", "Draft"),
+            ("Closed", "Open"),
+            ("Closed", "Draft"),
+        ]:
             job = make_job(owner, status=old)
             response = self.patch(job, status=new)
             self.assertEqual(response.status_code, 400, (old, new))
@@ -703,8 +708,8 @@ class UpdateJobTests(ApiTestCase):
         owner = self.as_user()
         past = today() - timedelta(days=3)
         job = make_job(owner, deadline=past)
-        # Giữ hạn cũ khi sửa nội dung thì không báo lỗi; đặt hạn quá khứ khác thì báo.
-        self.assertEqual(self.patch(job, title="Mới", deadline=str(past)).status_code, 200)
+        # Sửa tin đang tuyển phải gửi duyệt lại, nên cần hạn còn hiệu lực.
+        self.assertIn("deadline", self.patch(job, title="Mới", deadline=str(past)).json())
         other_past = str(today() - timedelta(days=1))
         self.assertIn("deadline", self.patch(job, deadline=other_past).json())
         self.assertEqual(self.patch(job, deadline=None).status_code, 200)
@@ -720,7 +725,7 @@ class UpdateJobTests(ApiTestCase):
 
     def test_replace_skills(self):
         owner = self.as_user()
-        job = make_job(owner, skills=["python", "django"])
+        job = make_job(owner, status=JobStatus.DRAFT, skills=["python", "django"])
         java = Skill.objects.get(slug="java").id
         body = self.patch(job, skill_ids=[java]).json()
         self.assertEqual([s["slug"] for s in body["skills"]], ["java"])
@@ -750,8 +755,8 @@ class UpdateJobTests(ApiTestCase):
         owner = self.as_user()
         job = make_job(owner, status=JobStatus.DRAFT)
         self.fetch_company.return_value = CompanyInfo("Tên mới", None)
-        body = self.patch(job, status="Closed", title="Mới").json()
-        self.assertEqual((body["status"], body["title"]), ("Closed", "Mới"))
+        body = self.patch(job, status="Pending", title="Mới").json()
+        self.assertEqual((body["status"], body["title"]), ("Pending", "Mới"))
         self.assertEqual(body["company_name"], "Tên mới")
 
     def test_concurrent_salary_conflict_returns_400_not_500(self):
